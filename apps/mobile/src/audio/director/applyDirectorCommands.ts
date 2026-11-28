@@ -17,8 +17,12 @@ export type CommandApplyDeps = {
     load: (sha: string, uri: string, sampleRate?: number) => Promise<BufferHandle>;
     seekNarration?: (positionMs: number) => void;
     getNarrationPositionMs?: () => number;
-    /** Drop a cached decode so the next load re-decodes (duration-mismatch guard). */
+    /** Drop a cached decode so the next load re-decodes (mismatch guards). */
     invalidateBuffer?: (sha: string) => void;
+    /** AudioContext.sampleRate (typically 48000). */
+    getContextSampleRate?: () => number;
+    /** Decoded AudioBuffer.sampleRate for a cached sha, if known. */
+    getBufferSampleRate?: (sha: string) => number | undefined;
   };
   resolveUri: (sha: string) => string | null;
   /** Pack asset durationMs for the decode-duration-mismatch guard. */
@@ -70,16 +74,28 @@ function commandSha(command: DirectorCommand): string | undefined {
 }
 
 /**
- * Decode at the AudioContext's own rate (no sampleRate). A prior 24 kHz
- * decode left buffers that played 2×; if duration still mismatches the pack
- * by >2%, invalidate and decode once more without a rate.
+ * Decode at the AudioContext's own rate (pass context.sampleRate explicitly).
+ * AAC at 44.1 kHz decoded without a rate kept 44.1 and played ~9% fast on a
+ * 48 kHz context. If the buffer's sampleRate still differs, invalidate and
+ * decode again. Duration drift >2% vs the pack also forces a re-decode.
  */
 export async function loadAtContextRate(
   deps: CommandApplyDeps,
   sha: string,
   uri: string,
 ): Promise<BufferHandle> {
-  let handle = await deps.engine.load(sha, uri);
+  const ctxRate = deps.engine.getContextSampleRate?.() ?? 48_000;
+  let handle = await deps.engine.load(sha, uri, ctxRate);
+
+  const bufRate = deps.engine.getBufferSampleRate?.(sha);
+  if (bufRate != null && bufRate !== ctxRate) {
+    pushAudioBreadcrumb(
+      `decode-rate-mismatch ${sha8(sha)} buf=${Math.round(bufRate)} ctx=${Math.round(ctxRate)}`,
+    );
+    deps.engine.invalidateBuffer?.(sha);
+    handle = await deps.engine.load(sha, uri, ctxRate);
+  }
+
   const expected = deps.resolveDurationMs?.(sha) ?? null;
   if (expected != null && expected > 0) {
     const got = handle.durationMs;
@@ -89,7 +105,7 @@ export async function loadAtContextRate(
         `decode-duration-mismatch ${sha8(sha)} expected=${Math.round(expected)} got=${Math.round(got)}`,
       );
       deps.engine.invalidateBuffer?.(sha);
-      handle = await deps.engine.load(sha, uri);
+      handle = await deps.engine.load(sha, uri, ctxRate);
     }
   }
   return handle;
@@ -109,7 +125,7 @@ export async function applyDirectorCommands(
       switch (command.type) {
         case "load": {
           // Prefetch: start decode without awaiting so the runtime serial queue
-          // stays free for pause/stop. Never pass sampleRate (24 kHz → 2× play).
+          // stays free for pause/stop. Always decode at context.sampleRate.
           const uri = deps.resolveUri(command.sha);
           if (!uri) {
             pushAudioBreadcrumb(`no-uri load ${sha8(command.sha)}`);

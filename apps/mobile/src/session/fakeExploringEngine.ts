@@ -202,29 +202,46 @@ export class FakeExploringEngine implements ExploringEngine {
   nextLoadDurationMs: number | null = null;
   /** Default durationMs for loads (matches fixture narration). */
   defaultLoadDurationMs = 2_000;
+  /** Context rate reported to loadAtContextRate (typically 48000). */
+  contextSampleRate = 48_000;
+  /**
+   * When set, the next `load()` reports this as the buffer sampleRate once
+   * (decode-rate-mismatch guard). Cleared after use.
+   */
+  nextLoadBufferSampleRate: number | null = null;
+  private bufferSampleRateBySha = new Map<string, number>();
   private invalidated = new Set<string>();
   /** Mirrors RNAudioApiEngine: coalesce concurrent loads of the same sha. */
   private inflightLoads = new Map<string, Promise<BufferHandle>>();
   /** How many decode bodies actually ran (not coalesced joins). */
   decodeStarts = 0;
 
+  getContextSampleRate(): number {
+    return this.contextSampleRate;
+  }
+
+  getBufferSampleRate(sha: string): number | undefined {
+    return this.bufferSampleRateBySha.get(sha);
+  }
+
   async load(sha: string, uri: string, sampleRate?: number): Promise<BufferHandle> {
     this.loads.push(sha);
     this.loadCalls.push({ sha, uri, sampleRate });
-    if (sampleRate == null) {
-      const pending = this.inflightLoads.get(sha);
-      if (pending) return pending;
-    }
-    const decode = this.runLoad(sha);
-    if (sampleRate == null) this.inflightLoads.set(sha, decode);
+    const pending = this.inflightLoads.get(sha);
+    if (pending) return pending;
+    const decode = this.runLoad(sha, sampleRate);
+    this.inflightLoads.set(sha, decode);
     try {
       return await decode;
     } finally {
-      if (sampleRate == null) this.inflightLoads.delete(sha);
+      this.inflightLoads.delete(sha);
     }
   }
 
-  private async runLoad(sha: string): Promise<BufferHandle> {
+  private async runLoad(
+    sha: string,
+    sampleRate?: number,
+  ): Promise<BufferHandle> {
     this.decodeStarts += 1;
     if (this.loadBarrier) {
       this.loadWaiting = true;
@@ -242,6 +259,12 @@ export class FakeExploringEngine implements ExploringEngine {
       durationMs = this.nextLoadDurationMs;
       this.nextLoadDurationMs = null;
     }
+    let bufRate = sampleRate ?? this.contextSampleRate;
+    if (this.nextLoadBufferSampleRate != null) {
+      bufRate = this.nextLoadBufferSampleRate;
+      this.nextLoadBufferSampleRate = null;
+    }
+    this.bufferSampleRateBySha.set(sha, bufRate);
     this.invalidated.delete(sha);
     return { sha, durationMs };
   }
@@ -249,6 +272,7 @@ export class FakeExploringEngine implements ExploringEngine {
   invalidateBuffer(sha: string): void {
     this.invalidated.add(sha);
     this.inflightLoads.delete(sha);
+    this.bufferSampleRateBySha.delete(sha);
   }
 
   playNarration(

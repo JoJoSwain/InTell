@@ -551,11 +551,22 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     this.inflightLoads.delete(sha);
   }
 
+  /** AudioContext.sampleRate (typically 48000). */
+  getContextSampleRate(): number {
+    return this.requireContext().sampleRate;
+  }
+
+  /** Decoded buffer sampleRate for a sha, if still cached. */
+  getBufferSampleRate(sha: string): number | undefined {
+    const cached = this.cache?.get(sha) ?? this.buffers.get(sha)?.buffer;
+    return cached?.sampleRate;
+  }
+
   /**
-   * Decode and cache a buffer. Omit `sampleRate` so decode uses the
-   * AudioContext rate (passing 24 kHz played buffers at 2×). Call
-   * `invalidateBuffer` before re-decoding after a duration mismatch.
-   * Concurrent loads of the same sha (prefetch + playNarration) share one decode.
+   * Decode and cache a buffer. Pass `context.sampleRate` so AAC at 44.1 kHz is
+   * resampled to the context (otherwise it plays ~9% fast). Reuse cache when
+   * the stored buffer already matches the requested rate. Concurrent loads of
+   * the same sha (prefetch + playNarration) share one decode.
    */
   async load(
     sha: string,
@@ -566,16 +577,16 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     const cache = this.requireCache();
 
     const cached = cache.get(sha);
-    if (cached && sampleRate == null) {
-      const handle: InternalBuffer = {
-        sha,
-        durationMs: cached.duration * 1000,
-        buffer: cached,
-      };
-      this.buffers.set(sha, handle);
-      return { sha, durationMs: handle.durationMs };
-    }
-    if (sampleRate != null) {
+    if (cached) {
+      if (sampleRate == null || cached.sampleRate === sampleRate) {
+        const handle: InternalBuffer = {
+          sha,
+          durationMs: cached.duration * 1000,
+          buffer: cached,
+        };
+        this.buffers.set(sha, handle);
+        return { sha, durationMs: handle.durationMs };
+      }
       cache.delete(sha);
       this.buffers.delete(sha);
       this.inflightLoads.delete(sha);
@@ -585,13 +596,11 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     }
 
     const decode = this.decodeIntoCache(sha, uri, sampleRate);
-    if (sampleRate == null) {
-      this.inflightLoads.set(sha, decode);
-    }
+    this.inflightLoads.set(sha, decode);
     try {
       return await decode;
     } finally {
-      if (sampleRate == null) this.inflightLoads.delete(sha);
+      this.inflightLoads.delete(sha);
     }
   }
 
@@ -613,8 +622,7 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
         : uri.startsWith("/")
           ? `file://${uri}`
           : `file:///${uri}`;
-    // Standalone decodeAudioData accepts an optional sampleRate; context.decode
-    // always uses context.sampleRate.
+    // Pass context.sampleRate so decode resamples (omit → keeps file rate).
     const buffer = await decodeAudioData(input, sampleRate);
     cache.set(sha, buffer);
     const handle: InternalBuffer = {

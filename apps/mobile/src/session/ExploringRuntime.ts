@@ -119,6 +119,10 @@ export class ExploringRuntime {
   private disposed = false;
   private bootstrapped = false;
   private narrationVoiceId: string | null = null;
+  /** Seek offset of the current narration (resume breath point); for rate field-check. */
+  private narrationSeekStartMs = 0;
+  /** Sha of the narration currently playing (rate field-check). */
+  private narrationPlayingSha: string | null = null;
   private lastWindow: TimeWindow | null = null;
   private lastHeartbeatAudioSec = 0;
   private endingSession = false;
@@ -1193,6 +1197,8 @@ export class ExploringRuntime {
       if (playCmd && playCmd.type === "playNarration") {
         const voice = this.voices.get(playCmd.id) as { id: string } | undefined;
         if (voice?.id) this.narrationVoiceId = voice.id;
+        this.narrationSeekStartMs = playCmd.startAtMs ?? 0;
+        this.narrationPlayingSha = playCmd.sha;
       }
     } catch (e) {
       const message = e instanceof Error ? e.message : "failed";
@@ -1346,14 +1352,19 @@ export class ExploringRuntime {
       return;
     }
 
+    const at = Date.now();
+    const wallPlayedMs =
+      this.session.playing != null
+        ? Math.max(
+            0,
+            at -
+              this.session.playing.startedAt -
+              this.session.playing.pausedTotalMs,
+          )
+        : 0;
     const playedMs = Math.max(
       0,
-      this.director.narration.positionMs ||
-        (this.session.playing
-          ? Date.now() -
-            this.session.playing.startedAt -
-            this.session.playing.pausedTotalMs
-          : 0),
+      this.director.narration.positionMs || wallPlayedMs,
     );
     const reason =
       e.reason === "ended"
@@ -1361,13 +1372,50 @@ export class ExploringRuntime {
         : this.endingSession
           ? "stopped"
           : "interrupted";
+
+    // Field check: wall-clock play (excl. pauses + resume seek) vs asset duration.
+    if (reason === "natural" && this.narrationPlayingSha) {
+      this.checkPlaybackRateMismatch(wallPlayedMs);
+    }
+
     this.narrationVoiceId = null;
+    this.narrationPlayingSha = null;
+    this.narrationSeekStartMs = 0;
     await this.dispatchNow({
       type: "narrationEnded",
-      at: Date.now(),
+      at,
       reason,
       playedMs,
     });
+  }
+
+  /**
+   * Walk field check: if natural playback wall time (excluding pause and the
+   * resume seek) drifts >3% from the remaining asset duration, breadcrumb it.
+   * Catches 44.1→48 kHz (~9%) rate bugs the duration guard misses.
+   */
+  private checkPlaybackRateMismatch(wallPlayedMs: number): void {
+    const sha = this.narrationPlayingSha;
+    if (!sha || !this.packed) return;
+    let durationMs: number | null = null;
+    for (const meta of Object.values(this.packed.meta)) {
+      for (const asset of Object.values(meta.narrationByWindow)) {
+        if (asset?.sha === sha && asset.durationMs > 0) {
+          durationMs = asset.durationMs;
+          break;
+        }
+      }
+      if (durationMs != null) break;
+    }
+    if (durationMs == null || durationMs <= 0) return;
+    const expectedMs = Math.max(0, durationMs - this.narrationSeekStartMs);
+    if (expectedMs <= 0) return;
+    const drift = Math.abs(wallPlayedMs - expectedMs) / expectedMs;
+    if (drift > 0.03) {
+      pushAudioBreadcrumb(
+        `playback-rate-mismatch ${sha.slice(0, 8)} expected=${Math.round(expectedMs)} played=${Math.round(wallPlayedMs)}`,
+      );
+    }
   }
 
   private async onNarrationProgressNow(p: {

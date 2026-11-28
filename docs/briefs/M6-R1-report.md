@@ -37,12 +37,14 @@ pnpm --filter @intell/mobile test      # 137 passed
 
 ## Decode-rate fix (walk: 2× / chipmunk)
 
-Narration was decoded at an explicit 24 kHz and played at the AudioContext rate (~48 kHz), so a 105.6 s asset ended in ~52.8 s. Fix: never pass `sampleRate` into `engine.load` (playNarration + prefetch); `m6World.narrationDecodeHz` is 48_000 (document native rate only). After decode, if buffer duration drifts >2% from pack `durationMs`, breadcrumb `decode-duration-mismatch`, invalidate, and decode once more without a rate.
+Narration was decoded at an explicit 24 kHz and played at the AudioContext rate (~48 kHz), so a 105.6 s asset ended in ~52.8 s. First pass (`43dd298`): stop passing 24 kHz; duration-mismatch guard.
+
+## Decode-rate fix 2 (walk 11-28: ~9% fast)
+
+AAC at 44.1 kHz decoded with **no** `sampleRate` kept 44.1 kHz; react-native-audio-api 1.0.1 plays at the context rate without resampling → 48000/44100 ≈ 1.088. Duration guard did not fire (buffer duration matched the pack). Fix: always pass `context.sampleRate` into `engine.load`; if `buffer.sampleRate !== context.sampleRate`, breadcrumb `decode-rate-mismatch`, invalidate, re-decode. Field check on `narrationEnded natural`: wall play time (excl. pauses + resume seek) vs remaining asset duration → `playback-rate-mismatch` when drift >3%.
 
 ## Open questions
 
 None for R1 scope. Native focus machine unchanged; ownership lives in ExploringRuntime.
 
-**R2 note:** `b/m6-r2-location` was not present locally or on origin when this fix landed — nothing to WIP-commit or merge into.
-
-**Decode-rate push:** `43dd298` — CI `check` + `db` green. APK (not installed): `apps/mobile/android/app/build/outputs/apk/release/app-release.apk`.
+**R2:** paused; merge this tip into `b/m6-r2-location` after push + CI + SKIP_INSTALL build.
