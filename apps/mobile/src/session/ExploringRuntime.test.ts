@@ -5,6 +5,7 @@ import type { GeoJsonMultiPolygon, SessionWorld } from "@intell/shared";
 import { migrate } from "../db/migrate";
 import { openNodeSqlite } from "../db/nodeSqlite";
 import {
+  getKv,
   insertCompletionIgnore,
   listCompletions,
   setKv,
@@ -1280,6 +1281,41 @@ describe("ExploringRuntime R1 serial / ownership", () => {
     expect(useSessionStore.getState().overlay?.paused).toBe(true);
     expect(runtime.getSession().playing?.pausedAt).not.toBeNull();
     expect(engine.session.getMode()).toBe("userPaused");
+    runtime.dispose();
+  });
+
+  it("R2: accepted fix feeds director location (point, window, insideGrove)", async () => {
+    const { db, runtime } = await setup();
+    const before = runtime.getDirector();
+    expect(before.point).toEqual({ lat: 0, lng: 0 });
+    expect(before.insideGrove).toBe(false);
+
+    await twoFixes(runtime, nowBase(), LAT, LNG);
+    await idle(runtime);
+
+    const d = runtime.getDirector();
+    expect(d.point).toEqual({ lat: LAT, lng: LNG });
+    expect(d.insideGrove).toBe(true);
+    expect(d.timeWindow).toBe("day");
+    expect(d.depthM).toBeGreaterThan(0);
+    expect(d.month).toBeGreaterThanOrEqual(1);
+    expect(d.month).toBeLessThanOrEqual(12);
+    // Scrub still strips coords before kv write.
+    const raw = await getKv(db, DIRECTOR_KV_KEY);
+    expect(raw).toBeTruthy();
+    expect(raw!).not.toMatch(new RegExp(String(LAT)));
+    expect(raw!).not.toMatch(new RegExp(String(LNG)));
+    runtime.dispose();
+  });
+
+  it("R2: location feed preloads the nearest fragment sha, not a far one", async () => {
+    const { engine, runtime } = await setup();
+    engine.loads = [];
+    await twoFixes(runtime, nowBase(), LAT, LNG);
+    await idle(runtime);
+    // f1 is at the fix; its day sha is SHA1. A neutral-point preload would
+    // prefer a different fragment; after location feed we want SHA1 loaded.
+    expect(engine.loads).toContain(SHA1);
     runtime.dispose();
   });
 });

@@ -107,6 +107,8 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
   private analyserTimeDomain: Float32Array | null = null;
   private buses: Partial<Record<BusId, GainNode>> = {};
   private cache: BufferLruCache | null = null;
+  /** In-flight context-rate decodes — coalesce prefetch + playNarration of the same sha. */
+  private inflightLoads = new Map<string, Promise<BufferHandle>>();
   private voices = new Map<string, VoiceState>();
   private loops = new Map<string, LoopGroupState>();
   private buffers = new Map<string, InternalBuffer>();
@@ -546,12 +548,14 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
   invalidateBuffer(sha: string): void {
     this.cache?.delete(sha);
     this.buffers.delete(sha);
+    this.inflightLoads.delete(sha);
   }
 
   /**
    * Decode and cache a buffer. Omit `sampleRate` so decode uses the
    * AudioContext rate (passing 24 kHz played buffers at 2×). Call
    * `invalidateBuffer` before re-decoding after a duration mismatch.
+   * Concurrent loads of the same sha (prefetch + playNarration) share one decode.
    */
   async load(
     sha: string,
@@ -574,8 +578,29 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     if (sampleRate != null) {
       cache.delete(sha);
       this.buffers.delete(sha);
+      this.inflightLoads.delete(sha);
+    } else {
+      const pending = this.inflightLoads.get(sha);
+      if (pending) return pending;
     }
 
+    const decode = this.decodeIntoCache(sha, uri, sampleRate);
+    if (sampleRate == null) {
+      this.inflightLoads.set(sha, decode);
+    }
+    try {
+      return await decode;
+    } finally {
+      if (sampleRate == null) this.inflightLoads.delete(sha);
+    }
+  }
+
+  private async decodeIntoCache(
+    sha: string,
+    uri: string,
+    sampleRate?: number,
+  ): Promise<BufferHandle> {
+    const cache = this.requireCache();
     // Release Android: decodeAudioData treats non-file:// strings as bundled
     // raw assets → "Could not read asset bytes". Pack local_uri is often a bare path.
     const input: string | number = /^\d+$/.test(uri)
@@ -1264,6 +1289,7 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     this.heartbeatIds.clear();
     this.cache?.clear();
     this.cache = null;
+    this.inflightLoads.clear();
     this.buffers.clear();
 
     if (this.context) {

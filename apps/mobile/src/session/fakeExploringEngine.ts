@@ -203,10 +203,29 @@ export class FakeExploringEngine implements ExploringEngine {
   /** Default durationMs for loads (matches fixture narration). */
   defaultLoadDurationMs = 2_000;
   private invalidated = new Set<string>();
+  /** Mirrors RNAudioApiEngine: coalesce concurrent loads of the same sha. */
+  private inflightLoads = new Map<string, Promise<BufferHandle>>();
+  /** How many decode bodies actually ran (not coalesced joins). */
+  decodeStarts = 0;
 
   async load(sha: string, uri: string, sampleRate?: number): Promise<BufferHandle> {
     this.loads.push(sha);
     this.loadCalls.push({ sha, uri, sampleRate });
+    if (sampleRate == null) {
+      const pending = this.inflightLoads.get(sha);
+      if (pending) return pending;
+    }
+    const decode = this.runLoad(sha);
+    if (sampleRate == null) this.inflightLoads.set(sha, decode);
+    try {
+      return await decode;
+    } finally {
+      if (sampleRate == null) this.inflightLoads.delete(sha);
+    }
+  }
+
+  private async runLoad(sha: string): Promise<BufferHandle> {
+    this.decodeStarts += 1;
     if (this.loadBarrier) {
       this.loadWaiting = true;
       const barrier = this.loadBarrier;
@@ -229,6 +248,7 @@ export class FakeExploringEngine implements ExploringEngine {
 
   invalidateBuffer(sha: string): void {
     this.invalidated.add(sha);
+    this.inflightLoads.delete(sha);
   }
 
   playNarration(

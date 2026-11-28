@@ -9,9 +9,11 @@ import {
   computedPlayedMs,
   currentTimeWindow,
   directorStep,
+  distanceInsideMeters,
   emptyTargetMix,
   initialDirectorState,
   localDayKey,
+  pointInPolygon,
   type AudioRoute,
   type DirectorSessionEffect,
   type DirectorState,
@@ -126,6 +128,11 @@ export class ExploringRuntime {
   private lastDiagBreadcrumbAt = 0;
   /** Last wall time we emitted a throttled `fix acc=` breadcrumb. */
   private lastFixAccBreadcrumbAt = 0;
+  /**
+   * Last accepted GPS fix (memory only — never written to kv). Used to keep the
+   * director's location / Day·Night / depth current for preloads and motifs.
+   */
+  private lastFixPoint: { lat: number; lng: number } | null = null;
   /** Serialises every public entry and engine callback (MOB-1). */
   private chain: Promise<void> = Promise.resolve();
   /** Who owns the current pause; memory only (no kv). */
@@ -850,6 +857,8 @@ export class ExploringRuntime {
     }
 
     if (event.type === "fix") {
+      // Remember for director location feeds (and windowChanged). Never to disk.
+      this.lastFixPoint = { lat: event.lat, lng: event.lng };
       const at = event.at;
       if (at - this.lastFixAccBreadcrumbAt >= 10_000) {
         this.lastFixAccBreadcrumbAt = at;
@@ -918,6 +927,17 @@ export class ExploringRuntime {
       await this.runSessionTimers(event.at);
     }
 
+    // R2: keep the director's world current — location on each accepted fix and
+    // on windowChanged (Day/Night for preloads, depth, insideGrove). Coords stay
+    // in memory only; directorJsonForDisk still scrubs them.
+    if (
+      (event.type === "fix" || event.type === "windowChanged") &&
+      this.session.phase === "exploring" &&
+      !this.endingSession
+    ) {
+      await this.feedDirectorLocationNow(event.at);
+    }
+
     // B4: only persist while exploring (or right after a transition that wrote effects)
     if (this.session.phase === "exploring" || result.effects.length > 0) {
       await setKv(this.deps.db, SESSION_KV_KEY, sessionJsonForDisk(this.session));
@@ -939,6 +959,7 @@ export class ExploringRuntime {
     try {
       this.pauseOwner = null;
       this.deferredInterruptionEnded = false;
+      this.lastFixPoint = null;
       // C1: stop silent heartbeats
       this.deps.engine.stopSessionClock();
       // B7: fade-stop narration, end media session, stop location ≤ 5 s
@@ -1471,6 +1492,54 @@ export class ExploringRuntime {
         settings: { route },
         audioSec: this.safeAudioSec(),
         wallAtMs: Date.now(),
+      },
+      world,
+    );
+    this.director = result.state;
+    await this.applyCommands(result.commands);
+  }
+
+  /**
+   * R2 / M6-reset-step4 follow-up: give the director its `location` input so
+   * preloads and the threshold motif use the right Day/Night, depth and grove.
+   * No-op until a fix has been accepted this session. Coordinates stay in memory.
+   */
+  private async feedDirectorLocationNow(at: number): Promise<void> {
+    if (!this.packed || !this.lastFixPoint) return;
+    if (this.session.phase !== "exploring") return;
+
+    const point = { lat: this.lastFixPoint.lat, lng: this.lastFixPoint.lng };
+    const groveId =
+      this.session.currentGroveId ?? this.packed.world.groves[0]?.id ?? null;
+    if (!groveId) return;
+
+    const grove =
+      this.packed.world.groves.find((g) => g.id === groveId) ??
+      this.packed.world.groves[0];
+    if (!grove) return;
+
+    const insideGrove = pointInPolygon(point, grove.boundary);
+    const depthM = insideGrove
+      ? distanceInsideMeters(point, grove.boundary)
+      : undefined;
+    const timeWindow =
+      this.lastWindow ?? this.packed.world.timeWindow ?? "day";
+    // Calendar month 1–12 (ambience nesting / wildlife mute).
+    const month = new Date(at).getMonth() + 1;
+
+    const world = buildM6DirectorWorld(this.packed, groveId);
+    const result = directorStep(
+      this.director,
+      {
+        type: "location",
+        point,
+        courseDeg: null,
+        depthM,
+        month,
+        timeWindow,
+        insideGrove,
+        audioSec: this.safeAudioSec(),
+        wallAtMs: at,
       },
       world,
     );
