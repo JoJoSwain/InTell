@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2.119.2";
 import { parseSnapshot } from "./from-shared/snapshots.ts";
 import { persistPackIfChanged, type PackPersistResult } from "./packPersist.ts";
 import { copyLandcoverGridToPublic } from "./storage.ts";

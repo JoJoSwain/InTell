@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2.119.2";
 import { canonicalJson, contentSha256 } from "./from-shared/canonicalJson.ts";
 import { GrovePack, RegionPack } from "./from-shared/packs.ts";
 import { sha256Hex } from "./digest.ts";

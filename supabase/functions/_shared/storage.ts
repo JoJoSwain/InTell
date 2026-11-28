@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2.119.2";
 
 export const CACHE_AUDIO = "public, max-age=3600";
 export const CACHE_MANIFEST = "public, max-age=60";
