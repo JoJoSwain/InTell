@@ -1,4 +1,4 @@
-﻿export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
+export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
 
 export type Database = {
   
@@ -298,12 +298,6 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "fragments"
       referencedColumns: ["id"]
-    },{
-      foreignKeyName: "fragment_characters_fragment_id_fkey"
-      columns: ["fragment_id"]
-isOneToOne: false
-      referencedRelation: "fragments_staff"
-      referencedColumns: ["id"]
     }
                   ]
                 },"fragment_prereq_groups": {
@@ -323,12 +317,6 @@ isOneToOne: false
       columns: ["fragment_id"]
 isOneToOne: false
       referencedRelation: "fragments"
-      referencedColumns: ["id"]
-    },{
-      foreignKeyName: "fragment_prereq_groups_fragment_id_fkey"
-      columns: ["fragment_id"]
-isOneToOne: false
-      referencedRelation: "fragments_staff"
       referencedColumns: ["id"]
     }
                   ]
@@ -356,12 +344,6 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "fragments"
       referencedColumns: ["id"]
-    },{
-      foreignKeyName: "fragment_prereq_members_requires_fragment_id_fkey"
-      columns: ["requires_fragment_id"]
-isOneToOne: false
-      referencedRelation: "fragments_staff"
-      referencedColumns: ["id"]
     }
                   ]
                 },"fragment_revisions": {
@@ -381,12 +363,6 @@ isOneToOne: false
       columns: ["fragment_id"]
 isOneToOne: false
       referencedRelation: "fragments"
-      referencedColumns: ["id"]
-    },{
-      foreignKeyName: "fragment_revisions_fragment_id_fkey"
-      columns: ["fragment_id"]
-isOneToOne: false
-      referencedRelation: "fragments_staff"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "fragment_revisions_release_id_fkey"
@@ -413,12 +389,6 @@ isOneToOne: false
       columns: ["fragment_id"]
 isOneToOne: false
       referencedRelation: "fragments"
-      referencedColumns: ["id"]
-    },{
-      foreignKeyName: "fragment_threads_fragment_id_fkey"
-      columns: ["fragment_id"]
-isOneToOne: false
-      referencedRelation: "fragments_staff"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "fragment_threads_thread_id_fkey"
@@ -603,12 +573,6 @@ isOneToOne: false
       columns: ["anchor_fragment_id"]
 isOneToOne: false
       referencedRelation: "fragments"
-      referencedColumns: ["id"]
-    },{
-      foreignKeyName: "journal_entries_anchor_fragment_id_fkey"
-      columns: ["anchor_fragment_id"]
-isOneToOne: false
-      referencedRelation: "fragments_staff"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "journal_entries_character_id_fkey"
@@ -850,12 +814,6 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "fragments"
       referencedColumns: ["id"]
-    },{
-      foreignKeyName: "questions_anchor_fragment_id_fkey"
-      columns: ["anchor_fragment_id"]
-isOneToOne: false
-      referencedRelation: "fragments_staff"
-      referencedColumns: ["id"]
     }
                   ]
                 },"regions": {
@@ -989,27 +947,7 @@ isOneToOne: false
                 }
           }
           Views: {
-            "fragments_staff": {
-                  Row: {
-                    "created_at": string,"grove_id": string,"id": string,"indigeny_body": string | null,"indigeny_earth": string | null,"indigeny_world": string | null,"is_ending": boolean,"location": unknown,"marker_code": string | null,"status": Database["public"]['Enums']["publish_status"],"story_order": number,"teaser": NonNullable<Json>,"tier": Database["public"]['Enums']["tier"],"title": NonNullable<Json>,"trigger_radius_m": number,"updated_at": string,"visibility": Database["public"]['Enums']["fragment_visibility"]
-                  }
-                  ComputedFields: never
-                  Insert: {
-                           "created_at"?: string | null,"grove_id"?: string | null,"id"?: string | null,"indigeny_body"?: string | null,"indigeny_earth"?: string | null,"indigeny_world"?: string | null,"is_ending"?: boolean | null,"location"?: unknown,"marker_code"?: string | null,"status"?: Database["public"]['Enums']["publish_status"] | null,"story_order"?: number | null,"teaser"?: Json | null,"tier"?: Database["public"]['Enums']["tier"] | null,"title"?: Json | null,"trigger_radius_m"?: number | null,"updated_at"?: string | null,"visibility"?: Database["public"]['Enums']["fragment_visibility"] | null
-                         }
-                        Update: {
-                           "created_at"?: string | null,"grove_id"?: string | null,"id"?: string | null,"indigeny_body"?: string | null,"indigeny_earth"?: string | null,"indigeny_world"?: string | null,"is_ending"?: boolean | null,"location"?: unknown,"marker_code"?: string | null,"status"?: Database["public"]['Enums']["publish_status"] | null,"story_order"?: number | null,"teaser"?: Json | null,"tier"?: Database["public"]['Enums']["tier"] | null,"title"?: Json | null,"trigger_radius_m"?: number | null,"updated_at"?: string | null,"visibility"?: Database["public"]['Enums']["fragment_visibility"] | null
-                         }
-                        Relationships: [
-                    {
-      foreignKeyName: "fragments_grove_id_fkey"
-      columns: ["grove_id"]
-isOneToOne: false
-      referencedRelation: "groves"
-      referencedColumns: ["id"]
-    }
-                  ]
-                },"v_dash_checkins": {
+            "v_dash_checkins": {
                   Row: {
                     "checkin_rows": number | null,"mean_people_change": number | null,"mean_place_change": number | null,"month": string | null,"response_rate": number | null,"skipped": number | null,"submitted": number | null
                   }
