@@ -257,11 +257,10 @@ test.describe("M3h save twice (no doubled text)", () => {
       timeout: 15_000,
     });
 
-    // Clear bounds so one textarea starts empty; name/timezone stay prefilled.
-    // Leave bounds empty on save (optional) — pretty-printed PostGIS GeoJSON
-    // round-trips poorly through the text field.
-    await fillExact(page, "Bounds GeoJSON", "");
+    // Bounds are required (PX). Leave the seed polygon alone — pretty-printed
+    // PostGIS GeoJSON round-trips poorly if we clear and retype it.
     await expect(field(page, "Region name")).not.toHaveValue("");
+    await expect(field(page, "Bounds GeoJSON")).not.toHaveValue("");
 
     const name = stamp("region-name");
     const timezone = "Pacific/Honolulu";
@@ -272,12 +271,12 @@ test.describe("M3h save twice (no doubled text)", () => {
     await saveTwice(page, "Save region");
     await expectExact(page, "Region name", name);
     await expectExact(page, "Timezone", timezone);
-    await expectExact(page, "Bounds GeoJSON", "");
 
     await page.reload();
     await waitForHydratedForm(page);
     await expectExact(page, "Region name", name);
     await expectExact(page, "Timezone", timezone);
+    await expect(field(page, "Bounds GeoJSON")).not.toHaveValue("");
 
     const rows = await restSelect<{ name: string; timezone: string }>(
       `regions?id=eq.${REGION}&select=name,timezone`,

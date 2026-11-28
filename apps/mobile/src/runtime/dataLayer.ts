@@ -1,4 +1,3 @@
-import { PackIndexEntry } from "@intell/shared";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import Constants from "expo-constants";
 import { AppState, Platform } from "react-native";
@@ -8,6 +7,7 @@ import * as SecureStore from "expo-secure-store";
 import { randomUUID } from "expo-crypto";
 import IntellStorage from "intell-storage";
 import { installPack, MissingObjectError } from "../packs/install";
+import { parsePackIndexEntries } from "../packs/parseIndex";
 import { transportFromNetworkType, type Transport } from "../packs/policy";
 import { syncContent } from "../packs/sync";
 import { clearPreview, storePreview } from "../preview/session";
@@ -174,7 +174,7 @@ export async function installGrove(groveId: string): Promise<void> {
   if (!layer.client || !config) throw new Error("Supabase URL and publishable key are not set");
   const { data, error } = await layer.client.rpc("get_pack_index");
   if (error) throw new Error("pack index failed");
-  const index = PackIndexEntry.array().parse(data);
+  const index = parsePackIndexEntries(data);
   const grove = index.find((entry) => entry.scope === "grove" && entry.id === groveId);
   if (!grove) throw new Error("grove is not in the pack index");
   await installPack({
@@ -220,7 +220,7 @@ async function runSync(
     fetchIndex: async () => {
       const { data, error } = await client.rpc("get_pack_index");
       if (error) throw new Error("pack index failed");
-      return PackIndexEntry.array().parse(data);
+      return parsePackIndexEntries(data);
     },
     install: async (entry) => {
       await installPack({

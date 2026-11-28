@@ -822,7 +822,7 @@ isOneToOne: false
                   }
                   ComputedFields: never
                   Insert: {
-                    "bounds"?: unknown,"created_at"?: string,"id"?: string,"name": string,"pack_version"?: number,"slug": string,"sun_reference": unknown,"timezone"?: string,"updated_at"?: string
+                    "bounds": unknown,"created_at"?: string,"id"?: string,"name": string,"pack_version"?: number,"slug": string,"sun_reference": unknown,"timezone"?: string,"updated_at"?: string
                   }
                   Update: {
                     "bounds"?: unknown,"created_at"?: string,"id"?: string,"name"?: string,"pack_version"?: number,"slug"?: string,"sun_reference"?: unknown,"timezone"?: string,"updated_at"?: string

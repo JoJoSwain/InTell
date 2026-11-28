@@ -78,10 +78,11 @@ export function RegionForm({
         </label>
       </div>
       <label className="block text-sm">
-        <span className="text-textMuted">Bounds (GeoJSON Polygon, optional)</span>
+        <span className="text-textMuted">Bounds (GeoJSON Polygon)</span>
         <textarea
           name="bounds"
           rows={6}
+          required
           defaultValue={initial?.boundsJson ?? ""}
           aria-label="Bounds GeoJSON"
           className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs"
