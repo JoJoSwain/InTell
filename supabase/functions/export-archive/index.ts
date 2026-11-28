@@ -7,6 +7,7 @@ import {
   WHOLE_LIBRARY_DIR,
   archiveExpiresAt,
   buildManifestJson,
+  classifySoundAssetIds,
   exportAuditInsert,
   formatCharacterNotesMarkdown,
   formatThreadNotesMarkdown,
@@ -189,6 +190,20 @@ async function buildArchiveFiles(
       .map((r) => r.thread_id as string),
   );
 
+  const { data: allCharLinks, error: fclErr } = await svc
+    .from("fragment_characters")
+    .select("fragment_id, character_id");
+  if (fclErr) throw new Error(fclErr.message);
+
+  const characterIdsLinkedToAnyFragment = new Set(
+    (allCharLinks ?? []).map((r) => r.character_id as string),
+  );
+  const characterIdsLinkedToRegionFragments = new Set(
+    (allCharLinks ?? [])
+      .filter((r) => fragmentIdSet.has(r.fragment_id as string))
+      .map((r) => r.character_id as string),
+  );
+
   const { data: allReleaseItems, error: riErr } = await svc
     .from("release_items")
     .select("release_id, entity, entity_id");
@@ -220,7 +235,12 @@ async function buildArchiveFiles(
     threadsInRegion = tp.inRegion;
     threadsWhole = tp.wholeLibrary;
 
-    const cp = partitionCharacters(characters, regionGroveIds);
+    const cp = partitionCharacters(
+      characters,
+      regionGroveIds,
+      characterIdsLinkedToRegionFragments,
+      characterIdsLinkedToAnyFragment,
+    );
     charsInRegion = cp.inRegion as typeof characters;
     charsWhole = cp.wholeLibrary as typeof characters;
 
@@ -270,6 +290,92 @@ async function buildArchiveFiles(
   for (const c of characters) {
     addRef(referencedAnywhere, c.portrait_image_id);
   }
+
+  // Music stems + ambience/bed assets (region-linked vs elsewhere vs unreferenced)
+  if (regionId && regionGroveIds) {
+    const { data: musicZones, error: mzErr } = await svc
+      .from("music_zones")
+      .select("id, region_id");
+    if (mzErr) throw new Error(mzErr.message);
+    const zoneRegionById = new Map(
+      (musicZones ?? []).map((z) => [
+        z.id as string,
+        (z.region_id as string | null) ?? null,
+      ]),
+    );
+
+    const { data: musicCues, error: mcErr } = await svc
+      .from("music_cues")
+      .select(
+        "id, grove_id, music_zone_id, resolve_root_asset_id, resolve_branch_asset_id, resolve_leaf_asset_id",
+      );
+    if (mcErr) throw new Error(mcErr.message);
+
+    const { data: stems, error: stErr } = await svc
+      .from("music_cue_stems")
+      .select("cue_id, asset_id");
+    if (stErr) throw new Error(stErr.message);
+
+    const { data: ambienceProfiles, error: apErr } = await svc
+      .from("ambience_profiles")
+      .select("id, region_id");
+    if (apErr) throw new Error(apErr.message);
+
+    const { data: layers, error: lyErr } = await svc
+      .from("ambience_layers")
+      .select("id, profile_id");
+    if (lyErr) throw new Error(lyErr.message);
+
+    const { data: layerAssets, error: laErr } = await svc
+      .from("ambience_layer_assets")
+      .select("layer_id, asset_id");
+    if (laErr) throw new Error(laErr.message);
+
+    const { data: groveSoundCues, error: gsErr } = await svc
+      .from("grove_sound_cues")
+      .select("grove_id, asset_id");
+    if (gsErr) throw new Error(gsErr.message);
+
+    const sound = classifySoundAssetIds({
+      regionId,
+      regionGroveIds,
+      musicCues: (musicCues ?? []).map((c) => ({
+        id: c.id as string,
+        grove_id: (c.grove_id as string | null) ?? null,
+        music_zone_id: (c.music_zone_id as string | null) ?? null,
+        resolve_root_asset_id:
+          (c.resolve_root_asset_id as string | null) ?? null,
+        resolve_branch_asset_id:
+          (c.resolve_branch_asset_id as string | null) ?? null,
+        resolve_leaf_asset_id:
+          (c.resolve_leaf_asset_id as string | null) ?? null,
+      })),
+      zoneRegionById,
+      stems: (stems ?? []).map((s) => ({
+        cue_id: s.cue_id as string,
+        asset_id: s.asset_id as string,
+      })),
+      ambienceProfiles: (ambienceProfiles ?? []).map((p) => ({
+        id: p.id as string,
+        region_id: (p.region_id as string | null) ?? null,
+      })),
+      layers: (layers ?? []).map((l) => ({
+        id: l.id as string,
+        profile_id: l.profile_id as string,
+      })),
+      layerAssets: (layerAssets ?? []).map((a) => ({
+        layer_id: a.layer_id as string,
+        asset_id: a.asset_id as string,
+      })),
+      groveSoundCues: (groveSoundCues ?? []).map((g) => ({
+        grove_id: g.grove_id as string,
+        asset_id: g.asset_id as string,
+      })),
+    });
+    for (const id of sound.inRegion) referencedInRegion.add(id);
+    for (const id of sound.referencedAnywhere) referencedAnywhere.add(id);
+  }
+
   // Region refs are also "anywhere"
   for (const id of referencedInRegion) referencedAnywhere.add(id);
 
