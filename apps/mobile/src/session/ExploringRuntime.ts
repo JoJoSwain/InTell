@@ -1110,6 +1110,17 @@ export class ExploringRuntime {
             typeof applyDirectorCommands
           >[1]["engine"],
           resolveUri: (sha) => this.packed?.assetUris[sha] ?? null,
+          resolveDurationMs: (sha) => {
+            if (!this.packed) return null;
+            for (const meta of Object.values(this.packed.meta)) {
+              for (const asset of Object.values(meta.narrationByWindow)) {
+                if (asset?.sha === sha && asset.durationMs > 0) {
+                  return asset.durationMs;
+                }
+              }
+            }
+            return null;
+          },
           setNowPlaying: (title) => {
             void this.deps.engine.getSession().update({ title, artist: "InTell" }, "playing");
           },

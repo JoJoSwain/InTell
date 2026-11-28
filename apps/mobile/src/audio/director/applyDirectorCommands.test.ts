@@ -86,4 +86,64 @@ describe("applyDirectorCommands (RC7)", () => {
     expect(crumbs.some((m) => m.startsWith("no-uri load"))).toBe(true);
     expect(engine.loads).toEqual([]);
   });
+
+  it("playNarration never passes sampleRate to load", async () => {
+    const engine = new FakeExploringEngine();
+    await applyDirectorCommands(
+      [
+        {
+          type: "playNarration",
+          id: "narr-cmd-1",
+          sha: SHA,
+          meta: META,
+          startAtMs: 0,
+        },
+      ],
+      {
+        engine: engine as never,
+        resolveUri: () => "file:///tmp/a.m4a",
+        resolveDurationMs: () => 2_000,
+      },
+    );
+    expect(engine.loadCalls.length).toBeGreaterThan(0);
+    for (const call of engine.loadCalls) {
+      expect(call.sampleRate).toBeUndefined();
+    }
+  });
+
+  it("duration mismatch invalidates and re-decodes without sampleRate", async () => {
+    const engine = new FakeExploringEngine();
+    engine.defaultLoadDurationMs = 2_000;
+    // First decode looks like a stale 24 kHz buffer (half duration).
+    engine.nextLoadDurationMs = 1_000;
+
+    await applyDirectorCommands(
+      [
+        {
+          type: "playNarration",
+          id: "narr-cmd-1",
+          sha: SHA,
+          meta: META,
+          startAtMs: 0,
+        },
+      ],
+      {
+        engine: engine as never,
+        resolveUri: () => "file:///tmp/a.m4a",
+        resolveDurationMs: () => 2_000,
+      },
+    );
+
+    expect(engine.loadCalls.length).toBe(2);
+    expect(engine.loadCalls.every((c) => c.sampleRate === undefined)).toBe(
+      true,
+    );
+    const crumbs = getAudioBreadcrumbs().map((c) => c.message);
+    expect(
+      crumbs.some((m) =>
+        m.startsWith(`decode-duration-mismatch ${SHA.slice(0, 8)}`),
+      ),
+    ).toBe(true);
+    expect(engine.playedNarration.length).toBe(1);
+  });
 });

@@ -35,6 +35,12 @@ pnpm --filter @intell/mobile test      # 137 passed
 - No `packages/shared` changes.
 - Resume seek tuning stays at last breath point (listening pass).
 
+## Decode-rate fix (walk: 2× / chipmunk)
+
+Narration was decoded at an explicit 24 kHz and played at the AudioContext rate (~48 kHz), so a 105.6 s asset ended in ~52.8 s. Fix: never pass `sampleRate` into `engine.load` (playNarration + prefetch); `m6World.narrationDecodeHz` is 48_000 (document native rate only). After decode, if buffer duration drifts >2% from pack `durationMs`, breadcrumb `decode-duration-mismatch`, invalidate, and decode once more without a rate.
+
 ## Open questions
 
 None for R1 scope. Native focus machine unchanged; ownership lives in ExploringRuntime.
+
+**R2 note:** `b/m6-r2-location` was not present locally or on origin when this fix landed — nothing to WIP-commit or merge into.

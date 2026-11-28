@@ -549,9 +549,9 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
   }
 
   /**
-   * Decode and cache a buffer. Pass `sampleRate` to resample on decode
-   * (e.g. 24000 for T1 narration). Call `invalidateBuffer` before toggling
-   * rates so a file-rate reload does not hit a prior 24 kHz entry.
+   * Decode and cache a buffer. Omit `sampleRate` so decode uses the
+   * AudioContext rate (passing 24 kHz played buffers at 2×). Call
+   * `invalidateBuffer` before re-decoding after a duration mismatch.
    */
   async load(
     sha: string,

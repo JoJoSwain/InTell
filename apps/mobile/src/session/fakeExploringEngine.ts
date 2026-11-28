@@ -195,6 +195,14 @@ export class FakeExploringEngine implements ExploringEngine {
   loadWaiting = false;
   /** When true, the next load rejects after any barrier. */
   failNextLoad = false;
+  /**
+   * When set, the next `load()` returns this durationMs once (duration-mismatch
+   * guard tests). Cleared after use.
+   */
+  nextLoadDurationMs: number | null = null;
+  /** Default durationMs for loads (matches fixture narration). */
+  defaultLoadDurationMs = 2_000;
+  private invalidated = new Set<string>();
 
   async load(sha: string, uri: string, sampleRate?: number): Promise<BufferHandle> {
     this.loads.push(sha);
@@ -210,7 +218,17 @@ export class FakeExploringEngine implements ExploringEngine {
       this.failNextLoad = false;
       throw new Error(`load failed: ${sha}`);
     }
-    return { sha, durationMs: 2_000 };
+    let durationMs = this.defaultLoadDurationMs;
+    if (this.nextLoadDurationMs != null) {
+      durationMs = this.nextLoadDurationMs;
+      this.nextLoadDurationMs = null;
+    }
+    this.invalidated.delete(sha);
+    return { sha, durationMs };
+  }
+
+  invalidateBuffer(sha: string): void {
+    this.invalidated.add(sha);
   }
 
   playNarration(

@@ -17,8 +17,12 @@ export type CommandApplyDeps = {
     load: (sha: string, uri: string, sampleRate?: number) => Promise<BufferHandle>;
     seekNarration?: (positionMs: number) => void;
     getNarrationPositionMs?: () => number;
+    /** Drop a cached decode so the next load re-decodes (duration-mismatch guard). */
+    invalidateBuffer?: (sha: string) => void;
   };
   resolveUri: (sha: string) => string | null;
+  /** Pack asset durationMs for the decode-duration-mismatch guard. */
+  resolveDurationMs?: (sha: string) => number | null;
   setNowPlaying?: (title: string) => void;
   onHapticTrigger?: () => void;
   /** Load / playNarration / playMoment failures with a sha. */
@@ -65,6 +69,32 @@ function commandSha(command: DirectorCommand): string | undefined {
   return undefined;
 }
 
+/**
+ * Decode at the AudioContext's own rate (no sampleRate). A prior 24 kHz
+ * decode left buffers that played 2×; if duration still mismatches the pack
+ * by >2%, invalidate and decode once more without a rate.
+ */
+export async function loadAtContextRate(
+  deps: CommandApplyDeps,
+  sha: string,
+  uri: string,
+): Promise<BufferHandle> {
+  let handle = await deps.engine.load(sha, uri);
+  const expected = deps.resolveDurationMs?.(sha) ?? null;
+  if (expected != null && expected > 0) {
+    const got = handle.durationMs;
+    const drift = Math.abs(got - expected) / expected;
+    if (drift > 0.02) {
+      pushAudioBreadcrumb(
+        `decode-duration-mismatch ${sha8(sha)} expected=${Math.round(expected)} got=${Math.round(got)}`,
+      );
+      deps.engine.invalidateBuffer?.(sha);
+      handle = await deps.engine.load(sha, uri);
+    }
+  }
+  return handle;
+}
+
 export async function applyDirectorCommands(
   commands: readonly DirectorCommand[],
   deps: CommandApplyDeps,
@@ -79,7 +109,7 @@ export async function applyDirectorCommands(
       switch (command.type) {
         case "load": {
           // Prefetch: start decode without awaiting so the runtime serial queue
-          // stays free for pause/stop. Failures report via onAssetFailed later.
+          // stays free for pause/stop. Never pass sampleRate (24 kHz → 2× play).
           const uri = deps.resolveUri(command.sha);
           if (!uri) {
             pushAudioBreadcrumb(`no-uri load ${sha8(command.sha)}`);
@@ -87,7 +117,7 @@ export async function applyDirectorCommands(
           }
           const sha = command.sha;
           breadcrumbApplied(command);
-          void deps.engine.load(sha, uri, command.decodeHz).catch((cause) => {
+          void loadAtContextRate(deps, sha, uri).catch((cause) => {
             const message = cause instanceof Error ? cause.message : "failed";
             pushAudioBreadcrumb(
               `cmd-fail load ${sha8(sha)} ${message}`.trim(),
@@ -109,7 +139,7 @@ export async function applyDirectorCommands(
             pushAudioBreadcrumb(`no-uri playNarration ${sha8(command.sha)}`);
             break;
           }
-          const handle = await deps.engine.load(command.sha, uri, 24_000);
+          const handle = await loadAtContextRate(deps, command.sha, uri);
           const voice = deps.engine.playNarration(
             handle,
             command.meta,
@@ -127,7 +157,7 @@ export async function applyDirectorCommands(
             pushAudioBreadcrumb(`no-uri playMoment ${sha8(command.sha)}`);
             break;
           }
-          const handle = await deps.engine.load(command.sha, uri);
+          const handle = await loadAtContextRate(deps, command.sha, uri);
           const voice = deps.engine.playOneShot(handle, {
             bus: "moment",
             gainDb: command.gainDb,
@@ -144,7 +174,7 @@ export async function applyDirectorCommands(
             pushAudioBreadcrumb(`no-uri playOneShot ${sha8(command.sha)}`);
             break;
           }
-          const handle = await deps.engine.load(command.sha, uri);
+          const handle = await loadAtContextRate(deps, command.sha, uri);
           const voice = deps.engine.playOneShot(handle, {
             bus: command.bus,
             gainDb: command.gainDb,
