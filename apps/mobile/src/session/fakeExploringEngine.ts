@@ -202,7 +202,23 @@ export class FakeExploringEngine implements ExploringEngine {
   nextLoadDurationMs: number | null = null;
   /** Default durationMs for loads (matches fixture narration). */
   defaultLoadDurationMs = 2_000;
+  /** Context rate reported to loadAtContextRate (typically 48000). */
+  contextSampleRate = 48_000;
+  /**
+   * When set, the next `load()` reports this as the buffer sampleRate once
+   * (decode-rate-mismatch guard). Cleared after use.
+   */
+  nextLoadBufferSampleRate: number | null = null;
+  private bufferSampleRateBySha = new Map<string, number>();
   private invalidated = new Set<string>();
+
+  getContextSampleRate(): number {
+    return this.contextSampleRate;
+  }
+
+  getBufferSampleRate(sha: string): number | undefined {
+    return this.bufferSampleRateBySha.get(sha);
+  }
 
   async load(sha: string, uri: string, sampleRate?: number): Promise<BufferHandle> {
     this.loads.push(sha);
@@ -223,12 +239,19 @@ export class FakeExploringEngine implements ExploringEngine {
       durationMs = this.nextLoadDurationMs;
       this.nextLoadDurationMs = null;
     }
+    let bufRate = sampleRate ?? this.contextSampleRate;
+    if (this.nextLoadBufferSampleRate != null) {
+      bufRate = this.nextLoadBufferSampleRate;
+      this.nextLoadBufferSampleRate = null;
+    }
+    this.bufferSampleRateBySha.set(sha, bufRate);
     this.invalidated.delete(sha);
     return { sha, durationMs };
   }
 
   invalidateBuffer(sha: string): void {
     this.invalidated.add(sha);
+    this.bufferSampleRateBySha.delete(sha);
   }
 
   playNarration(

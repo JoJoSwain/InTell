@@ -84,9 +84,9 @@ export function buildM6DirectorWorld(
     motifNightSha: packed.motifNightSha,
     groveBeaconByTier: {},
     hushListenSha: null,
-    // Native AudioContext rate (typically 48 kHz). applyDirectorCommands never
-    // passes sampleRate into engine.load — an explicit 24 kHz decode played at
-    // context rate and cut duration in half (2× / chipmunk on the walk).
+    // Native AudioContext rate (typically 48 kHz). applyDirectorCommands passes
+    // context.sampleRate into engine.load so 44.1 kHz AAC is resampled (omit →
+    // ~9% fast; an old 24 kHz path played 2×).
     engineCaps: { canStreamBeds: false, narrationDecodeHz: 48_000 },
   };
 }

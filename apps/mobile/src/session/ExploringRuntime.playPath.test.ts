@@ -151,8 +151,8 @@ describe("ExploringRuntime play path (M6 reset Step 1)", () => {
     const narrLoad = engine.loadCalls.find((c) => c.sha === NARR_SHA);
     expect(narrLoad).toBeTruthy();
     expect(narrLoad!.uri).toBe(`file://${BARE_ASSET_PATH}`);
-    // Context-rate decode — never pass sampleRate (24 kHz played at 2×).
-    expect(narrLoad!.sampleRate).toBeUndefined();
+    // Context-rate decode — pass context.sampleRate so 44.1 kHz AAC is resampled.
+    expect(narrLoad!.sampleRate).toBe(48_000);
 
     const fragTail = fixtureId(10).slice(-8);
     const crumbs = getAudioBreadcrumbs().map((c) => c.message);

@@ -1282,5 +1282,47 @@ describe("ExploringRuntime R1 serial / ownership", () => {
     expect(engine.session.getMode()).toBe("userPaused");
     runtime.dispose();
   });
+
+  it("playback-rate-mismatch fires on a 9% fast natural end", async () => {
+    clearAudioBreadcrumbs();
+    const { engine, runtime } = await setup();
+    const t0 = Date.now();
+    const nowSpy = jest.spyOn(Date, "now").mockReturnValue(t0);
+    await twoFixes(runtime, t0);
+    await idle(runtime);
+    const startedAt = runtime.getSession().playing?.startedAt;
+    expect(startedAt).toBeTruthy();
+    // Asset is 2000 ms; 9% fast ≈ 48000/44100 → wall ≈ 1838 ms.
+    nowSpy.mockReturnValue(startedAt! + 1_838);
+    await engine.emitVoiceEnded({ kind: "narration", reason: "ended" });
+    await idle(runtime);
+    const crumbs = getAudioBreadcrumbs().map((c) => c.message);
+    expect(
+      crumbs.some((m) => m.startsWith(`playback-rate-mismatch ${SHA1.slice(0, 8)}`)),
+    ).toBe(true);
+    nowSpy.mockRestore();
+    runtime.dispose();
+  });
+
+  it("playback-rate-mismatch stays quiet within 1%", async () => {
+    clearAudioBreadcrumbs();
+    const { engine, runtime } = await setup();
+    const t0 = Date.now();
+    const nowSpy = jest.spyOn(Date, "now").mockReturnValue(t0);
+    await twoFixes(runtime, t0);
+    await idle(runtime);
+    const startedAt = runtime.getSession().playing?.startedAt;
+    expect(startedAt).toBeTruthy();
+    // 1% short of 2000 ms wall.
+    nowSpy.mockReturnValue(startedAt! + 1_980);
+    await engine.emitVoiceEnded({ kind: "narration", reason: "ended" });
+    await idle(runtime);
+    const crumbs = getAudioBreadcrumbs().map((c) => c.message);
+    expect(crumbs.some((m) => m.startsWith("playback-rate-mismatch"))).toBe(
+      false,
+    );
+    nowSpy.mockRestore();
+    runtime.dispose();
+  });
 });
 
