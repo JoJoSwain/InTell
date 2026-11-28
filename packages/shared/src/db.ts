@@ -1,5 +1,4 @@
-﻿
-export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
+﻿export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
 
 export type Database = {
   
@@ -257,14 +256,14 @@ isOneToOne: false
                   ]
                 },"events": {
                   Row: {
-                    "client_event_id": string,"device_id": string,"fragment_id": string | null,"grove_id": string | null,"id": number,"name": string,"occurred_at": string,"props": NonNullable<Json>,"received_at": string,"revision_id": string | null,"session_id": string | null
+                    "client_event_id": string,"device_id": string,"fragment_id": string | null,"grove_id": string | null,"id": number,"name": string,"occurred_at": string,"props": NonNullable<Json>,"received_at": string,"revision_id": string | null,"schema_version": number,"session_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "client_event_id": string,"device_id": string,"fragment_id"?: string | null,"grove_id"?: string | null,"id"?: never,"name": string,"occurred_at": string,"props"?: NonNullable<Json>,"received_at"?: string,"revision_id"?: string | null,"session_id"?: string | null
+                    "client_event_id": string,"device_id": string,"fragment_id"?: string | null,"grove_id"?: string | null,"id"?: never,"name": string,"occurred_at": string,"props"?: NonNullable<Json>,"received_at"?: string,"revision_id"?: string | null,"schema_version"?: number,"session_id"?: string | null
                   }
                   Update: {
-                    "client_event_id"?: string,"device_id"?: string,"fragment_id"?: string | null,"grove_id"?: string | null,"id"?: never,"name"?: string,"occurred_at"?: string,"props"?: NonNullable<Json>,"received_at"?: string,"revision_id"?: string | null,"session_id"?: string | null
+                    "client_event_id"?: string,"device_id"?: string,"fragment_id"?: string | null,"grove_id"?: string | null,"id"?: never,"name"?: string,"occurred_at"?: string,"props"?: NonNullable<Json>,"received_at"?: string,"revision_id"?: string | null,"schema_version"?: number,"session_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -442,10 +441,28 @@ isOneToOne: false
                   }
                   Relationships: [
                     {
+      foreignKeyName: "fragments_beacon_asset_id_fkey"
+      columns: ["beacon_asset_id"]
+isOneToOne: false
+      referencedRelation: "audio_assets"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "fragments_grove_id_fkey"
       columns: ["grove_id"]
 isOneToOne: false
       referencedRelation: "groves"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fragments_resolve_asset_id_fkey"
+      columns: ["resolve_asset_id"]
+isOneToOne: false
+      referencedRelation: "audio_assets"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fragments_teaser_locked_asset_id_fkey"
+      columns: ["teaser_locked_asset_id"]
+isOneToOne: false
+      referencedRelation: "audio_assets"
       referencedColumns: ["id"]
     }
                   ]
@@ -729,6 +746,24 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "music_zones"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "music_cues_resolve_branch_asset_id_fkey"
+      columns: ["resolve_branch_asset_id"]
+isOneToOne: false
+      referencedRelation: "audio_assets"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "music_cues_resolve_leaf_asset_id_fkey"
+      columns: ["resolve_leaf_asset_id"]
+isOneToOne: false
+      referencedRelation: "audio_assets"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "music_cues_resolve_root_asset_id_fkey"
+      columns: ["resolve_root_asset_id"]
+isOneToOne: false
+      referencedRelation: "audio_assets"
+      referencedColumns: ["id"]
     }
                   ]
                 },"music_zones": {
@@ -974,10 +1009,80 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"v_dash_checkins": {
+                  Row: {
+                    "checkin_rows": number | null,"mean_people_change": number | null,"mean_place_change": number | null,"month": string | null,"response_rate": number | null,"skipped": number | null,"submitted": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"v_dash_contribution_return": {
+                  Row: {
+                    "contributor_n": number | null,"contributor_return_rate": number | null,"contributor_returned": number | null,"month": string | null,"non_contributor_n": number | null,"non_contributor_return_rate": number | null,"non_contributor_returned": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"v_dash_depth": {
+                  Row: {
+                    "session_n": number | null,"sessions_with_branch": number | null,"sessions_with_leaf": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"v_dash_fragments_completed": {
+                  Row: {
+                    "completed_count": number | null,"grove_id": string | null,"month": string | null,"tier": string | null,"time_window": string | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"v_dash_participation": {
+                  Row: {
+                    "entry_count": number | null,"kind": string | null,"month": string | null,"pct_grown": number | null,"pct_on_site": number | null,"unique_contributors": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"v_dash_return_6mo": {
+                  Row: {
+                    "cohort": number | null,"month": string | null,"return_rate": number | null,"returned": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"v_dash_session_starts": {
+                  Row: {
+                    "device_count": number | null,"month": string | null,"session_count": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"v_dash_visits": {
+                  Row: {
+                    "grove_id": string | null,"month": string | null,"visit_count": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
                 }
           }
           Functions: {
-            "fn_admin_upsert_region":
+            "fn_a5_sound_check_issues":
+{ Args: { "p_release_id": string }; Returns: Json
+                           },
+"fn_admin_set_zone_boundary":
+{ Args: { "p_boundary_geojson": string,"p_kind": string,"p_zone_id": string }; Returns: undefined
+                           },
+"fn_admin_upsert_region":
 { Args: { "p_bounds_geojson": string,"p_id": string,"p_name": string,"p_slug": string,"p_sun_wkt": string,"p_timezone": string }; Returns: string
                            },
 "fn_audio_bitrate_target":
@@ -1015,6 +1120,9 @@ isOneToOne: false
                            },
 "fn_daily_expiry_and_retention":
 { Args: Record<PropertyKey, never>; Returns: undefined
+                           },
+"fn_denver_month":
+{ Args: { "ts": string }; Returns: string
                            },
 "fn_device_rate_allow":
 { Args: { "p_device_id": string,"p_endpoint": string,"p_limit": number,"p_window_seconds": number }; Returns: boolean
@@ -1061,10 +1169,10 @@ isOneToOne: false
 "fn_pack_geog_geojson":
 { Args: { "p_id": string,"p_scope": string }; Returns: Json
                            },
-"fn_a5_sound_check_issues":
+"fn_publish_check":
 { Args: { "p_release_id": string }; Returns: Json
                            },
-"fn_publish_check":
+"fn_publish_check_pre_a5":
 { Args: { "p_release_id": string }; Returns: Json
                            },
 "fn_publish_commit":
@@ -1088,8 +1196,14 @@ isOneToOne: false
 "fn_revision_is_playable":
 { Args: { "p_revision_id": string }; Returns: boolean
                            },
+"fn_set_fragment_characters":
+{ Args: { "p_fragment_id": string,"p_links": Json }; Returns: undefined
+                           },
 "fn_set_fragment_location":
 { Args: { "p_fragment_id": string,"p_lat": number,"p_lng": number }; Returns: undefined
+                           },
+"fn_set_prereq_groups":
+{ Args: { "p_fragment_id": string,"p_groups": Json }; Returns: undefined
                            },
 "fn_snapshot_projection":
 { Args: { "p_entity": string,"p_entity_id": string }; Returns: Json
@@ -1122,7 +1236,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "asset_kind": "narration"|"sfx_oneshot"|"sfx_bed"|"music_stem"|"music_moment"|"beacon"|"voice_cue"|"growth_cue","change_kind": "contingency"|"correction","character_prominence": "major"|"minor","entry_kind": "next"|"character"|"noticed"|"answer"|"memory","entry_status": "submitted"|"read"|"sprouting"|"grown"|"resting"|"hidden","fragment_visibility": "standard"|"physical","journey_mode": "walk"|"bike"|"transit","lang": "en"|"es","publish_status": "draft"|"in_review"|"approved"|"published"|"retired"|"unpublished","release_status": "draft"|"scheduled"|"publishing"|"published"|"failed"|"cancelled","staff_role": "admin"|"editor"|"writer"|"sound"|"moderator"|"viewer","tier": "root"|"branch"|"leaf","time_window": "day"|"night"
+            "asset_kind": "narration"|"sfx_oneshot"|"sfx_bed"|"music_stem"|"voice_cue"|"growth_cue"|"music_moment"|"beacon","change_kind": "contingency"|"correction","character_prominence": "major"|"minor","entry_kind": "next"|"character"|"noticed"|"answer"|"memory","entry_status": "submitted"|"read"|"sprouting"|"grown"|"resting"|"hidden","fragment_visibility": "standard"|"physical","journey_mode": "walk"|"bike"|"transit","lang": "en"|"es","publish_status": "draft"|"in_review"|"approved"|"published"|"retired"|"unpublished","release_status": "draft"|"scheduled"|"publishing"|"published"|"failed"|"cancelled","staff_role": "admin"|"editor"|"writer"|"sound"|"moderator"|"viewer","tier": "root"|"branch"|"leaf","time_window": "day"|"night"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -1242,7 +1356,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "asset_kind": ["narration", "sfx_oneshot", "sfx_bed", "music_stem", "music_moment", "beacon", "voice_cue", "growth_cue"],"change_kind": ["contingency", "correction"],"character_prominence": ["major", "minor"],"entry_kind": ["next", "character", "noticed", "answer", "memory"],"entry_status": ["submitted", "read", "sprouting", "grown", "resting", "hidden"],"fragment_visibility": ["standard", "physical"],"journey_mode": ["walk", "bike", "transit"],"lang": ["en", "es"],"publish_status": ["draft", "in_review", "approved", "published", "retired", "unpublished"],"release_status": ["draft", "scheduled", "publishing", "published", "failed", "cancelled"],"staff_role": ["admin", "editor", "writer", "sound", "moderator", "viewer"],"tier": ["root", "branch", "leaf"],"time_window": ["day", "night"]
+            "asset_kind": ["narration", "sfx_oneshot", "sfx_bed", "music_stem", "voice_cue", "growth_cue", "music_moment", "beacon"],"change_kind": ["contingency", "correction"],"character_prominence": ["major", "minor"],"entry_kind": ["next", "character", "noticed", "answer", "memory"],"entry_status": ["submitted", "read", "sprouting", "grown", "resting", "hidden"],"fragment_visibility": ["standard", "physical"],"journey_mode": ["walk", "bike", "transit"],"lang": ["en", "es"],"publish_status": ["draft", "in_review", "approved", "published", "retired", "unpublished"],"release_status": ["draft", "scheduled", "publishing", "published", "failed", "cancelled"],"staff_role": ["admin", "editor", "writer", "sound", "moderator", "viewer"],"tier": ["root", "branch", "leaf"],"time_window": ["day", "night"]
           }
         }
 } as const

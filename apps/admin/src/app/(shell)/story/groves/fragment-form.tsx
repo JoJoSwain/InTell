@@ -428,7 +428,7 @@ export function FragmentForm({
           >
             Add OR group
           </Button>
-          <form action={savePrereqGroups}>
+          <ServerActionForm action={savePrereqGroups} className="space-y-2">
             <input type="hidden" name="fragment_id" value={initial.id} />
             <input type="hidden" name="grove_id" value={groveId} />
             <input
@@ -436,8 +436,8 @@ export function FragmentForm({
               name="prereq_json"
               value={JSON.stringify(groups)}
             />
-            <Button type="submit">Save prerequisites</Button>
-          </form>
+            <ServerActionSubmit>Save prerequisites</ServerActionSubmit>
+          </ServerActionForm>
         </section>
       ) : null}
 
@@ -537,7 +537,10 @@ export function FragmentForm({
           >
             Add character link
           </Button>
-          <form action={saveFragmentCharacters}>
+          <ServerActionForm
+            action={saveFragmentCharacters}
+            className="space-y-2"
+          >
             <input type="hidden" name="fragment_id" value={initial.id} />
             <input type="hidden" name="grove_id" value={groveId} />
             <input
@@ -545,8 +548,8 @@ export function FragmentForm({
               name="characters_json"
               value={JSON.stringify(links)}
             />
-            <Button type="submit">Save character links</Button>
-          </form>
+            <ServerActionSubmit>Save character links</ServerActionSubmit>
+          </ServerActionForm>
         </section>
       ) : null}
     </div>

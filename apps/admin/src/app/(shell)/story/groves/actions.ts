@@ -2,11 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { z } from "zod";
 import {
+  Constants,
   DEFAULT_TRIGGER_RADIUS_M,
   feetToMetres,
   MAX_TRIGGER_RADIUS_FT,
   MIN_TRIGGER_RADIUS_FT,
+  type Database,
 } from "@intell/shared";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -22,6 +25,26 @@ import {
   saveHref,
   serverActionError,
 } from "@/lib/server-action-result";
+
+const prereqGroupsSchema = z.array(
+  z.object({ members: z.array(z.string().uuid()) }),
+);
+
+type CharacterProminence = Database["public"]["Enums"]["character_prominence"];
+const characterProminenceValues = Constants.public.Enums
+  .character_prominence as unknown as [
+  CharacterProminence,
+  ...CharacterProminence[],
+];
+
+const fragmentCharacterLinksSchema = z.array(
+  z.object({
+    character_id: z.string().uuid(),
+    prominence: z.enum(characterProminenceValues),
+    introduces: z.boolean(),
+    card_line_en: z.string(),
+  }),
+);
 
 type GroveEditorContext = {
   supabase: Awaited<ReturnType<typeof createClient>>;
@@ -328,105 +351,76 @@ export async function rotateMarkerCode(formData: FormData) {
 }
 
 export async function savePrereqGroups(formData: FormData) {
-  const { supabase } = await requireEditorOrThrow();
+  const auth = await requireEditor();
+  if (!auth.ok) return auth;
+  const { supabase } = auth;
   const fragmentId = String(formData.get("fragment_id") ?? "");
   const groveId = String(formData.get("grove_id") ?? "");
-  const payloadRaw = String(formData.get("prereq_json") ?? "[]");
-  if (!fragmentId) throw new Error("fragment required");
+  if (!fragmentId) return serverActionError("fragment required");
 
-  let groups: { members: string[] }[];
+  let parsedJson: unknown;
   try {
-    groups = JSON.parse(payloadRaw) as { members: string[] }[];
+    parsedJson = JSON.parse(String(formData.get("prereq_json") ?? "[]"));
   } catch {
-    throw new Error("prereq_json must be JSON");
+    return serverActionError("prereq_json must be JSON");
+  }
+  const parsed = prereqGroupsSchema.safeParse(parsedJson);
+  if (!parsed.success) {
+    return serverActionError(parsed.error.issues[0]?.message ?? "invalid prereqs");
   }
 
-  const { data: existing } = await supabase
-    .from("fragment_prereq_groups")
-    .select("id")
-    .eq("fragment_id", fragmentId);
-  const existingIds = (existing ?? []).map((g) => g.id as string);
-  if (existingIds.length) {
-    await supabase
-      .from("fragment_prereq_members")
-      .delete()
-      .in("group_id", existingIds);
-    await supabase
-      .from("fragment_prereq_groups")
-      .delete()
-      .eq("fragment_id", fragmentId);
-  }
-
-  for (let i = 0; i < groups.length; i++) {
-    const members = groups[i]?.members ?? [];
-    if (!members.length) continue;
-    const { data: grp, error } = await supabase
-      .from("fragment_prereq_groups")
-      .insert({ fragment_id: fragmentId, sort_order: i })
-      .select("id")
-      .single();
-    if (error) throw new Error(error.message);
-    const rows = members.map((requires_fragment_id, j) => ({
-      group_id: grp.id as string,
-      requires_fragment_id,
-      sort_order: j,
-    }));
-    const { error: mErr } = await supabase
-      .from("fragment_prereq_members")
-      .insert(rows);
-    if (mErr) throw new Error(mErr.message);
-  }
+  const { error } = await supabase.rpc("fn_set_prereq_groups", {
+    p_fragment_id: fragmentId,
+    p_groups: parsed.data,
+  });
+  if (error) return serverActionError(error.message);
 
   revalidatePath(`/story/groves/${groveId}`);
-  redirect(`/story/groves/${groveId}?fragment=${fragmentId}`);
+  return {
+    ok: true as const,
+    href: saveHref(`/story/groves/${groveId}?fragment=${fragmentId}`),
+  };
 }
 
 export async function saveFragmentCharacters(formData: FormData) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/sign-in");
-  const staff = await loadStaff(supabase, user.id);
-  if (!isActiveStaff(staff) || !canWriteStoryNotes(staff.role)) {
-    throw new Error("writer required");
-  }
+  const auth = await requireNotesWriter();
+  if (!auth.ok) return auth;
+  const { supabase } = auth;
 
   const fragmentId = String(formData.get("fragment_id") ?? "");
   const groveId = String(formData.get("grove_id") ?? "");
-  const payloadRaw = String(formData.get("characters_json") ?? "[]");
-  let links: {
-    character_id: string;
-    prominence: string;
-    introduces: boolean;
-    card_line_en: string;
-  }[];
+  if (!fragmentId) return serverActionError("fragment required");
+
+  let parsedJson: unknown;
   try {
-    links = JSON.parse(payloadRaw) as typeof links;
+    parsedJson = JSON.parse(String(formData.get("characters_json") ?? "[]"));
   } catch {
-    throw new Error("characters_json must be JSON");
+    return serverActionError("characters_json must be JSON");
   }
-
-  await supabase
-    .from("fragment_characters")
-    .delete()
-    .eq("fragment_id", fragmentId);
-
-  if (links.length) {
-    const { error } = await supabase.from("fragment_characters").insert(
-      links.map((l) => ({
-        fragment_id: fragmentId,
-        character_id: l.character_id,
-        prominence: l.prominence,
-        introduces: l.introduces,
-        card_line: asL10n(l.card_line_en || ""),
-      })),
+  const parsed = fragmentCharacterLinksSchema.safeParse(parsedJson);
+  if (!parsed.success) {
+    return serverActionError(
+      parsed.error.issues[0]?.message ?? "invalid character links",
     );
-    if (error) throw new Error(error.message);
   }
+
+  // English-only overwrite via asL10n (no merge of other locales) — H3 plan.
+  const { error } = await supabase.rpc("fn_set_fragment_characters", {
+    p_fragment_id: fragmentId,
+    p_links: parsed.data.map((l) => ({
+      character_id: l.character_id,
+      prominence: l.prominence,
+      introduces: l.introduces,
+      card_line: asL10n(l.card_line_en || ""),
+    })),
+  });
+  if (error) return serverActionError(error.message);
 
   revalidatePath(`/story/groves/${groveId}`);
-  redirect(`/story/groves/${groveId}?fragment=${fragmentId}`);
+  return {
+    ok: true as const,
+    href: saveHref(`/story/groves/${groveId}?fragment=${fragmentId}`),
+  };
 }
 
 const JOURNEY_MODES = ["walk", "bike", "transit"] as const;
