@@ -20,10 +20,10 @@ const PendingContext = createContext(false);
 const MountedContext = createContext(false);
 
 /**
- * Survives remounts within the same document. `startTransition(async …)` can
- * finish more than once (React concurrent retry / overlapping submits) and was
- * calling `location.assign` twice with the same href — aborting a later
- * navigation (H3b / M3c Print marker ERR_ABORTED).
+ * Survives remounts within the same document. Overlapping submits (nested
+ * forms without stopPropagation, or a concurrent retry) used to call
+ * `location.assign` twice with the same href — aborting a later navigation
+ * (H3b / M3c Print marker ERR_ABORTED). Guarded by assignHardNavOnce + inFlightRef.
  */
 let hardNavLocked = false;
 
@@ -90,38 +90,36 @@ export function ServerActionForm({
     const form = event.currentTarget;
     const formData = new FormData(form);
     setError(null);
-    // Do not pass an async function to startTransition — React cannot track it
-    // and overlapping completions were assigning twice (H3b).
-    startTransition(() => {
-      void (async () => {
-        try {
-          const result = await action(formData);
-          if (result && result.ok === false) {
-            inFlightRef.current = false;
-            setError(result.error || "Save failed");
-            return;
-          }
-          if (!result?.ok || !result.href) {
-            inFlightRef.current = false;
-            setError("Save succeeded without a redirect href");
-            return;
-          }
-          const href = sanitizeNext(result.href, "/");
-          if (!assignHardNavOnce(href)) {
-            // Another completion already navigated; leave the page alone.
-            return;
-          }
-        } catch (err) {
+    // React 19 tracks async transitions: pending stays true until this
+    // resolves. Overlapping assigns are blocked by inFlightRef + assignHardNavOnce.
+    startTransition(async () => {
+      try {
+        const result = await action(formData);
+        if (result && result.ok === false) {
           inFlightRef.current = false;
-          const message =
-            err instanceof Error
-              ? err.message || "Save failed"
-              : typeof err === "string"
-                ? err
-                : "Save failed";
-          setError(message);
+          setError(result.error || "Save failed");
+          return;
         }
-      })();
+        if (!result?.ok || !result.href) {
+          inFlightRef.current = false;
+          setError("Save succeeded without a redirect href");
+          return;
+        }
+        const href = sanitizeNext(result.href, "/");
+        if (!assignHardNavOnce(href)) {
+          // Another completion already navigated; leave the page alone.
+          return;
+        }
+      } catch (err) {
+        inFlightRef.current = false;
+        const message =
+          err instanceof Error
+            ? err.message || "Save failed"
+            : typeof err === "string"
+              ? err
+              : "Save failed";
+        setError(message);
+      }
     });
   }
 

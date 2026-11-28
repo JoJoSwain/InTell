@@ -7,8 +7,13 @@ export default defineConfig({
       "@": path.resolve(__dirname, "src"),
     },
   },
+  esbuild: {
+    jsx: "automatic",
+  },
   test: {
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
     exclude: ["e2e/**", "node_modules/**", ".next/**"],
+    // jsdom for the H3b pending component test; other admin unit tests are fine in it.
+    environment: "jsdom",
   },
 });
