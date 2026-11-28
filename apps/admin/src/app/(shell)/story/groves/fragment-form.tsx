@@ -224,20 +224,10 @@ export function FragmentForm({
               />
             </label>
           ) : (
-            <div className="space-y-2 text-sm">
-              <p className="text-textMuted">
-                Physical marker code (not printed for standard):{" "}
-                <span className="font-mono">{markerCode || "(none)"}</span>
-              </p>
-              {initial?.id && markerCode ? (
-                <Link
-                  href={`/print/marker/${initial.id}`}
-                  className="text-primary underline"
-                >
-                  Print marker
-                </Link>
-              ) : null}
-            </div>
+            <p className="text-sm text-textMuted">
+              Physical marker code (not printed for standard):{" "}
+              <span className="font-mono">{markerCode || "(none)"}</span>
+            </p>
           )}
           <label className="block text-sm">
             <span className="text-textMuted">Story order</span>
@@ -324,7 +314,21 @@ export function FragmentForm({
             {initial?.id ? "Save fragment" : "Add fragment"}
           </ServerActionSubmit>
         </ServerActionForm>
-      ) : canNotes && initial?.id ? (
+      ) : null}
+      {canEdit &&
+      initial?.id &&
+      visibility === "physical" &&
+      markerCode ? (
+        <p className="text-sm">
+          <Link
+            href={`/print/marker/${initial.id}`}
+            className="text-primary underline"
+          >
+            Print marker
+          </Link>
+        </p>
+      ) : null}
+      {canEdit ? null : canNotes && initial?.id ? (
         <ServerActionForm action={saveFragmentIndigeny} className="space-y-4">
           <input type="hidden" name="id" value={initial.id} />
           <input type="hidden" name="grove_id" value={groveId} />
