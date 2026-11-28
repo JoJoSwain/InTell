@@ -69,6 +69,8 @@ class FakeLocation {
   }) => void) | null = null;
   private onStop: (() => void) | null = null;
   modeHistory: string[] = [];
+  /** R2b: when false, runtime treats locationAvailable as false. */
+  permissionGranted = true;
 
   setFixListener(
     listener: ((f: {
@@ -93,6 +95,10 @@ class FakeLocation {
 
   async onAppBecameActive(): Promise<void> {
     // no-op
+  }
+
+  async hasForegroundPermission(): Promise<boolean> {
+    return this.permissionGranted;
   }
 
   isAppActive(): boolean {
@@ -453,6 +459,53 @@ describe("ExploringRuntime (B8)", () => {
     runtime.dispose();
   });
 
+  it("R2b: permission denied — scan plays; proximity and accessible do not", async () => {
+    const packed = buildPacked();
+    packed.world = {
+      ...packed.world,
+      fragments: packed.world.fragments.map((f) =>
+        f.id === "f1" ? { ...f, radiusM: 5 } : f,
+      ),
+    };
+    const { engine, location, runtime } = await setup({
+      accessible: true,
+      packed,
+    });
+    location.permissionGranted = false;
+    await runtime.reloadSettings();
+    await idle(runtime);
+
+    // Stand on the root — would start + play if location were available.
+    await twoFixes(runtime, nowBase(), LAT, LNG);
+    await idle(runtime);
+    expect(runtime.getSession().phase).toBe("idle");
+    expect(runtime.getSession().playing).toBeNull();
+    expect(engine.playedNarration.length).toBe(0);
+
+    // Accessible offset — still no play.
+    const offsetLat = LAT + 8 / 111_320;
+    await runtime.injectFix({
+      at: nowBase() + 5_000,
+      lat: offsetLat,
+      lng: LNG,
+      accuracyM: 5,
+    });
+    await idle(runtime);
+    expect(runtime.getSession().playing).toBeNull();
+
+    // Scan still plays the physical fragment.
+    await runtime.dispatch({
+      type: "scan",
+      at: nowBase() + 6_000,
+      markerHash: "marker-hash-phys",
+    });
+    await idle(runtime);
+    expect(runtime.getSession().phase).toBe("exploring");
+    expect(runtime.getSession().playing?.fragmentId).toBe("phys");
+    expect(engine.playedNarration.length).toBeGreaterThan(0);
+    runtime.dispose();
+  });
+
   it("accessible trigger within 35 ft with one accurate fix", async () => {
     // Proximity radius 5 m; stand ~8 m away → accessible only (35 ft ≈ 10.67 m)
     const packed = buildPacked();
@@ -608,6 +661,17 @@ describe("ExploringRuntime second session after Stop (C4)", () => {
     const ticksAtStop = engine.tickNotifyCount;
     engine.emitTick(2);
     expect(engine.tickNotifyCount).toBe(ticksAtStop);
+
+    // R2b: leave the grove (clears suppress), then re-enter for session 2.
+    const tLeave = nowBase() + 30_000;
+    await runtime.injectFix({
+      at: tLeave,
+      lat: LAT + 0.01,
+      lng: LNG,
+      accuracyM: 5,
+    });
+    await idle(runtime);
+    expect(runtime.getSession().suppressStartInGroveIds).toEqual([]);
 
     // Session 2: new exploring session
     const t1 = nowBase() + 60_000;

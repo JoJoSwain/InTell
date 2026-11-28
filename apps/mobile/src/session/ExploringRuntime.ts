@@ -297,7 +297,12 @@ export class ExploringRuntime {
     this.wireAudioSessionRemotes();
 
     this.appSub = AppState.addEventListener("change", (next: AppStateStatus) => {
-      if (next === "active") void this.deps.location.onAppBecameActive();
+      if (next !== "active") return;
+      // R2b: re-read permission + settings on the serial queue, then resume FGS.
+      void this.serial(async () => {
+        await this.reloadSettingsNow();
+        await this.deps.location.onAppBecameActive();
+      });
     });
 
     this.bootstrapped = true;
@@ -523,10 +528,14 @@ export class ExploringRuntime {
       await getKv(this.deps.db, ACCESSIBLE_TRIGGER_KEY),
       DEFAULT_EXPLORING_SETTINGS.accessibleTrigger,
     );
-    const locationAvailable = parseBoolKv(
+    const userWantsLocation = parseBoolKv(
       await getKv(this.deps.db, LOCATION_AVAILABLE_KEY),
       DEFAULT_EXPLORING_SETTINGS.locationAvailable,
     );
+    // R2b: without foreground permission, treat as unavailable (switch still
+    // applies when permission is granted).
+    const permitted = await this.deps.location.hasForegroundPermission();
+    const locationAvailable = userWantsLocation && permitted;
     const beaconsEnabled = parseBoolKv(
       await getKv(this.deps.db, BEACONS_ENABLED_KEY),
       false,
@@ -537,6 +546,19 @@ export class ExploringRuntime {
       locationAvailable,
       beaconsEnabled,
     };
+    if (this.packed) {
+      this.packed = {
+        ...this.packed,
+        world: {
+          ...this.packed.world,
+          settings: {
+            accessibleTrigger: this.settings.accessibleTrigger,
+            locationAvailable: this.settings.locationAvailable,
+            accuracyToleranceM: this.settings.accuracyToleranceM,
+          },
+        },
+      };
+    }
   }
 
   async reloadPacks(): Promise<void> {
@@ -894,12 +916,25 @@ export class ExploringRuntime {
       resolveTeaserCopy: (fragmentId, reason) => {
         const meta = this.packed?.meta[fragmentId];
         const teaserText = meta?.teaser ?? "";
-        const other =
-          reason === "wrongTime"
-            ? meta?.narrationByWindow.day?.otherTimeHint ??
-              meta?.narrationByWindow.night?.otherTimeHint
-            : undefined;
-        return { teaserText, otherTimeHint: other };
+        // R2b: wrongTime → time message (prereqs are already met). Authored
+        // otherTimeHint / "Requires …" stays for locked (unmet prereqs) only —
+        // and locked teasers don't use otherTimeHint on the sheet.
+        if (reason === "wrongTime") {
+          const hasDay = meta?.narrationByWindow.day != null;
+          const hasNight = meta?.narrationByWindow.night != null;
+          const window =
+            this.lastWindow ?? this.packed?.world.timeWindow ?? "day";
+          const otherTimeHint =
+            window === "night" && hasDay && !hasNight
+              ? strings.playsByDay
+              : window === "day" && hasNight && !hasDay
+                ? strings.playsAtNight
+                : window === "day"
+                  ? strings.playsAtNight
+                  : strings.playsByDay;
+          return { teaserText, otherTimeHint };
+        }
+        return { teaserText };
       },
       onAnalytics: () => useSessionStore.getState().bumpAnalytics(),
     });
