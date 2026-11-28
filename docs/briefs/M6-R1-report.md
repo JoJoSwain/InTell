@@ -44,3 +44,5 @@ Narration was decoded at an explicit 24 kHz and played at the AudioContext rate 
 None for R1 scope. Native focus machine unchanged; ownership lives in ExploringRuntime.
 
 **R2 note:** `b/m6-r2-location` was not present locally or on origin when this fix landed — nothing to WIP-commit or merge into.
+
+**Decode-rate push:** `43dd298` — CI `check` + `db` green. APK (not installed): `apps/mobile/android/app/build/outputs/apk/release/app-release.apk`.
