@@ -224,20 +224,10 @@ export function FragmentForm({
               />
             </label>
           ) : (
-            <div className="space-y-2 text-sm">
-              <p className="text-textMuted">
-                Physical marker code (not printed for standard):{" "}
-                <span className="font-mono">{markerCode || "(none)"}</span>
-              </p>
-              {initial?.id && markerCode ? (
-                <Link
-                  href={`/print/marker/${initial.id}`}
-                  className="text-primary underline"
-                >
-                  Print marker
-                </Link>
-              ) : null}
-            </div>
+            <p className="text-sm text-textMuted">
+              Physical marker code (not printed for standard):{" "}
+              <span className="font-mono">{markerCode || "(none)"}</span>
+            </p>
           )}
           <label className="block text-sm">
             <span className="text-textMuted">Story order</span>
@@ -324,7 +314,22 @@ export function FragmentForm({
             {initial?.id ? "Save fragment" : "Add fragment"}
           </ServerActionSubmit>
         </ServerActionForm>
-      ) : canNotes && initial?.id ? (
+      ) : null}
+      {canEdit &&
+      initial?.id &&
+      visibility === "physical" &&
+      markerCode ? (
+        <p className="text-sm">
+          {/* Plain anchor: stay outside ServerActionForm hard-navs (M3c e2e). */}
+          <a
+            href={`/print/marker/${initial.id}`}
+            className="text-primary underline"
+          >
+            Print marker
+          </a>
+        </p>
+      ) : null}
+      {canEdit ? null : canNotes && initial?.id ? (
         <ServerActionForm action={saveFragmentIndigeny} className="space-y-4">
           <input type="hidden" name="id" value={initial.id} />
           <input type="hidden" name="grove_id" value={groveId} />
@@ -428,7 +433,7 @@ export function FragmentForm({
           >
             Add OR group
           </Button>
-          <form action={savePrereqGroups}>
+          <ServerActionForm action={savePrereqGroups} className="space-y-2">
             <input type="hidden" name="fragment_id" value={initial.id} />
             <input type="hidden" name="grove_id" value={groveId} />
             <input
@@ -436,8 +441,8 @@ export function FragmentForm({
               name="prereq_json"
               value={JSON.stringify(groups)}
             />
-            <Button type="submit">Save prerequisites</Button>
-          </form>
+            <ServerActionSubmit>Save prerequisites</ServerActionSubmit>
+          </ServerActionForm>
         </section>
       ) : null}
 
@@ -537,7 +542,10 @@ export function FragmentForm({
           >
             Add character link
           </Button>
-          <form action={saveFragmentCharacters}>
+          <ServerActionForm
+            action={saveFragmentCharacters}
+            className="space-y-2"
+          >
             <input type="hidden" name="fragment_id" value={initial.id} />
             <input type="hidden" name="grove_id" value={groveId} />
             <input
@@ -545,8 +553,8 @@ export function FragmentForm({
               name="characters_json"
               value={JSON.stringify(links)}
             />
-            <Button type="submit">Save character links</Button>
-          </form>
+            <ServerActionSubmit>Save character links</ServerActionSubmit>
+          </ServerActionForm>
         </section>
       ) : null}
     </div>
