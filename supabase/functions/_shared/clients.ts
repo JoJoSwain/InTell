@@ -21,3 +21,9 @@ export function userClient(authHeader: string): SupabaseClient {
 export function getAuthHeader(req: Request): string | null {
   return req.headers.get("Authorization");
 }
+
+/** Base URL for edge-function → edge-function invokes (run-jobs). */
+export function functionsBaseUrl(): string {
+  const url = Deno.env.get("SUPABASE_URL") ?? "";
+  return `${url.replace(/\/$/, "")}/functions/v1`;
+}

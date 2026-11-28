@@ -1,7 +1,7 @@
 import { serviceClient } from "../_shared/clients.ts";
 import { json, requireServiceCaller } from "../_shared/http.ts";
 import { serviceKey } from "../_shared/keys.ts";
-import { functionsBaseUrl } from "../_shared/supabase.ts";
+import { functionsBaseUrl } from "../_shared/clients.ts";
 
 const MAX_ATTEMPTS = 5;
 
