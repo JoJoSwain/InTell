@@ -219,3 +219,19 @@ $$;
 
 revoke all on function public.get_pack_index() from public;
 grant execute on function public.get_pack_index() to anon, authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
+-- 4. Computed GeoJSON for admin region form (PostgREST returns EWKB otherwise)
+-- ---------------------------------------------------------------------------
+create or replace function public.bounds_geojson(r public.regions)
+returns jsonb
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+  select extensions.ST_AsGeoJSON(r.bounds)::jsonb;
+$$;
+
+revoke all on function public.bounds_geojson(public.regions) from public, anon;
+grant execute on function public.bounds_geojson(public.regions) to authenticated, service_role;

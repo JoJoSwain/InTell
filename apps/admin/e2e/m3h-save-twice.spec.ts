@@ -165,9 +165,17 @@ async function clickSave(page: Page, buttonName: string | RegExp) {
 
   // ServerActionForm always hard-navs with a busted href — wait for the new
   // document before probing fields (response alone races location.assign).
-  await page.waitForURL((url) => url.toString() !== urlBefore, {
-    timeout: 60_000,
-  });
+  try {
+    await page.waitForURL((url) => url.toString() !== urlBefore, {
+      timeout: 60_000,
+    });
+  } catch (err) {
+    const formError = await page.locator('[role="alert"], .text-destructive, .text-danger').first().textContent().catch(() => null);
+    const bodySnippet = await page.locator("form").innerText().catch(() => "");
+    throw new Error(
+      `save did not navigate (${String(err)}); formError=${formError ?? "(none)"}; form=${bodySnippet.slice(0, 500)}`,
+    );
+  }
   await actionDone.catch(() => undefined);
   await page.waitForLoadState("domcontentloaded");
   await waitForHydratedForm(page);
@@ -257,28 +265,18 @@ test.describe("M3h save twice (no doubled text)", () => {
       timeout: 15_000,
     });
 
-    // Bounds are required (PX). PostGIS GeoJSON round-trips poorly through the
-    // textarea, so replace with a known-valid Polygon before save.
+    // Bounds are required (PX). The page loads bounds_geojson (not EWKB), so
+    // leave the textarea alone and only edit name/timezone.
     await expect(field(page, "Region name")).not.toHaveValue("");
-    const bounds = JSON.stringify({
-      type: "Polygon",
-      coordinates: [
-        [
-          [-111.93, 40.96],
-          [-111.91, 40.96],
-          [-111.91, 40.97],
-          [-111.93, 40.97],
-          [-111.93, 40.96],
-        ],
-      ],
-    });
+    await expect(field(page, "Bounds GeoJSON")).not.toHaveValue("");
+    const boundsBefore = await field(page, "Bounds GeoJSON").inputValue();
+    expect(boundsBefore).toContain('"type"');
 
     const name = stamp("region-name");
     const timezone = "Pacific/Honolulu";
 
     await fillExact(page, "Region name", name);
     await fillExact(page, "Timezone", timezone);
-    await fillExact(page, "Bounds GeoJSON", bounds);
 
     await saveTwice(page, "Save region");
     await expectExact(page, "Region name", name);

@@ -1,6 +1,6 @@
 -- PX: null region bounds must not break get_pack_index; omit when no bbox possible.
 begin;
-select plan(5);
+select plan(6);
 
 select ok(
   (
@@ -11,6 +11,16 @@ select ok(
       and column_name = 'bounds'
   ),
   'regions.bounds is NOT NULL'
+);
+
+select ok(
+  (
+    select jsonb_typeof(public.bounds_geojson(r)) = 'object'
+       and public.bounds_geojson(r)->>'type' = 'Polygon'
+    from public.regions r
+    where r.id = 'aaaaaaaa-bbbb-4ccc-8ddd-000000000001'
+  ),
+  'bounds_geojson returns a Polygon for the seed region'
 );
 
 -- Editor JWT so fn_admin_upsert_region passes the role gate and hits the bounds check.
