@@ -100,17 +100,21 @@ test.describe("M3c grove authoring", () => {
       SEED_BRIDGE_FRAG,
     );
     await page.getByRole("button", { name: "Save prerequisites" }).click();
+    // ServerActionForm hard-navs with saveHref cache-bust (same as Save fragment).
+    await page.waitForURL(/[?&]_=\d+/, { timeout: 20_000 });
+    await waitForClientReady(page);
     await expect(page.getByText(`Frag C ${stamp}`).first()).toBeVisible({
       timeout: 15_000,
     });
 
-    // Re-open Frag C (prereq save redirects to the grove list) then print
+    // Re-open Frag C then print
     await page
       .getByRole("link", { name: `Frag C ${stamp} · physical` })
       .click();
     await expect(page.getByRole("link", { name: "Print marker" })).toBeVisible({
       timeout: 15_000,
     });
+    await waitForClientReady(page);
 
     // Print page — no code in query string
     await page.getByRole("link", { name: "Print marker" }).click();
