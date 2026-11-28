@@ -106,19 +106,26 @@ test.describe("M3c grove authoring", () => {
     await expect(page.getByText(`Frag C ${stamp}`).first()).toBeVisible({
       timeout: 15_000,
     });
-
-    // Re-open Frag C then print (full navigation — avoid racing ServerActionForm).
-    await page
-      .getByRole("link", { name: `Frag C ${stamp} · physical` })
-      .click();
     await expect(page.getByRole("link", { name: "Print marker" })).toBeVisible({
       timeout: 15_000,
     });
-    await waitForClientReady(page);
 
+    // Save already landed on ?fragment=…; go straight to print. Retry if a
+    // stray ServerActionForm assign aborts the first navigation (ERR_ABORTED).
     const fragmentId = new URL(page.url()).searchParams.get("fragment");
     expect(fragmentId).toBeTruthy();
-    await page.goto(`/print/marker/${fragmentId}`);
+    const printPath = `/print/marker/${fragmentId}`;
+    let printed = false;
+    for (let attempt = 0; attempt < 3 && !printed; attempt++) {
+      try {
+        await page.goto(printPath, { waitUntil: "domcontentloaded" });
+        printed = true;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!msg.includes("ERR_ABORTED") || attempt === 2) throw err;
+        await page.waitForLoadState("domcontentloaded");
+      }
+    }
     await expect(page.getByLabel("Marker code")).toBeVisible({
       timeout: 15_000,
     });
