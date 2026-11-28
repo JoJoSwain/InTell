@@ -4,6 +4,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   useTransition,
   type FormEvent,
@@ -18,6 +19,32 @@ type ServerAction = (formData: FormData) => Promise<ServerActionResult>;
 const PendingContext = createContext(false);
 const MountedContext = createContext(false);
 
+/**
+ * Survives remounts within the same document. `startTransition(async …)` can
+ * finish more than once (React concurrent retry / overlapping submits) and was
+ * calling `location.assign` twice with the same href — aborting a later
+ * navigation (H3b / M3c Print marker ERR_ABORTED).
+ */
+let hardNavLocked = false;
+
+/** @internal test helper — reset between unit tests. */
+export function resetHardNavLockForTests(): void {
+  hardNavLocked = false;
+}
+
+/** @internal test helper — assign at most once until reset. */
+export function assignHardNavOnce(
+  href: string,
+  assign: (url: string) => void = (url) => {
+    window.location.assign(url);
+  },
+): boolean {
+  if (hardNavLocked) return false;
+  hardNavLocked = true;
+  assign(href);
+  return true;
+}
+
 /** True while a ServerActionForm submit is in flight. */
 export function useServerActionPending(): boolean {
   return useContext(PendingContext);
@@ -31,6 +58,8 @@ export function useServerActionPending(): boolean {
  *
  * Submit stays disabled until mount so a soft-nav remount cannot native-GET
  * the form before `onSubmit` is attached.
+ *
+ * Navigates exactly once per document load (H3b).
  */
 export function ServerActionForm({
   action,
@@ -47,6 +76,7 @@ export function ServerActionForm({
   const [mounted, setMounted] = useState(false);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const inFlightRef = useRef(false);
 
   useEffect(() => {
     setMounted(true);
@@ -54,32 +84,44 @@ export function ServerActionForm({
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!mounted) return;
+    event.stopPropagation();
+    if (!mounted || pending || inFlightRef.current || hardNavLocked) return;
+    inFlightRef.current = true;
     const form = event.currentTarget;
     const formData = new FormData(form);
     setError(null);
-    startTransition(async () => {
-      try {
-        const result = await action(formData);
-        if (result && result.ok === false) {
-          setError(result.error || "Save failed");
-          return;
+    // Do not pass an async function to startTransition — React cannot track it
+    // and overlapping completions were assigning twice (H3b).
+    startTransition(() => {
+      void (async () => {
+        try {
+          const result = await action(formData);
+          if (result && result.ok === false) {
+            inFlightRef.current = false;
+            setError(result.error || "Save failed");
+            return;
+          }
+          if (!result?.ok || !result.href) {
+            inFlightRef.current = false;
+            setError("Save succeeded without a redirect href");
+            return;
+          }
+          const href = sanitizeNext(result.href, "/");
+          if (!assignHardNavOnce(href)) {
+            // Another completion already navigated; leave the page alone.
+            return;
+          }
+        } catch (err) {
+          inFlightRef.current = false;
+          const message =
+            err instanceof Error
+              ? err.message || "Save failed"
+              : typeof err === "string"
+                ? err
+                : "Save failed";
+          setError(message);
         }
-        if (!result?.ok || !result.href) {
-          setError("Save succeeded without a redirect href");
-          return;
-        }
-        // V1: only same-origin relative hrefs
-        window.location.assign(sanitizeNext(result.href, "/"));
-      } catch (err) {
-        const message =
-          err instanceof Error
-            ? err.message || "Save failed"
-            : typeof err === "string"
-              ? err
-              : "Save failed";
-        setError(message);
-      }
+      })();
     });
   }
 

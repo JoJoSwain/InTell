@@ -183,19 +183,36 @@ export async function persistPackIfChanged(
     }
   }
 
-  // Keep every still-live manifest for this scope, plus the build we just wrote
-  // (which may be non-live until go-live). Deletes only other prefix files.
-  const { data: liveBuilds, error: liveErr } = await client
+  // Keep: still-live manifests, plus any pending build whose version is above
+  // the highest live version (waiting for go-live), plus the file we just wrote.
+  // Without pending rows, a second pre-go-live rebuild deletes the first's object.
+  const { data: scopeBuilds, error: scopeErr } = await client
     .from("pack_builds")
-    .select("manifest_path")
+    .select("manifest_path, version, live")
     .eq("scope", input.scope)
-    .eq("scope_id", input.scopeId)
-    .eq("live", true);
-  if (liveErr) throw new Error(`list live manifests: ${liveErr.message}`);
+    .eq("scope_id", input.scopeId);
+  if (scopeErr) throw new Error(`list scope manifests: ${scopeErr.message}`);
+
+  let maxLiveVersion = Number.NEGATIVE_INFINITY;
+  for (const row of scopeBuilds ?? []) {
+    if (row.live === true && typeof row.version === "number") {
+      if (row.version > maxLiveVersion) maxLiveVersion = row.version;
+    }
+  }
 
   const keep = new Set<string>([path]);
-  for (const row of liveBuilds ?? []) {
-    if (typeof row.manifest_path === "string" && row.manifest_path.length > 0) {
+  for (const row of scopeBuilds ?? []) {
+    if (typeof row.manifest_path !== "string" || row.manifest_path.length === 0) {
+      continue;
+    }
+    if (row.live === true) {
+      keep.add(row.manifest_path);
+      continue;
+    }
+    if (
+      typeof row.version === "number" &&
+      row.version > maxLiveVersion
+    ) {
       keep.add(row.manifest_path);
     }
   }

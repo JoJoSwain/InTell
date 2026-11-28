@@ -683,6 +683,95 @@ describe.sequential("M3a pack integration", () => {
     });
   }, 60_000);
 
+  it("F1b: two pending release builds keep both manifests until go-live", async () => {
+    const groveId = DEMO.groveId;
+    const { data: snap } = await svc
+      .from("published_snapshots")
+      .select("data")
+      .eq("entity", "grove")
+      .eq("entity_id", groveId)
+      .single();
+    const base = { ...(snap?.data as Record<string, unknown>) };
+
+    const releaseA = randomUUID();
+    const releaseB = randomUUID();
+    await svc.from("releases").insert([
+      { id: releaseA, name: "integration f1b pending A", status: "draft" },
+      { id: releaseB, name: "integration f1b pending B", status: "draft" },
+    ]);
+
+    await svc
+      .from("published_snapshots")
+      .update({ data: { ...base, name: { en: `F1bA-${Date.now()}` } } })
+      .eq("entity", "grove")
+      .eq("entity_id", groveId);
+    const buildA = await invoke("build-pack", {
+      grove_id: groveId,
+      release_id: releaseA,
+      reason: "f1b-pending-a",
+    });
+    expect(buildA.ok, await buildA.text()).toBe(true);
+
+    const { data: pendingA } = await svc
+      .from("pack_builds")
+      .select("version, live, manifest_path")
+      .eq("scope", "grove")
+      .eq("scope_id", groveId)
+      .eq("release_id", releaseA)
+      .order("id", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    expect(pendingA?.live).toBe(false);
+    expect(pendingA?.manifest_path).toBeTruthy();
+
+    await svc
+      .from("published_snapshots")
+      .update({ data: { ...base, name: { en: `F1bB-${Date.now()}` } } })
+      .eq("entity", "grove")
+      .eq("entity_id", groveId);
+    const buildB = await invoke("build-pack", {
+      grove_id: groveId,
+      release_id: releaseB,
+      reason: "f1b-pending-b",
+    });
+    expect(buildB.ok, await buildB.text()).toBe(true);
+
+    const { data: pendingB } = await svc
+      .from("pack_builds")
+      .select("version, live, manifest_path")
+      .eq("scope", "grove")
+      .eq("scope_id", groveId)
+      .eq("release_id", releaseB)
+      .order("id", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    expect(pendingB?.live).toBe(false);
+    expect(pendingB?.version).toBeGreaterThan(pendingA!.version as number);
+
+    // Second pending rebuild must not delete the first pending object.
+    const { data: stillA, error: stillAErr } = await anon.storage
+      .from("public-media")
+      .download(pendingA!.manifest_path as string);
+    expect(stillAErr, "first pending manifest deleted by second build").toBeNull();
+    expect(stillA).toBeTruthy();
+    const { data: blobB, error: errB } = await anon.storage
+      .from("public-media")
+      .download(pendingB!.manifest_path as string);
+    expect(errB).toBeNull();
+    expect(blobB).toBeTruthy();
+
+    const { error: liveErr } = await svc.rpc("fn_release_go_live", {
+      p_release_id: releaseA,
+    });
+    expect(liveErr).toBeNull();
+
+    const { data: afterLive, error: afterLiveErr } = await anon.storage
+      .from("public-media")
+      .download(pendingA!.manifest_path as string);
+    expect(afterLiveErr, "first release manifest missing after go-live").toBeNull();
+    expect(afterLive).toBeTruthy();
+  }, 240_000);
+
   it("F1: live manifest stays until superseded; retired file removed on next rebuild", async () => {
     const groveId = DEMO.groveId;
     const { data: indexBefore, error: idxErr } = await anon.rpc("get_pack_index");
