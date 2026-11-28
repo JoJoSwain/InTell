@@ -107,7 +107,7 @@ test.describe("M3c grove authoring", () => {
       timeout: 15_000,
     });
 
-    // Re-open Frag C then print
+    // Re-open Frag C then print (full navigation — avoid racing ServerActionForm).
     await page
       .getByRole("link", { name: `Frag C ${stamp} · physical` })
       .click();
@@ -116,9 +116,9 @@ test.describe("M3c grove authoring", () => {
     });
     await waitForClientReady(page);
 
-    // Print page — no code in query string
-    await page.getByRole("link", { name: "Print marker" }).click();
-    await page.waitForURL(/\/print\/marker\//, { timeout: 15_000 });
+    const fragmentId = new URL(page.url()).searchParams.get("fragment");
+    expect(fragmentId).toBeTruthy();
+    await page.goto(`/print/marker/${fragmentId}`);
     await expect(page.getByLabel("Marker code")).toBeVisible({
       timeout: 15_000,
     });

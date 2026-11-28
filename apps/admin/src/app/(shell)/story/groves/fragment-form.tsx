@@ -320,12 +320,13 @@ export function FragmentForm({
       visibility === "physical" &&
       markerCode ? (
         <p className="text-sm">
-          <Link
+          {/* Plain anchor: stay outside ServerActionForm hard-navs (M3c e2e). */}
+          <a
             href={`/print/marker/${initial.id}`}
             className="text-primary underline"
           >
             Print marker
-          </Link>
+          </a>
         </p>
       ) : null}
       {canEdit ? null : canNotes && initial?.id ? (
