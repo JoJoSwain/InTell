@@ -99,33 +99,33 @@ test.describe("M3c grove authoring", () => {
       },
       SEED_BRIDGE_FRAG,
     );
+    // URL already has `_=` from fragment create — wait for a *new* href so we
+    // don't race a still-in-flight save assign (that abort used to kill Print).
+    const urlBeforePrereqSave = page.url();
     await page.getByRole("button", { name: "Save prerequisites" }).click();
-    // ServerActionForm hard-navs with saveHref cache-bust (same as Save fragment).
-    await page.waitForURL(/[?&]_=\d+/, { timeout: 20_000 });
+    await page.waitForURL((url) => url.href !== urlBeforePrereqSave, {
+      timeout: 20_000,
+    });
+    expect(page.url()).toMatch(/[?&]_=\d+/);
     await waitForClientReady(page);
     await expect(page.getByText(`Frag C ${stamp}`).first()).toBeVisible({
       timeout: 15_000,
     });
+
+    // Re-open Frag C then print via the link (H3b: single save navigation).
+    await page
+      .getByRole("link", { name: `Frag C ${stamp} · physical` })
+      .click();
     await expect(page.getByRole("link", { name: "Print marker" })).toBeVisible({
       timeout: 15_000,
     });
+    await waitForClientReady(page);
 
-    // Save already landed on ?fragment=…; go straight to print. Retry if a
-    // stray ServerActionForm assign aborts the first navigation (ERR_ABORTED).
-    const fragmentId = new URL(page.url()).searchParams.get("fragment");
-    expect(fragmentId).toBeTruthy();
-    const printPath = `/print/marker/${fragmentId}`;
-    let printed = false;
-    for (let attempt = 0; attempt < 3 && !printed; attempt++) {
-      try {
-        await page.goto(printPath, { waitUntil: "domcontentloaded" });
-        printed = true;
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (!msg.includes("ERR_ABORTED") || attempt === 2) throw err;
-        await page.waitForLoadState("domcontentloaded");
-      }
-    }
+    // Print page — no code in query string
+    await Promise.all([
+      page.waitForURL(/\/print\/marker\//, { timeout: 15_000 }),
+      page.getByRole("link", { name: "Print marker" }).click(),
+    ]);
     await expect(page.getByLabel("Marker code")).toBeVisible({
       timeout: 15_000,
     });
