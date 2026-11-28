@@ -109,25 +109,124 @@ export type ThreadRow = {
 
 /**
  * Partition characters for a region export.
- * - inRegion: home_grove_id is in the region's groves
- * - wholeLibrary: no home grove (cannot scope)
- * - otherRegion: home grove outside this region (omit from the zip)
+ * - inRegion: home_grove in region, or linked via fragment_characters to a
+ *   fragment in the region (even when home grove is elsewhere)
+ * - wholeLibrary: no home grove and no fragment_characters link anywhere
+ * - otherRegion only: omit
  */
 export function partitionCharacters(
   characters: CharacterRow[],
   regionGroveIds: Set<string>,
+  characterIdsLinkedToRegionFragments: Set<string> = new Set(),
+  characterIdsLinkedToAnyFragment: Set<string> = new Set(),
 ): { inRegion: CharacterRow[]; wholeLibrary: CharacterRow[] } {
   const inRegion: CharacterRow[] = [];
   const wholeLibrary: CharacterRow[] = [];
   for (const c of characters) {
-    if (c.home_grove_id == null) {
-      wholeLibrary.push(c);
-    } else if (regionGroveIds.has(c.home_grove_id)) {
+    const homeInRegion =
+      c.home_grove_id != null && regionGroveIds.has(c.home_grove_id);
+    const linkedInRegion = characterIdsLinkedToRegionFragments.has(c.id);
+    if (homeInRegion || linkedInRegion) {
       inRegion.push(c);
+    } else if (
+      c.home_grove_id == null &&
+      !characterIdsLinkedToAnyFragment.has(c.id)
+    ) {
+      wholeLibrary.push(c);
     }
-    // else: other region — omit
+    // else: other-region home and/or only other-region fragment links — omit
   }
   return { inRegion, wholeLibrary };
+}
+
+/** Music cue is in-region via its grove or its music zone's region. */
+export function musicCueInRegion(
+  cue: { grove_id: string | null; music_zone_id: string | null },
+  regionGroveIds: Set<string>,
+  zoneRegionById: Map<string, string | null>,
+  regionId: string,
+): boolean {
+  if (cue.grove_id != null && regionGroveIds.has(cue.grove_id)) return true;
+  if (cue.music_zone_id != null) {
+    return zoneRegionById.get(cue.music_zone_id) === regionId;
+  }
+  return false;
+}
+
+/**
+ * Classify music-stem / ambience-bed / resolve asset ids for a region export.
+ * Region-linked → inRegion; linked only elsewhere → elsewhere; never linked →
+ * unreferenced (whole-library candidates once merged with other ref sets).
+ */
+export function classifySoundAssetIds(input: {
+  regionId: string;
+  regionGroveIds: Set<string>;
+  musicCues: Array<{
+    id: string;
+    grove_id: string | null;
+    music_zone_id: string | null;
+    resolve_root_asset_id: string | null;
+    resolve_branch_asset_id: string | null;
+    resolve_leaf_asset_id: string | null;
+  }>;
+  zoneRegionById: Map<string, string | null>;
+  stems: Array<{ cue_id: string; asset_id: string }>;
+  ambienceProfiles: Array<{ id: string; region_id: string | null }>;
+  layers: Array<{ id: string; profile_id: string }>;
+  layerAssets: Array<{ layer_id: string; asset_id: string }>;
+  groveSoundCues: Array<{ grove_id: string; asset_id: string }>;
+}): { inRegion: Set<string>; referencedAnywhere: Set<string> } {
+  const inRegion = new Set<string>();
+  const referencedAnywhere = new Set<string>();
+  const add = (set: Set<string>, id: string | null | undefined) => {
+    if (id) set.add(id);
+  };
+
+  const cuesInRegion = new Set<string>();
+  for (const cue of input.musicCues) {
+    const scoped = musicCueInRegion(
+      cue,
+      input.regionGroveIds,
+      input.zoneRegionById,
+      input.regionId,
+    );
+    if (scoped) cuesInRegion.add(cue.id);
+    add(referencedAnywhere, cue.resolve_root_asset_id);
+    add(referencedAnywhere, cue.resolve_branch_asset_id);
+    add(referencedAnywhere, cue.resolve_leaf_asset_id);
+    if (scoped) {
+      add(inRegion, cue.resolve_root_asset_id);
+      add(inRegion, cue.resolve_branch_asset_id);
+      add(inRegion, cue.resolve_leaf_asset_id);
+    }
+  }
+
+  for (const stem of input.stems) {
+    add(referencedAnywhere, stem.asset_id);
+    if (cuesInRegion.has(stem.cue_id)) add(inRegion, stem.asset_id);
+  }
+
+  const profilesInRegion = new Set(
+    input.ambienceProfiles
+      .filter((p) => p.region_id === input.regionId)
+      .map((p) => p.id),
+  );
+  const layersInRegion = new Set(
+    input.layers
+      .filter((l) => profilesInRegion.has(l.profile_id))
+      .map((l) => l.id),
+  );
+  for (const la of input.layerAssets) {
+    add(referencedAnywhere, la.asset_id);
+    if (layersInRegion.has(la.layer_id)) add(inRegion, la.asset_id);
+  }
+
+  for (const g of input.groveSoundCues) {
+    add(referencedAnywhere, g.asset_id);
+    if (input.regionGroveIds.has(g.grove_id)) add(inRegion, g.asset_id);
+  }
+
+  return { inRegion, referencedAnywhere };
 }
 
 /**
