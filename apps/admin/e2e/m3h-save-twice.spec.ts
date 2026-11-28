@@ -257,16 +257,28 @@ test.describe("M3h save twice (no doubled text)", () => {
       timeout: 15_000,
     });
 
-    // Bounds are required (PX). Leave the seed polygon alone — pretty-printed
-    // PostGIS GeoJSON round-trips poorly if we clear and retype it.
+    // Bounds are required (PX). PostGIS GeoJSON round-trips poorly through the
+    // textarea, so replace with a known-valid Polygon before save.
     await expect(field(page, "Region name")).not.toHaveValue("");
-    await expect(field(page, "Bounds GeoJSON")).not.toHaveValue("");
+    const bounds = JSON.stringify({
+      type: "Polygon",
+      coordinates: [
+        [
+          [-111.93, 40.96],
+          [-111.91, 40.96],
+          [-111.91, 40.97],
+          [-111.93, 40.97],
+          [-111.93, 40.96],
+        ],
+      ],
+    });
 
     const name = stamp("region-name");
     const timezone = "Pacific/Honolulu";
 
     await fillExact(page, "Region name", name);
     await fillExact(page, "Timezone", timezone);
+    await fillExact(page, "Bounds GeoJSON", bounds);
 
     await saveTwice(page, "Save region");
     await expectExact(page, "Region name", name);
