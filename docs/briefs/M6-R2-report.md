@@ -1,6 +1,6 @@
 # Lane B - Secondary · M6-R2 / R2b report
 
-Branch `b/m6-r2-location` from `b/m6-r1-runtime` @ `f1773e9`, then merged `d85df7d` (decode at context.sampleRate). No release builds. No PR until #43 merges.
+Branch `b/m6-r2-location` from `b/m6-r1-runtime` @ `f1773e9`, then merged `d85df7d` (decode at context.sampleRate), then `origin/master` after #43. No release builds for this PR.
 
 ## 3009d24 — R2 / R3 (director Day·Night)
 
@@ -42,16 +42,20 @@ Merge commit of `b/m6-r1-runtime` (decode at context.sampleRate, `decode-rate-mi
 2. **Resume point:** last breath ≥2 s before the pause, never more than 12 s back (`resumePointMs` in shared). 15 s breath grid unit-tested. (Shared change — listening-pass brief.)
 3. **MOB-7:** `init` wires session/AppState only; AudioContext starts on exploring session / first play and suspends when the session ends. Launch with no session leaves the context unstarted.
 
-## Checks
+## R1 re-check fixes (after #43)
+
+1. **Lock-screen Play:** `remote:play` after a listener pause uses the same `resumeNow` path as the overlay — remount at `resumePointMs` (2–12 s back).
+2. **`playback-rate-mismatch`:** wall time is measured from the most recent `playNarration` mount only (vs `durationMs − startAtMs`), so interruption gaps no longer false-positive (A10).
+
+## Checks (PR)
 
 | Command | Result |
 |---|---|
-| `pnpm --filter @intell/shared test` | Pass — 349 tests |
 | `pnpm --filter @intell/mobile lint` | Pass (existing spike require-imports warning) |
 | `pnpm --filter @intell/mobile typecheck` | Pass |
-| `pnpm --filter @intell/mobile test` | Pass — 33 suites, 158 tests |
+| `pnpm --filter @intell/mobile test` | Pass — 34 suites, 162 tests |
 
-## Tests (R2b + R4 + MOB-3 + listening-pass)
+## Tests (R2b + R4 + MOB-3 + listening-pass + re-check)
 
 - First launch with permission undetermined → no `requestForegroundPermissionsAsync`
 - 60 s-old fix never reaches the listener; `fix stale` breadcrumb
@@ -64,8 +68,9 @@ Merge commit of `b/m6-r1-runtime` (decode at context.sampleRate, `decode-rate-mi
 - Rolling level meter holds through short pauses; −100 only when window is silent
 - `resumePointMs` on 15 s grid: never >12 s back; skips breath &lt;2 s before pause
 - Runtime start with no exploring session → `isContextStarted() === false`
+- Remote pause at 30 s → remote play remounts in the 2–12 s window
+- Interruption + remount mid-story → no `playback-rate-mismatch`; 9% fast still fires
 
 ## Not done
 
-- No phone / release APK
-- No PR (wait for #43)
+- No phone / release APK for this PR

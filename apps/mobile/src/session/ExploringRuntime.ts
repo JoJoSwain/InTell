@@ -14,6 +14,7 @@ import {
   initialDirectorState,
   localDayKey,
   pointInPolygon,
+  resumePointMs,
   type AudioRoute,
   type DirectorSessionEffect,
   type DirectorState,
@@ -121,6 +122,8 @@ export class ExploringRuntime {
   private narrationVoiceId: string | null = null;
   /** Seek offset of the current narration (resume breath point); for rate field-check. */
   private narrationSeekStartMs = 0;
+  /** Wall clock when the current (re)mount's playNarration applied. */
+  private narrationMountWallAtMs = 0;
   /** Sha of the narration currently playing (rate field-check). */
   private narrationPlayingSha: string | null = null;
   private lastWindow: TimeWindow | null = null;
@@ -504,17 +507,8 @@ export class ExploringRuntime {
     }
     if (command === "play") {
       pushAudioBreadcrumb("remote:play");
-      await this.applyDeferredInterruptionEndedIfNeeded();
-      await this.dispatchNow({ type: "narrationResumed", at: Date.now() });
-      this.pauseOwner = null;
-      const overlay = useSessionStore.getState().overlay;
-      if (overlay) {
-        useSessionStore.getState().setOverlay({
-          ...overlay,
-          paused: false,
-          busyHint: undefined,
-        });
-      }
+      // Same path as overlay resume: remount at resumePointMs (2–12 s back).
+      await this.resumeNow();
       return;
     }
     // skipBackward: engine already sought; sync engine voice id (RC6).
@@ -695,6 +689,8 @@ export class ExploringRuntime {
     const audioSession = this.deps.engine.getSession();
     // Apply deferred / pending interruption-ended before audio so remount
     // lands on the resume path, not while still listener-paused.
+    const hadDeferred =
+      this.deferredInterruptionEnded || this.director.suspended;
     await this.applyDeferredInterruptionEndedIfNeeded();
     // F2: focus-denied start never opened the native session — retry start.
     if (!audioSession.isStarted()) {
@@ -713,28 +709,13 @@ export class ExploringRuntime {
         }
         return;
       }
-      const play = useSessionStore.getState().playRequest;
-      const story = useSessionStore.getState().story;
-      if (play && story) {
-        const asset =
-          this.packed?.meta[play.fragmentId]?.narrationByWindow[
-            play.version.timeWindow
-          ];
-        await this.directorSessionEffect(
-          {
-            type: "play",
-            fragmentId: play.fragmentId,
-            revisionNo: play.revisionNo,
-            sha: asset?.sha,
-            title: asset?.title ?? overlay?.title ?? "",
-            breathPointsMs: asset?.breathPointsMs,
-            durationMs: asset?.durationMs,
-          },
-          story,
-        );
-      }
     } else {
       await audioSession.userPlay();
+    }
+    // Listener pause (overlay or lock-screen): remount at resumePointMs.
+    // Deferred interruption-ended already remounted — don't double-play.
+    if (!hadDeferred) {
+      await this.remountNarrationAtResumePoint();
     }
     await this.dispatchNow({ type: "narrationResumed", at: Date.now() });
     this.pauseOwner = null;
@@ -746,6 +727,41 @@ export class ExploringRuntime {
         busyHint: undefined,
       });
     }
+  }
+
+  /**
+   * Remount the current fragment at the listening-pass resume point (last
+   * breath ≥2 s before pause, never more than 12 s back).
+   */
+  private async remountNarrationAtResumePoint(): Promise<void> {
+    const playing = this.session.playing;
+    const story = useSessionStore.getState().story;
+    const overlay = useSessionStore.getState().overlay;
+    if (!playing || !story || !this.packed) return;
+    const asset =
+      this.packed.meta[playing.fragmentId]?.narrationByWindow[
+        playing.version.timeWindow
+      ];
+    const breaths =
+      asset?.breathPointsMs ?? this.director.narration.breathPointsMs ?? [];
+    const startAtMs = resumePointMs(
+      breaths,
+      this.director.narration.positionMs,
+    );
+    pushAudioBreadcrumb(`resume:remount startAtMs=${Math.round(startAtMs)}`);
+    await this.directorSessionEffect(
+      {
+        type: "play",
+        fragmentId: playing.fragmentId,
+        revisionNo: playing.revisionNo,
+        sha: asset?.sha,
+        title: asset?.title ?? overlay?.title ?? "",
+        breathPointsMs: breaths,
+        durationMs: asset?.durationMs,
+        startAtMs,
+      },
+      story,
+    );
   }
 
   skipBack(): void {
@@ -1198,6 +1214,7 @@ export class ExploringRuntime {
         const voice = this.voices.get(playCmd.id) as { id: string } | undefined;
         if (voice?.id) this.narrationVoiceId = voice.id;
         this.narrationSeekStartMs = playCmd.startAtMs ?? 0;
+        this.narrationMountWallAtMs = Date.now();
         this.narrationPlayingSha = playCmd.sha;
       }
     } catch (e) {
@@ -1353,7 +1370,13 @@ export class ExploringRuntime {
     }
 
     const at = Date.now();
-    const wallPlayedMs =
+    // Rate field-check: wall time from this (re)mount only — not session
+    // startedAt (which includes pre-remount and interruption time; A10 FP).
+    const mountWallPlayedMs =
+      this.narrationMountWallAtMs > 0
+        ? Math.max(0, at - this.narrationMountWallAtMs)
+        : 0;
+    const sessionWallPlayedMs =
       this.session.playing != null
         ? Math.max(
             0,
@@ -1364,7 +1387,7 @@ export class ExploringRuntime {
         : 0;
     const playedMs = Math.max(
       0,
-      this.director.narration.positionMs || wallPlayedMs,
+      this.director.narration.positionMs || sessionWallPlayedMs,
     );
     const reason =
       e.reason === "ended"
@@ -1373,14 +1396,15 @@ export class ExploringRuntime {
           ? "stopped"
           : "interrupted";
 
-    // Field check: wall-clock play (excl. pauses + resume seek) vs asset duration.
+    // Field check: mount wall vs remaining asset from that mount's startAtMs.
     if (reason === "natural" && this.narrationPlayingSha) {
-      this.checkPlaybackRateMismatch(wallPlayedMs);
+      this.checkPlaybackRateMismatch(mountWallPlayedMs);
     }
 
     this.narrationVoiceId = null;
     this.narrationPlayingSha = null;
     this.narrationSeekStartMs = 0;
+    this.narrationMountWallAtMs = 0;
     await this.dispatchNow({
       type: "narrationEnded",
       at,

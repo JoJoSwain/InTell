@@ -124,7 +124,7 @@ export class FakeExploringEngine implements ExploringEngine {
   loads: string[] = [];
   /** Full load args for play-path contract tests (URI + decode Hz). */
   loadCalls: { sha: string; uri: string; sampleRate?: number }[] = [];
-  playedNarration: { sha: string; title: string }[] = [];
+  playedNarration: { sha: string; title: string; startAtMs?: number }[] = [];
   /** Narration attempts refused while still suspended (C4). */
   refusedNarration = 0;
   stopAllCalls: number[] = [];
@@ -295,7 +295,7 @@ export class FakeExploringEngine implements ExploringEngine {
     this.narrationVoiceId = id;
     this.lastNarration = { h, meta };
     if (startAtMs != null) this.narrationPositionMs = startAtMs;
-    this.playedNarration.push({ sha: h.sha, title: meta.title });
+    this.playedNarration.push({ sha: h.sha, title: meta.title, startAtMs });
     this.outputLevelDb = -25;
     if (previousId) {
       queueMicrotask(() => {

@@ -961,6 +961,50 @@ describe("ExploringRuntime replaced narration voice (RC6)", () => {
     runtime.dispose();
   });
 
+  it("remote pause at 30 s → remote play remounts 2–12 s earlier", async () => {
+    const breaths = [0, 15_000, 30_000, 45_000];
+    const packed = buildPacked({
+      meta: {
+        f1: {
+          teaser: "t1",
+          characterIds: [],
+          revisionNo: 1,
+          narrationByWindow: {
+            day: {
+              sha: SHA1,
+              durationMs: 60_000,
+              breathPointsMs: breaths,
+              title: "Root story",
+            },
+          },
+        },
+      },
+    });
+    const { engine, runtime } = await setup({ packed });
+    engine.defaultLoadDurationMs = 60_000;
+    await twoFixes(runtime, nowBase());
+    await idle(runtime);
+    engine.emitProgress(30_000, 60_000);
+    await idle(runtime);
+
+    await engine.session.emitRemote("pause");
+    await idle(runtime);
+    expect(runtime.getSession().playing?.pausedAt).not.toBeNull();
+
+    const playsBefore = engine.playedNarration.length;
+    await engine.session.emitRemote("play");
+    await idle(runtime);
+
+    expect(runtime.getSession().playing?.pausedAt).toBeNull();
+    expect(engine.playedNarration.length).toBeGreaterThan(playsBefore);
+    const startAt =
+      engine.playedNarration[engine.playedNarration.length - 1]?.startAtMs ?? 0;
+    // Listening-pass window: [paused−12s, paused−2s] = [18_000, 28_000].
+    expect(startAt).toBeGreaterThanOrEqual(18_000);
+    expect(startAt).toBeLessThanOrEqual(28_000);
+    runtime.dispose();
+  });
+
   it("natural end fires narrationEnded once then completion and afterglow", async () => {
     const { db, engine, runtime } = await setup();
     await twoFixes(runtime, nowBase());
@@ -1397,10 +1441,9 @@ describe("ExploringRuntime R1 serial / ownership", () => {
     const nowSpy = jest.spyOn(Date, "now").mockReturnValue(t0);
     await twoFixes(runtime, t0);
     await idle(runtime);
-    const startedAt = runtime.getSession().playing?.startedAt;
-    expect(startedAt).toBeTruthy();
+    // Mount wall is set at playNarration (≈ t0 during twoFixes).
     // Asset is 2000 ms; 9% fast ≈ 48000/44100 → wall ≈ 1838 ms.
-    nowSpy.mockReturnValue(startedAt! + 1_838);
+    nowSpy.mockReturnValue(t0 + 1_838);
     await engine.emitVoiceEnded({ kind: "narration", reason: "ended" });
     await idle(runtime);
     const crumbs = getAudioBreadcrumbs().map((c) => c.message);
@@ -1418,10 +1461,60 @@ describe("ExploringRuntime R1 serial / ownership", () => {
     const nowSpy = jest.spyOn(Date, "now").mockReturnValue(t0);
     await twoFixes(runtime, t0);
     await idle(runtime);
-    const startedAt = runtime.getSession().playing?.startedAt;
-    expect(startedAt).toBeTruthy();
-    // 1% short of 2000 ms wall.
-    nowSpy.mockReturnValue(startedAt! + 1_980);
+    // 1% short of 2000 ms wall from mount.
+    nowSpy.mockReturnValue(t0 + 1_980);
+    await engine.emitVoiceEnded({ kind: "narration", reason: "ended" });
+    await idle(runtime);
+    const crumbs = getAudioBreadcrumbs().map((c) => c.message);
+    expect(crumbs.some((m) => m.startsWith("playback-rate-mismatch"))).toBe(
+      false,
+    );
+    nowSpy.mockRestore();
+    runtime.dispose();
+  });
+
+  it("playback-rate-mismatch stays quiet after interruption remount", async () => {
+    clearAudioBreadcrumbs();
+    const packed = buildPacked({
+      meta: {
+        f1: {
+          teaser: "t1",
+          characterIds: [],
+          revisionNo: 1,
+          narrationByWindow: {
+            day: {
+              sha: SHA1,
+              durationMs: 60_000,
+              breathPointsMs: [15_000, 30_000],
+              title: "Root story",
+            },
+          },
+        },
+      },
+    });
+    const { engine, runtime } = await setup({ packed });
+    engine.defaultLoadDurationMs = 60_000;
+    const t0 = Date.now();
+    const nowSpy = jest.spyOn(Date, "now").mockReturnValue(t0);
+    await twoFixes(runtime, t0);
+    await idle(runtime);
+    engine.emitProgress(30_000, 60_000);
+    await idle(runtime);
+
+    // Long wall gap during interruption (the A10 false-positive shape).
+    nowSpy.mockReturnValue(t0 + 40_000);
+    engine.emitInterruption("began");
+    await idle(runtime);
+    nowSpy.mockReturnValue(t0 + 100_000);
+    engine.emitInterruption("ended");
+    await idle(runtime);
+
+    const startAt =
+      engine.playedNarration[engine.playedNarration.length - 1]?.startAtMs ?? 0;
+    const remaining = 60_000 - startAt;
+    // Exact remaining from remount wall — must not fire even though session
+    // startedAt is far in the past.
+    nowSpy.mockReturnValue(t0 + 100_000 + remaining);
     await engine.emitVoiceEnded({ kind: "narration", reason: "ended" });
     await idle(runtime);
     const crumbs = getAudioBreadcrumbs().map((c) => c.message);
