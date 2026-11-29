@@ -2,8 +2,10 @@ import {
   GrovePackDevice,
   RegionPackDevice,
   currentTimeWindow,
+  isUnlocked,
   markerState,
   pickL10n,
+  pickVersion,
   storyWebLinks,
   type CompletionRow,
   type FragmentInput,
@@ -153,7 +155,21 @@ export function modelsFromPacks(
       const revision = currentRevision(fragment.id, pack.revisions);
       const pulse = markerPulse(state);
       const locked = markerLocked(state);
-      const card = cardText(fragment, revision?.changeTeaser, pulse);
+      const prereqsMet = isUnlocked(
+        input,
+        inputs,
+        pack.externalPrerequisites,
+        done,
+        unlocked,
+      ).unlocked;
+      const card = cardText(
+        fragment,
+        input,
+        revision?.changeTeaser,
+        pulse,
+        timeWindow,
+        prereqsMet,
+      );
       markers.push({
         id: fragment.id,
         groveId: pack.groveId,
@@ -233,8 +249,11 @@ function currentRevision(fragmentId: string, revisions: GrovePackData["revisions
 
 function cardText(
   fragment: GrovePackData["fragments"][number],
+  input: FragmentInput,
   changeTeaser: GrovePackData["revisions"][number]["changeTeaser"] | undefined,
   pulse: PulseKind,
+  timeWindow: TimeWindow,
+  prereqsMet: boolean,
 ): string {
   const teaser = pickL10n(fragment.teaser, "en") ?? "";
   if (fragment.visibility === "physical") {
@@ -242,6 +261,17 @@ function cardText(
   }
   if (pulse === "changed" && changeTeaser) {
     return pickL10n(changeTeaser, "en") ?? teaser;
+  }
+  // R2b: unlocked but no version for this window → time message, not the
+  // authored "Requires …" teaser (that is for unmet prerequisites only).
+  const hasVersion =
+    pickVersion(input.versions, timeWindow, "en") !== undefined;
+  if (prereqsMet && !hasVersion) {
+    const hasDay = pickVersion(input.versions, "day", "en") !== undefined;
+    const hasNight = pickVersion(input.versions, "night", "en") !== undefined;
+    if (timeWindow === "night" && hasDay && !hasNight) return strings.playsByDay;
+    if (timeWindow === "day" && hasNight && !hasDay) return strings.playsAtNight;
+    return timeWindow === "day" ? strings.playsAtNight : strings.playsByDay;
   }
   return teaser;
 }

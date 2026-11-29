@@ -1,11 +1,12 @@
 /**
- * Location modes for exploring (M6 / R2 / B6).
+ * Location modes for exploring (M6 / R2 / B6 / R2b).
  * High accuracy for the whole session. One source at a time.
  * Starts the location FGS only while the app is foregrounded.
- * Never logs coordinates.
+ * Never logs coordinates. Never requests permission (HomeScreen explainer only).
  */
 import { AppState, Platform } from "react-native";
 import * as Location from "expo-location";
+import { pushAudioBreadcrumb } from "../audio/session/audioBreadcrumbs";
 import {
   EXPLORING_LOCATION_TASK,
   setExploringLocationListener,
@@ -13,6 +14,11 @@ import {
 } from "./locationTask";
 
 export type LocationMode = "idle" | "foreground" | "balanced" | "high";
+
+/** Drop fixes older than this (wall clock vs fix.at). */
+const STALE_FIX_MS = 30_000;
+/** Throttle for the `fix stale` breadcrumb. */
+const STALE_BREADCRUMB_MS = 10_000;
 
 const LOCATION_NOTIFICATION = {
   notificationTitle: "InTell is playing your Grove",
@@ -34,8 +40,10 @@ export class LocationService {
   private background = false;
   private onFix: LocationFixListener | null = null;
   private onStopRequest: (() => void) | null = null;
-  /** Drop duplicate / stale fixes (B6). */
+  /** Drop duplicate / out-of-order fixes (B6). */
   private lastFixAt = 0;
+  /** Wall time of last `fix stale` breadcrumb. */
+  private lastStaleBreadcrumbAt = 0;
 
   setFixListener(listener: LocationFixListener | null): void {
     this.onFix = listener;
@@ -52,6 +60,12 @@ export class LocationService {
 
   isAppActive(): boolean {
     return AppState.currentState === "active";
+  }
+
+  /** R2b: read-only — never prompts. HomeScreen explainer is the only asker. */
+  async hasForegroundPermission(): Promise<boolean> {
+    const permission = await Location.getForegroundPermissionsAsync();
+    return permission.granted;
   }
 
   async setMode(mode: LocationMode): Promise<void> {
@@ -92,12 +106,31 @@ export class LocationService {
     return;
   }
 
+  /** Visible to tests; production path is the task / watch callbacks. */
+  emitFixForTest(fix: {
+    at: number;
+    lat: number;
+    lng: number;
+    accuracyM: number;
+  }): void {
+    this.emitFix(fix);
+  }
+
   private emitFix(fix: {
     at: number;
     lat: number;
     lng: number;
     accuracyM: number;
   }): void {
+    // R2b: drop fixes older than 30 s (no coordinates in the breadcrumb).
+    if (Date.now() - fix.at > STALE_FIX_MS) {
+      const now = Date.now();
+      if (now - this.lastStaleBreadcrumbAt >= STALE_BREADCRUMB_MS) {
+        this.lastStaleBreadcrumbAt = now;
+        pushAudioBreadcrumb("fix stale");
+      }
+      return;
+    }
     if (fix.at <= this.lastFixAt) return;
     this.lastFixAt = fix.at;
     this.onFix?.(fix);
@@ -105,9 +138,10 @@ export class LocationService {
 
   private async ensureForegroundWatch(): Promise<void> {
     if (this.watch) return;
-    const permission = await Location.requestForegroundPermissionsAsync();
+    // R2b audit: never request — only start a watch if already granted.
+    const permission = await Location.getForegroundPermissionsAsync();
     if (!permission.granted) {
-      console.info("location permission denied");
+      console.info("location permission not granted");
       return;
     }
     this.watch = await Location.watchPositionAsync(

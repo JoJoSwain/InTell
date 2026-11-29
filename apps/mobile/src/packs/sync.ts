@@ -4,20 +4,61 @@ import {
   type PackIndexEntry,
   type PackManifest,
 } from "@intell/shared";
+import { pushAudioBreadcrumb } from "../audio/session/audioBreadcrumbs";
 import type { SqlDriver } from "../db/driver";
 import { deleteAsset, deletePack, getAsset, listAssets, listPacks, type PackRow } from "../db/repos";
 import type { FileStore } from "../files/store";
 import { decideDownload, type Transport } from "./policy";
 import { assetsToDelete } from "./syncDiff";
 
-export async function syncContent(args: {
+/** In-flight pack sync — overlapping callers join this promise (MOB-9 / R4). */
+let inflightSync: Promise<void> | null = null;
+/** Latest args from a joiner — at most one trailing re-run after the flight. */
+let queuedSyncArgs: SyncContentArgs | null = null;
+
+export type SyncContentArgs = {
   transport: Transport;
   confirmCellular: () => Promise<boolean>;
   fetchIndex: () => Promise<PackIndexEntry[]>;
   install: (entry: PackIndexEntry) => Promise<void>;
   db: SqlDriver;
   files: FileStore;
-}): Promise<void> {
+};
+
+/**
+ * Pack sync. Single-flight: a call while another sync is running joins the
+ * same promise (breadcrumb `sync:join`). If anyone joined, run once more after
+ * the current flight with the latest args (at most one queued re-run) so a
+ * mid-sync request (e.g. install deep link) is never served by a stale index.
+ */
+export async function syncContent(args: SyncContentArgs): Promise<void> {
+  if (inflightSync) {
+    pushAudioBreadcrumb("sync:join");
+    queuedSyncArgs = args;
+    return inflightSync;
+  }
+
+  inflightSync = (async () => {
+    let current: SyncContentArgs | null = args;
+    while (current) {
+      queuedSyncArgs = null;
+      await runSyncContent(current);
+      current = queuedSyncArgs;
+    }
+  })().finally(() => {
+    inflightSync = null;
+  });
+
+  return inflightSync;
+}
+
+/** Test helper: drop any stuck in-flight handle between cases. */
+export function resetSyncFlightForTests(): void {
+  inflightSync = null;
+  queuedSyncArgs = null;
+}
+
+async function runSyncContent(args: SyncContentArgs): Promise<void> {
   if (args.transport === "none") return;
   const allowDownload = await decideDownload(args.transport, args.confirmCellular);
   const index = await args.fetchIndex();

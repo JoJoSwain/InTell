@@ -1,7 +1,8 @@
 import {
   BACK_SKIP_MS,
   BREATH_SILENCE_MIN_MS,
-  RESUME_PREROLL_MS,
+  RESUME_MAX_BACK_MS,
+  RESUME_MIN_BACK_MS,
 } from "./soundFeatures";
 
 /**
@@ -39,18 +40,24 @@ export function suggestBreathPoints(
 }
 
 /**
- * bp = max(breathPoint ≤ stoppedAtMs) or 0 if none;
- * resume = max(0, bp − RESUME_PREROLL_MS).
+ * Resume after pause / interruption: last breath point at least
+ * {@link RESUME_MIN_BACK_MS} before `stoppedAtMs`, and never more than
+ * {@link RESUME_MAX_BACK_MS} back. If no breath sits in that window, land at
+ * `stoppedAtMs − RESUME_MIN_BACK_MS` (clamped to 0).
  */
 export function resumePointMs(
   breathPoints: readonly number[],
   stoppedAtMs: number,
 ): number {
-  let bp = 0;
+  const maxPos = Math.max(0, stoppedAtMs - RESUME_MIN_BACK_MS);
+  const minPos = Math.max(0, stoppedAtMs - RESUME_MAX_BACK_MS);
+  let best: number | null = null;
   for (const p of breathPoints) {
-    if (p <= stoppedAtMs && p >= bp) bp = p;
+    if (p >= minPos && p <= maxPos && (best == null || p > best)) {
+      best = p;
+    }
   }
-  return Math.max(0, bp - RESUME_PREROLL_MS);
+  return best ?? maxPos;
 }
 
 /** Accents only inside a pause (at a breath point ± small window). */

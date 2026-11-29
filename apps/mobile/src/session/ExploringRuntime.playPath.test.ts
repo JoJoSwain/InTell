@@ -53,6 +53,10 @@ class FakeLocation {
     // no-op
   }
 
+  async hasForegroundPermission(): Promise<boolean> {
+    return true;
+  }
+
   isAppActive(): boolean {
     return true;
   }
@@ -151,7 +155,8 @@ describe("ExploringRuntime play path (M6 reset Step 1)", () => {
     const narrLoad = engine.loadCalls.find((c) => c.sha === NARR_SHA);
     expect(narrLoad).toBeTruthy();
     expect(narrLoad!.uri).toBe(`file://${BARE_ASSET_PATH}`);
-    expect(narrLoad!.sampleRate).toBe(24_000);
+    // Context-rate decode — pass context.sampleRate so 44.1 kHz AAC is resampled.
+    expect(narrLoad!.sampleRate).toBe(48_000);
 
     const fragTail = fixtureId(10).slice(-8);
     const crumbs = getAudioBreadcrumbs().map((c) => c.message);
@@ -198,6 +203,8 @@ describe("ExploringRuntime play path (M6 reset Step 1)", () => {
       reason: "ended",
     });
     await flush();
+    await runtime.whenIdle();
+    await flush();
 
     expect(runtime.getSession().playing).toBeNull();
     const completions = await listCompletions(db);
@@ -213,6 +220,7 @@ describe("ExploringRuntime play path (M6 reset Step 1)", () => {
     clearAudioBreadcrumbs();
     await runtime.stopExploring();
     await flush();
+    await runtime.whenIdle();
     const stopCrumbs = getAudioBreadcrumbs().map((c) => c.message);
     expect(stopCrumbs).toContain("sessionEnded");
     expect(stopCrumbs.every(noCoordPair)).toBe(true);
@@ -353,6 +361,7 @@ describe("ExploringRuntime play path (M6 reset Step 1)", () => {
     wall += 5_000;
     engine.emitTick(1);
     await flush();
+    await runtime.whenIdle();
     await flush();
     expect(engine.tickNotifyCount).toBeGreaterThan(0);
     expect(
@@ -363,6 +372,7 @@ describe("ExploringRuntime play path (M6 reset Step 1)", () => {
     wall += 4_999;
     engine.emitTick(2);
     await flush();
+    await runtime.whenIdle();
     await flush();
     expect(
       getAudioBreadcrumbs().some((c) => c.message.startsWith("diag ctx=")),
@@ -371,6 +381,7 @@ describe("ExploringRuntime play path (M6 reset Step 1)", () => {
     wall += 1;
     engine.emitTick(3);
     await flush();
+    await runtime.whenIdle();
     await flush();
     expect(
       getAudioBreadcrumbs().some((c) => c.message.startsWith("diag ctx=")),

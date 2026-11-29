@@ -108,6 +108,12 @@ export type SessionState = {
   completionsByGrove: Record<string, number>;
   lastCompletedFragmentId: string | null;
   recentFixes: { at: number; lat: number; lng: number; accuracyM: number }[];
+  /**
+   * After a user stop inside a grove: do not auto-start from a fix in that
+   * grove until a later fix lands outside its boundary (R2b walk finding).
+   * Cleared when the listener leaves, or when a session starts. Scans ignore this.
+   */
+  suppressStartInGroveIds: string[];
 };
 
 const VersionRefSchema = z
@@ -162,6 +168,7 @@ const SessionStateSchema = z
         })
         .strict(),
     ),
+    suppressStartInGroveIds: z.array(z.string()).default([]),
   })
   .strict();
 
@@ -182,6 +189,7 @@ export function initialSessionState(): SessionState {
     completionsByGrove: {},
     lastCompletedFragmentId: null,
     recentFixes: [],
+    suppressStartInGroveIds: [],
   };
 }
 
@@ -813,17 +821,36 @@ export function sessionStep(
       const containing = containingGroves(world, point);
 
       if (next.phase === "idle") {
+        // R2b: clear re-entry gate once a fix is outside the stopped-in grove.
+        if (next.suppressStartInGroveIds.length > 0) {
+          next = {
+            ...next,
+            suppressStartInGroveIds: next.suppressStartInGroveIds.filter(
+              (id) => {
+                const g = world.groves.find((grove) => grove.id === id);
+                return g != null && pointInPolygon(point, g.boundary);
+              },
+            ),
+          };
+        }
         if (containing.length > 0 && world.settings.locationAvailable) {
-          const started = tryStartSession(
-            next,
-            event.at,
-            event.sessionId,
-            world,
-            effects,
-            containing.map((c) => c.id),
-            containing[0]!.id,
+          const startable = containing.filter(
+            (c) => !next.suppressStartInGroveIds.includes(c.id),
           );
-          if (started) next = started;
+          if (startable.length > 0) {
+            const started = tryStartSession(
+              next,
+              event.at,
+              event.sessionId,
+              world,
+              effects,
+              startable.map((c) => c.id),
+              startable[0]!.id,
+            );
+            if (started) {
+              next = { ...started, suppressStartInGroveIds: [] };
+            }
+          }
         }
       } else {
         next = updateContainingGroves(next, world, point, event.at, effects);
@@ -1088,9 +1115,15 @@ export function sessionStep(
     }
 
     case "stop": {
+      // R2b: user stop inside a grove — don't auto-restart there until they leave.
+      const gated =
+        next.currentGroveId !== null ? [next.currentGroveId] : [];
       next = endSession(next, event.at, world, effects, {
         recordProgressFromPlaying: true,
       });
+      if (gated.length > 0) {
+        next = { ...next, suppressStartInGroveIds: gated };
+      }
       break;
     }
 

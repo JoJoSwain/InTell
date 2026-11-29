@@ -340,4 +340,44 @@ describe("demo grove", () => {
     expect(model.links.some((link) => link.weight === 1.5)).toBe(true);
     expect(byCard.get("R1 teaser")?.label).toContain(strings.stateUnexplored);
   });
+
+  it("R2b: day-only unlocked fragment at night shows the time message, not the hint", () => {
+    const demo = buildDemo();
+    const r1Id = demo.grove.fragments.find((f) => f.teaser.en === "R1 teaser")?.id;
+    expect(r1Id).toBeTruthy();
+    const grove = {
+      ...demo.grove,
+      fragments: demo.grove.fragments.map((f) =>
+        f.id === r1Id
+          ? { ...f, teaser: { en: "Requires Walk test 1 Root." } }
+          : f,
+      ),
+      revisions: demo.grove.revisions.map((rev) =>
+        rev.fragmentId === r1Id
+          ? {
+              ...rev,
+              versions: rev.versions.filter((v) => v.timeWindow === "day"),
+            }
+          : rev,
+      ),
+    };
+    const night = modelsFromPacks(
+      [
+        {
+          scope: "grove",
+          id: grove.groveId,
+          version: 1,
+          manifest_json: JSON.stringify(grove),
+          installed_at: "2026-11-23T00:00:00Z",
+        },
+      ],
+      [],
+      [{ fragment_id: r1Id! }],
+      "night",
+    );
+    const marker = night.markers.find((m) => m.id === r1Id);
+    expect(marker?.locked).toBe(true);
+    expect(marker?.card).toBe(strings.playsByDay);
+    expect(marker?.card).not.toContain("Requires");
+  });
 });
