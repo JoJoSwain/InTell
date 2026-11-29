@@ -167,6 +167,110 @@ describe("session start", () => {
     expect(state.phase).toBe("exploring");
     expect(effects.some((e) => e.type === "play")).toBe(true);
   });
+
+  it("stop inside a grove does not restart until the listener leaves and returns", () => {
+    const w = world();
+    const f = w.fragments[0]!;
+    let state = initialSessionState();
+    ({ state } = step(
+      state,
+      {
+        type: "fix",
+        at: 1_000,
+        lat: f.lat,
+        lng: f.lng,
+        accuracyM: 5,
+        sessionId: "s1",
+      },
+      w,
+    ));
+    expect(state.phase).toBe("exploring");
+    expect(state.currentGroveId).toBe(GROVE_ID);
+
+    ({ state } = step(state, { type: "stop", at: 2_000 }, w));
+    expect(state.phase).toBe("idle");
+    expect(state.suppressStartInGroveIds).toEqual([GROVE_ID]);
+
+    // Still inside — no auto-start.
+    ({ state } = step(
+      state,
+      {
+        type: "fix",
+        at: 3_000,
+        lat: f.lat,
+        lng: f.lng,
+        accuracyM: 5,
+        sessionId: "s2",
+      },
+      w,
+    ));
+    expect(state.phase).toBe("idle");
+    expect(state.suppressStartInGroveIds).toEqual([GROVE_ID]);
+
+    // Outside the grove boundary — clears the gate.
+    const outsideLat = f.lat + 0.01;
+    ({ state } = step(
+      state,
+      {
+        type: "fix",
+        at: 4_000,
+        lat: outsideLat,
+        lng: f.lng,
+        accuracyM: 5,
+        sessionId: "s3",
+      },
+      w,
+    ));
+    expect(state.phase).toBe("idle");
+    expect(state.suppressStartInGroveIds).toEqual([]);
+
+    // Back inside — starts again.
+    ({ state } = step(
+      state,
+      {
+        type: "fix",
+        at: 5_000,
+        lat: f.lat,
+        lng: f.lng,
+        accuracyM: 5,
+        sessionId: "s4",
+      },
+      w,
+    ));
+    expect(state.phase).toBe("exploring");
+    expect(state.sessionId).toBe("s4");
+    expect(state.suppressStartInGroveIds).toEqual([]);
+  });
+
+  it("scan still starts while suppressStartInGroveIds is set", () => {
+    const physical = frag({
+      id: "phys",
+      visibility: "physical",
+      radiusM: undefined,
+    });
+    const w = world({
+      fragments: [physical],
+      fragmentMeta: { phys: { revisionNo: 1 } },
+      markers: { abc: "phys" },
+      unlocks: [{ fragmentId: "phys" }],
+    });
+    const gated: SessionState = {
+      ...initialSessionState(),
+      suppressStartInGroveIds: [GROVE_ID],
+    };
+    const { state, effects } = step(
+      gated,
+      {
+        type: "scan",
+        at: 2_000,
+        markerHash: "abc",
+        sessionId: "sess-scan",
+      },
+      w,
+    );
+    expect(state.phase).toBe("exploring");
+    expect(effects.some((e) => e.type === "play")).toBe(true);
+  });
 });
 
 describe("proximity and accessible", () => {

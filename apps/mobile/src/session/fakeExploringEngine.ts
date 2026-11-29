@@ -97,13 +97,19 @@ export class FakeAudioSession {
     return true;
   }
 
+  /** Wired by FakeExploringEngine to log resume order + unmute remount. */
+  onUserPlay: (() => void) | null = null;
+  onUserPause: (() => void) | null = null;
+
   async userPlay(): Promise<boolean> {
     this.mode = "playing";
+    this.onUserPlay?.();
     return true;
   }
 
   async userPause(): Promise<void> {
     this.mode = "userPaused";
+    this.onUserPause?.();
   }
 
   async stop(): Promise<void> {
@@ -124,7 +130,15 @@ export class FakeExploringEngine implements ExploringEngine {
   loads: string[] = [];
   /** Full load args for play-path contract tests (URI + decode Hz). */
   loadCalls: { sha: string; uri: string; sampleRate?: number }[] = [];
-  playedNarration: { sha: string; title: string }[] = [];
+  playedNarration: { sha: string; title: string; startAtMs?: number }[] = [];
+  /**
+   * Resume-path ops for order asserts: `remount` (playNarration while
+   * userPaused) then `userPlay`. Cleared via `clearResumeLog()`.
+   */
+  resumeLog: ("remount" | "userPlay")[] = [];
+  /** Voice ids that produced a frame after the latest userPlay. */
+  framesAfterUserPlay: string[] = [];
+  private userPlaySeen = false;
   /** Narration attempts refused while still suspended (C4). */
   refusedNarration = 0;
   stopAllCalls: number[] = [];
@@ -136,6 +150,8 @@ export class FakeExploringEngine implements ExploringEngine {
   /** Master gain after stopAll is ~0 until narration restores it (C4). */
   masterLinear = 1;
   private sessionClock = false;
+  /** MOB-7: false until exploring session / first play. */
+  private contextStarted = false;
   /** Models AudioContext suspended after fadeMasterAndSuspend / stopAll (C4). */
   private contextSuspended = false;
   private narrationVoiceId: string | null = null;
@@ -176,6 +192,43 @@ export class FakeExploringEngine implements ExploringEngine {
         for (const cb of this.remoteSubs) cb("stopExploring");
       }
     });
+    this.session.onUserPlay = () => {
+      this.resumeLog.push("userPlay");
+      this.userPlaySeen = true;
+      this.narrationPaused = false;
+      this.contextSuspended = false;
+      this.masterLinear = 1;
+      if (this.narrationVoiceId) this.outputLevelDb = -25;
+    };
+    this.session.onUserPause = () => {
+      this.narrationPaused = true;
+      this.contextSuspended = true;
+      this.masterLinear = 0.0001;
+      this.outputLevelDb = -90;
+    };
+  }
+
+  clearResumeLog(): void {
+    this.resumeLog = [];
+    this.framesAfterUserPlay = [];
+    this.userPlaySeen = false;
+  }
+
+  /**
+   * Simulate one audible frame from the live narration voice (only when
+   * output is resumed — not while remounted under userPaused).
+   */
+  emitNarrationFrame(): void {
+    if (
+      !this.narrationVoiceId ||
+      this.narrationPaused ||
+      this.session.getMode() !== "playing"
+    ) {
+      return;
+    }
+    if (this.userPlaySeen) {
+      this.framesAfterUserPlay.push(this.narrationVoiceId);
+    }
   }
 
   getSession(): AudioSessionController {
@@ -211,6 +264,10 @@ export class FakeExploringEngine implements ExploringEngine {
   nextLoadBufferSampleRate: number | null = null;
   private bufferSampleRateBySha = new Map<string, number>();
   private invalidated = new Set<string>();
+  /** Mirrors RNAudioApiEngine: coalesce concurrent loads of the same sha. */
+  private inflightLoads = new Map<string, Promise<BufferHandle>>();
+  /** How many decode bodies actually ran (not coalesced joins). */
+  decodeStarts = 0;
 
   getContextSampleRate(): number {
     return this.contextSampleRate;
@@ -223,6 +280,22 @@ export class FakeExploringEngine implements ExploringEngine {
   async load(sha: string, uri: string, sampleRate?: number): Promise<BufferHandle> {
     this.loads.push(sha);
     this.loadCalls.push({ sha, uri, sampleRate });
+    const pending = this.inflightLoads.get(sha);
+    if (pending) return pending;
+    const decode = this.runLoad(sha, sampleRate);
+    this.inflightLoads.set(sha, decode);
+    try {
+      return await decode;
+    } finally {
+      this.inflightLoads.delete(sha);
+    }
+  }
+
+  private async runLoad(
+    sha: string,
+    sampleRate?: number,
+  ): Promise<BufferHandle> {
+    this.decodeStarts += 1;
     if (this.loadBarrier) {
       this.loadWaiting = true;
       const barrier = this.loadBarrier;
@@ -251,6 +324,7 @@ export class FakeExploringEngine implements ExploringEngine {
 
   invalidateBuffer(sha: string): void {
     this.invalidated.add(sha);
+    this.inflightLoads.delete(sha);
     this.bufferSampleRateBySha.delete(sha);
   }
 
@@ -259,11 +333,26 @@ export class FakeExploringEngine implements ExploringEngine {
     meta: NowPlayingMeta,
     startAtMs?: number,
   ): VoiceHandle {
+    // Remount while listener-paused: cancel old voice silently; keep output
+    // muted until userPlay so the old offset never plays after resume.
+    const remountWhilePaused = this.session.getMode() === "userPaused";
+    if (remountWhilePaused) {
+      this.resumeLog.push("remount");
+    }
+
     // C4 narration start: focus → resume → restore master (prepareMixStart minus spike).
+    // Stay muted when remounting under userPaused (output resumes on userPlay).
+    this.contextStarted = true;
     void this.session.requestFocus();
-    this.contextSuspended = false;
-    this.masterLinear = 1;
-    this.narrationPaused = false;
+    if (!remountWhilePaused) {
+      this.contextSuspended = false;
+      this.masterLinear = 1;
+      this.narrationPaused = false;
+      this.outputLevelDb = -25;
+    } else {
+      this.narrationPaused = true;
+      this.outputLevelDb = -90;
+    }
 
     // RC6: replacing a live narration stops the old voice as "cancelled".
     const previousId = this.narrationVoiceId;
@@ -271,8 +360,7 @@ export class FakeExploringEngine implements ExploringEngine {
     this.narrationVoiceId = id;
     this.lastNarration = { h, meta };
     if (startAtMs != null) this.narrationPositionMs = startAtMs;
-    this.playedNarration.push({ sha: h.sha, title: meta.title });
-    this.outputLevelDb = -25;
+    this.playedNarration.push({ sha: h.sha, title: meta.title, startAtMs });
     if (previousId) {
       queueMicrotask(() => {
         void this.emitVoiceEndedKeepCurrent({
@@ -384,8 +472,13 @@ export class FakeExploringEngine implements ExploringEngine {
 
   startSessionClock(): void {
     this.sessionClock = true;
+    this.contextStarted = true;
     // C4: resume suspended context without focus or master restore
     this.contextSuspended = false;
+  }
+
+  isContextStarted(): boolean {
+    return this.contextStarted;
   }
 
   stopSessionClock(): void {

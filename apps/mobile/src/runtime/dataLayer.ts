@@ -137,6 +137,8 @@ function startListeners(layer: Layer): void {
   if (listening) return;
   listening = true;
   let online = false;
+  // App start — same single-flight gate as active / network / syncNow.
+  void syncWithTransport(layer, "wifi-probe");
   AppState.addEventListener("change", (state) => {
     if (state === "active") void syncWithTransport(layer, "wifi-probe");
   });

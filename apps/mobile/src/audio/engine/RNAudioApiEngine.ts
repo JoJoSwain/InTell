@@ -34,6 +34,7 @@ import {
 import { ENGINE_BUS_IDS } from "./engineBuses";
 import { equalPowerCurve, rampGainHeld } from "./gainAutomation";
 import { BufferLruCache } from "./lruCache";
+import { RollingOutputLevelMeter } from "./outputLevelMeter";
 import { shouldRunTourLoop } from "./spikeGate";
 
 export { ENGINE_BUS_IDS } from "./engineBuses";
@@ -105,8 +106,13 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
   /** Master-bus analyser for output-level diagnostics (review 5). */
   private analyser: AnalyserNode | null = null;
   private analyserTimeDomain: Float32Array | null = null;
+  private readonly outputLevelMeter = new RollingOutputLevelMeter();
+  /** Session / AppState wired; AudioContext created lazily (MOB-7). */
+  private sessionWired = false;
   private buses: Partial<Record<BusId, GainNode>> = {};
   private cache: BufferLruCache | null = null;
+  /** In-flight context-rate decodes — coalesce prefetch + playNarration of the same sha. */
+  private inflightLoads = new Map<string, Promise<BufferHandle>>();
   private voices = new Map<string, VoiceState>();
   private loops = new Map<string, LoopGroupState>();
   private buffers = new Map<string, InternalBuffer>();
@@ -200,9 +206,13 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
   /** Last raw getDevicesInfo payload (logged on routeChange). */
   lastDevicesInfo: unknown = null;
 
+  /**
+   * Wire session + AppState only. Does **not** create the AudioContext
+   * (MOB-7) — that starts with the exploring session or first play.
+   */
   async init(opts: { mixWithOthers: false }): Promise<void> {
     void opts;
-    if (this.context) return;
+    if (this.sessionWired) return;
 
     // B·S3: library no longer owns focus / notification / routes.
     AudioManager.disableSessionManagement();
@@ -212,8 +222,35 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
       ios: { category: "playback", mode: "default" },
     });
 
+    this.disposed = false;
+    this.route = "unknown";
+    this.wireSessionController();
+
+    this.appStateSub = AppState.addEventListener("change", (next) => {
+      this.appState = next;
+      for (const cb of this.appStateSubs) cb(next);
+      this.tick();
+    });
+    this.sessionWired = true;
+  }
+
+  /** True once the AudioContext has been created (session / first play). */
+  isContextStarted(): boolean {
+    return this.context != null && !this.disposed;
+  }
+
+  /**
+   * Create (once) and return the AudioContext. Called from exploring session
+   * start and narration play — never from app launch `init`.
+   */
+  private ensureAudioContext(): AudioContext {
+    if (this.disposed) throw new Error("AudioEngine disposed");
+    if (this.context) return this.context;
+
     const context = new AudioContext({ latencyHint: "playback" });
-    await context.resume();
+    void context.resume().catch((err: unknown) => {
+      console.warn("[audio] initial context.resume failed", err);
+    });
 
     const master = context.createGain();
     master.gain.value = 1;
@@ -247,16 +284,8 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     this.cache = new BufferLruCache(context.sampleRate);
     this.silentBuffer = silent;
     this.initWallMs = Date.now();
-    this.disposed = false;
-    this.route = "unknown";
-
-    this.wireSessionController();
-
-    this.appStateSub = AppState.addEventListener("change", (next) => {
-      this.appState = next;
-      for (const cb of this.appStateSubs) cb(next);
-      this.tick();
-    });
+    this.outputLevelMeter.clear();
+    return context;
   }
 
   /** Expose session for spike Start (notification permission + start). */
@@ -326,6 +355,7 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
    */
   startSessionClock(): void {
     this.sessionClockActive = true;
+    this.ensureAudioContext();
     void this.resumeContextIfSuspended().then(() => {
       if (!this.sessionClockActive || this.disposed) return;
       this.ensureHeartbeats();
@@ -505,7 +535,8 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
   }
 
   getContextCurrentTime(): number {
-    return this.requireContext().currentTime;
+    // Do not start the context just to read the clock (MOB-7).
+    return this.context?.currentTime ?? 0;
   }
 
   getAppState(): AppStateStatus {
@@ -546,11 +577,12 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
   invalidateBuffer(sha: string): void {
     this.cache?.delete(sha);
     this.buffers.delete(sha);
+    this.inflightLoads.delete(sha);
   }
 
-  /** AudioContext.sampleRate (typically 48000). */
+  /** AudioContext.sampleRate (typically 48000). Unstarted → 48000 guess. */
   getContextSampleRate(): number {
-    return this.requireContext().sampleRate;
+    return this.context?.sampleRate ?? 48_000;
   }
 
   /** Decoded buffer sampleRate for a sha, if still cached. */
@@ -562,7 +594,8 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
   /**
    * Decode and cache a buffer. Pass `context.sampleRate` so AAC at 44.1 kHz is
    * resampled to the context (otherwise it plays ~9% fast). Reuse cache when
-   * the stored buffer already matches the requested rate.
+   * the stored buffer already matches the requested rate. Concurrent loads of
+   * the same sha (prefetch + playNarration) share one decode.
    */
   async load(
     sha: string,
@@ -585,8 +618,27 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
       }
       cache.delete(sha);
       this.buffers.delete(sha);
+      this.inflightLoads.delete(sha);
+    } else {
+      const pending = this.inflightLoads.get(sha);
+      if (pending) return pending;
     }
 
+    const decode = this.decodeIntoCache(sha, uri, sampleRate);
+    this.inflightLoads.set(sha, decode);
+    try {
+      return await decode;
+    } finally {
+      this.inflightLoads.delete(sha);
+    }
+  }
+
+  private async decodeIntoCache(
+    sha: string,
+    uri: string,
+    sampleRate?: number,
+  ): Promise<BufferHandle> {
+    const cache = this.requireCache();
     // Release Android: decodeAudioData treats non-file:// strings as bundled
     // raw assets → "Could not read asset bytes". Pack local_uri is often a bare path.
     const input: string | number = /^\d+$/.test(uri)
@@ -628,13 +680,17 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     meta: NowPlayingMeta,
     startAtMs?: number,
   ): VoiceHandle {
-    // C4: after Stop, context is suspended and master is ~0 — same as
-    // prepareMixStart minus spike clock / tour bits.
-    this.prepareNarrationStart();
-
+    // Stop the prior voice before unmuting. Remount-while-paused (resumeNow)
+    // keeps master ~0 until here; cancelling first means no audible fade of
+    // the old offset, then prepareNarrationStart restores output for startAtMs.
+    this.ensureAudioContext();
     const ctx = this.requireContext();
     const internal = this.requireBuffer(h.sha);
     this.stopNarrationInternal(enforceMinFade(0));
+
+    // C4: after Stop, context is suspended and master is ~0 — same as
+    // prepareMixStart minus spike clock / tour bits.
+    this.prepareNarrationStart();
 
     const gain = ctx.createGain();
     gain.gain.value = 1;
@@ -1137,22 +1193,16 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
   }
 
   /**
-   * Master-bus RMS in dBFS from the AnalyserNode (review 5).
-   * Silence ≈ −90 or lower; narration typically −35…−15.
+   * Master-bus RMS in dBFS over a rolling ~1.5 s window (listening pass).
+   * Reports −100 only when the whole window is silent — short pauses between
+   * phrases no longer snap `out=` to −100 while narration is audible.
    */
   getOutputLevelDb(): number | null {
     const analyser = this.analyser;
     const buf = this.analyserTimeDomain;
     if (!analyser || !buf) return null;
     analyser.getFloatTimeDomainData(buf);
-    let sum = 0;
-    for (let i = 0; i < buf.length; i += 1) {
-      const s = buf[i] ?? 0;
-      sum += s * s;
-    }
-    const rms = Math.sqrt(sum / Math.max(1, buf.length));
-    if (rms <= 1e-8) return -100;
-    return 20 * Math.log10(rms);
+    return this.outputLevelMeter.pushTimeDomain(Date.now(), buf);
   }
 
   getNarrationDiag(): {
@@ -1274,6 +1324,7 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     this.heartbeatIds.clear();
     this.cache?.clear();
     this.cache = null;
+    this.inflightLoads.clear();
     this.buffers.clear();
 
     if (this.context) {
@@ -1285,8 +1336,12 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     }
     this.context = null;
     this.master = null;
+    this.analyser = null;
+    this.analyserTimeDomain = null;
     this.buses = {};
     this.silentBuffer = null;
+    this.sessionWired = false;
+    this.outputLevelMeter.clear();
   }
 
   // --- internals -----------------------------------------------------------
@@ -1518,10 +1573,8 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
   }
 
   private requireContext(): AudioContext {
-    if (!this.context || this.disposed) {
-      throw new Error("AudioEngine not initialized");
-    }
-    return this.context;
+    if (this.disposed) throw new Error("AudioEngine disposed");
+    return this.ensureAudioContext();
   }
 
   private requireCache(): BufferLruCache {
@@ -1683,6 +1736,7 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
    * resume is async (stop-all may still be settling).
    */
   private prepareNarrationStart(): void {
+    this.ensureAudioContext();
     this.requestFocus();
     void this.resumeContextIfSuspended();
     this.restoreMasterGain();

@@ -1,9 +1,18 @@
 import { GrovePack, RegionPack, type PackIndexEntry } from "@intell/shared";
+import {
+  clearAudioBreadcrumbs,
+  getAudioBreadcrumbs,
+} from "../audio/session/audioBreadcrumbs";
 import { migrate } from "../db/migrate";
 import { openNodeSqlite } from "../db/nodeSqlite";
 import { listAssets, upsertAsset, upsertPack } from "../db/repos";
 import { memoryFileStore } from "../files/store";
-import { syncContent } from "./sync";
+import { resetSyncFlightForTests, syncContent } from "./sync";
+
+beforeEach(() => {
+  resetSyncFlightForTests();
+  clearAudioBreadcrumbs();
+});
 
 const KEEP = "b".repeat(64);
 const DROP = "c".repeat(64);
@@ -269,5 +278,103 @@ test("an installed grove whose stored manifest fails to parse is reinstalled", a
   expect(install).toHaveBeenCalledWith(region);
   expect((await listAssets(db)).map((asset) => asset.sha)).toEqual([KEEP]);
   expect(await files.exists(`/assets/${KEEP}.wav`)).toBe(true);
+  await db.close();
+});
+
+test("overlapping syncs share one network run and breadcrumb sync:join", async () => {
+  const db = openNodeSqlite();
+  await migrate(db);
+  const files = memoryFileStore();
+  let release!: () => void;
+  const barrier = new Promise<void>((r) => {
+    release = r;
+  });
+  let fetchCount = 0;
+  const fetchIndex = async () => {
+    fetchCount += 1;
+    await barrier;
+    return [indexEntry()];
+  };
+  const args = {
+    transport: "wifi" as const,
+    confirmCellular: async () => false,
+    fetchIndex,
+    install: async () => {
+      throw new Error("install should not run");
+    },
+    db,
+    files,
+  };
+
+  const first = syncContent(args);
+  // Let the first enter fetchIndex and park on the barrier.
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(fetchCount).toBe(1);
+
+  const second = syncContent(args);
+  await Promise.resolve();
+  expect(fetchCount).toBe(1);
+  expect(getAudioBreadcrumbs().map((c) => c.message)).toContain("sync:join");
+
+  release();
+  await Promise.all([first, second]);
+  // Join queued a trailing re-run with a fresh index fetch.
+  expect(fetchCount).toBe(2);
+  await db.close();
+});
+
+test("no join during a sync → exactly one network run", async () => {
+  const db = openNodeSqlite();
+  await migrate(db);
+  const files = memoryFileStore();
+  let fetchCount = 0;
+  await syncContent({
+    transport: "wifi",
+    confirmCellular: async () => false,
+    fetchIndex: async () => {
+      fetchCount += 1;
+      return [indexEntry()];
+    },
+    install: async () => {
+      throw new Error("install should not run");
+    },
+    db,
+    files,
+  });
+  expect(fetchCount).toBe(1);
+  expect(getAudioBreadcrumbs().some((c) => c.message === "sync:join")).toBe(
+    false,
+  );
+  await db.close();
+});
+
+test("a sync started after the first finishes runs again", async () => {
+  const db = openNodeSqlite();
+  await migrate(db);
+  const files = memoryFileStore();
+  let fetchCount = 0;
+  const fetchIndex = async () => {
+    fetchCount += 1;
+    return [indexEntry()];
+  };
+  const args = {
+    transport: "wifi" as const,
+    confirmCellular: async () => false,
+    fetchIndex,
+    install: async () => {
+      throw new Error("install should not run");
+    },
+    db,
+    files,
+  };
+
+  await syncContent(args);
+  expect(fetchCount).toBe(1);
+  await syncContent(args);
+  expect(fetchCount).toBe(2);
+  expect(getAudioBreadcrumbs().some((c) => c.message === "sync:join")).toBe(
+    false,
+  );
   await db.close();
 });

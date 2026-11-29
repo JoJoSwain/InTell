@@ -5,6 +5,7 @@ import type { GeoJsonMultiPolygon, SessionWorld } from "@intell/shared";
 import { migrate } from "../db/migrate";
 import { openNodeSqlite } from "../db/nodeSqlite";
 import {
+  getKv,
   insertCompletionIgnore,
   listCompletions,
   setKv,
@@ -68,6 +69,8 @@ class FakeLocation {
   }) => void) | null = null;
   private onStop: (() => void) | null = null;
   modeHistory: string[] = [];
+  /** R2b: when false, runtime treats locationAvailable as false. */
+  permissionGranted = true;
 
   setFixListener(
     listener: ((f: {
@@ -92,6 +95,10 @@ class FakeLocation {
 
   async onAppBecameActive(): Promise<void> {
     // no-op
+  }
+
+  async hasForegroundPermission(): Promise<boolean> {
+    return this.permissionGranted;
   }
 
   isAppActive(): boolean {
@@ -369,6 +376,13 @@ async function idle(runtime: ExploringRuntime): Promise<void> {
 }
 
 describe("ExploringRuntime (B8)", () => {
+  it("MOB-7: launching the runtime with no session leaves the context unstarted", async () => {
+    const { engine, runtime } = await setup();
+    expect(runtime.getSession().phase).not.toBe("exploring");
+    expect(engine.isContextStarted()).toBe(false);
+    runtime.dispose();
+  });
+
   it("fix → play → voiceEnded → completion → afterglow → queued fragment", async () => {
     const packed = buildPacked();
     const f1 = packed.world.fragments.find((f) => f.id === "f1")!;
@@ -446,6 +460,53 @@ describe("ExploringRuntime (B8)", () => {
       at: nowBase(),
       markerHash: "marker-hash-phys",
     });
+    expect(runtime.getSession().phase).toBe("exploring");
+    expect(runtime.getSession().playing?.fragmentId).toBe("phys");
+    expect(engine.playedNarration.length).toBeGreaterThan(0);
+    runtime.dispose();
+  });
+
+  it("R2b: permission denied — scan plays; proximity and accessible do not", async () => {
+    const packed = buildPacked();
+    packed.world = {
+      ...packed.world,
+      fragments: packed.world.fragments.map((f) =>
+        f.id === "f1" ? { ...f, radiusM: 5 } : f,
+      ),
+    };
+    const { engine, location, runtime } = await setup({
+      accessible: true,
+      packed,
+    });
+    location.permissionGranted = false;
+    await runtime.reloadSettings();
+    await idle(runtime);
+
+    // Stand on the root — would start + play if location were available.
+    await twoFixes(runtime, nowBase(), LAT, LNG);
+    await idle(runtime);
+    expect(runtime.getSession().phase).toBe("idle");
+    expect(runtime.getSession().playing).toBeNull();
+    expect(engine.playedNarration.length).toBe(0);
+
+    // Accessible offset — still no play.
+    const offsetLat = LAT + 8 / 111_320;
+    await runtime.injectFix({
+      at: nowBase() + 5_000,
+      lat: offsetLat,
+      lng: LNG,
+      accuracyM: 5,
+    });
+    await idle(runtime);
+    expect(runtime.getSession().playing).toBeNull();
+
+    // Scan still plays the physical fragment.
+    await runtime.dispatch({
+      type: "scan",
+      at: nowBase() + 6_000,
+      markerHash: "marker-hash-phys",
+    });
+    await idle(runtime);
     expect(runtime.getSession().phase).toBe("exploring");
     expect(runtime.getSession().playing?.fragmentId).toBe("phys");
     expect(engine.playedNarration.length).toBeGreaterThan(0);
@@ -607,6 +668,17 @@ describe("ExploringRuntime second session after Stop (C4)", () => {
     const ticksAtStop = engine.tickNotifyCount;
     engine.emitTick(2);
     expect(engine.tickNotifyCount).toBe(ticksAtStop);
+
+    // R2b: leave the grove (clears suppress), then re-enter for session 2.
+    const tLeave = nowBase() + 30_000;
+    await runtime.injectFix({
+      at: tLeave,
+      lat: LAT + 0.01,
+      lng: LNG,
+      accuracyM: 5,
+    });
+    await idle(runtime);
+    expect(runtime.getSession().suppressStartInGroveIds).toEqual([]);
 
     // Session 2: new exploring session
     const t1 = nowBase() + 60_000;
@@ -886,6 +958,62 @@ describe("ExploringRuntime replaced narration voice (RC6)", () => {
     await idle(runtime);
     expect(runtime.getSession().playing).not.toBeNull();
     expect(runtime.getSession().playing?.pausedAt).toBeNull();
+    runtime.dispose();
+  });
+
+  it("remote pause at 30 s → remote play remounts 2–12 s earlier", async () => {
+    const breaths = [0, 15_000, 30_000, 45_000];
+    const packed = buildPacked({
+      meta: {
+        f1: {
+          teaser: "t1",
+          characterIds: [],
+          revisionNo: 1,
+          narrationByWindow: {
+            day: {
+              sha: SHA1,
+              durationMs: 60_000,
+              breathPointsMs: breaths,
+              title: "Root story",
+            },
+          },
+        },
+      },
+    });
+    const { engine, runtime } = await setup({ packed });
+    engine.defaultLoadDurationMs = 60_000;
+    await twoFixes(runtime, nowBase());
+    await idle(runtime);
+    engine.emitProgress(30_000, 60_000);
+    await idle(runtime);
+
+    await engine.session.emitRemote("pause");
+    await idle(runtime);
+    expect(runtime.getSession().playing?.pausedAt).not.toBeNull();
+
+    const oldVoiceId = engine.getNarrationDiag()?.id ?? null;
+    expect(oldVoiceId).toBeTruthy();
+    engine.clearResumeLog();
+
+    const playsBefore = engine.playedNarration.length;
+    await engine.session.emitRemote("play");
+    await idle(runtime);
+
+    expect(runtime.getSession().playing?.pausedAt).toBeNull();
+    expect(engine.playedNarration.length).toBeGreaterThan(playsBefore);
+    const startAt =
+      engine.playedNarration[engine.playedNarration.length - 1]?.startAtMs ?? 0;
+    // Listening-pass window: [paused−12s, paused−2s] = [18_000, 28_000].
+    expect(startAt).toBeGreaterThanOrEqual(18_000);
+    expect(startAt).toBeLessThanOrEqual(28_000);
+    // Remount while paused, then userPlay — old offset never plays after resume.
+    expect(engine.resumeLog).toEqual(["remount", "userPlay"]);
+    const newVoiceId = engine.getNarrationDiag()?.id ?? null;
+    expect(newVoiceId).toBeTruthy();
+    expect(newVoiceId).not.toBe(oldVoiceId);
+    engine.emitNarrationFrame();
+    expect(engine.framesAfterUserPlay).toEqual([newVoiceId]);
+    expect(engine.framesAfterUserPlay.includes(oldVoiceId!)).toBe(false);
     runtime.dispose();
   });
 
@@ -1283,6 +1411,41 @@ describe("ExploringRuntime R1 serial / ownership", () => {
     runtime.dispose();
   });
 
+  it("R2: accepted fix feeds director location (point, window, insideGrove)", async () => {
+    const { db, runtime } = await setup();
+    const before = runtime.getDirector();
+    expect(before.point).toEqual({ lat: 0, lng: 0 });
+    expect(before.insideGrove).toBe(false);
+
+    await twoFixes(runtime, nowBase(), LAT, LNG);
+    await idle(runtime);
+
+    const d = runtime.getDirector();
+    expect(d.point).toEqual({ lat: LAT, lng: LNG });
+    expect(d.insideGrove).toBe(true);
+    expect(d.timeWindow).toBe("day");
+    expect(d.depthM).toBeGreaterThan(0);
+    expect(d.month).toBeGreaterThanOrEqual(1);
+    expect(d.month).toBeLessThanOrEqual(12);
+    // Scrub still strips coords before kv write.
+    const raw = await getKv(db, DIRECTOR_KV_KEY);
+    expect(raw).toBeTruthy();
+    expect(raw!).not.toMatch(new RegExp(String(LAT)));
+    expect(raw!).not.toMatch(new RegExp(String(LNG)));
+    runtime.dispose();
+  });
+
+  it("R2: location feed preloads the nearest fragment sha, not a far one", async () => {
+    const { engine, runtime } = await setup();
+    engine.loads = [];
+    await twoFixes(runtime, nowBase(), LAT, LNG);
+    await idle(runtime);
+    // f1 is at the fix; its day sha is SHA1. A neutral-point preload would
+    // prefer a different fragment; after location feed we want SHA1 loaded.
+    expect(engine.loads).toContain(SHA1);
+    runtime.dispose();
+  });
+
   it("playback-rate-mismatch fires on a 9% fast natural end", async () => {
     clearAudioBreadcrumbs();
     const { engine, runtime } = await setup();
@@ -1290,10 +1453,9 @@ describe("ExploringRuntime R1 serial / ownership", () => {
     const nowSpy = jest.spyOn(Date, "now").mockReturnValue(t0);
     await twoFixes(runtime, t0);
     await idle(runtime);
-    const startedAt = runtime.getSession().playing?.startedAt;
-    expect(startedAt).toBeTruthy();
+    // Mount wall is set at playNarration (≈ t0 during twoFixes).
     // Asset is 2000 ms; 9% fast ≈ 48000/44100 → wall ≈ 1838 ms.
-    nowSpy.mockReturnValue(startedAt! + 1_838);
+    nowSpy.mockReturnValue(t0 + 1_838);
     await engine.emitVoiceEnded({ kind: "narration", reason: "ended" });
     await idle(runtime);
     const crumbs = getAudioBreadcrumbs().map((c) => c.message);
@@ -1311,10 +1473,60 @@ describe("ExploringRuntime R1 serial / ownership", () => {
     const nowSpy = jest.spyOn(Date, "now").mockReturnValue(t0);
     await twoFixes(runtime, t0);
     await idle(runtime);
-    const startedAt = runtime.getSession().playing?.startedAt;
-    expect(startedAt).toBeTruthy();
-    // 1% short of 2000 ms wall.
-    nowSpy.mockReturnValue(startedAt! + 1_980);
+    // 1% short of 2000 ms wall from mount.
+    nowSpy.mockReturnValue(t0 + 1_980);
+    await engine.emitVoiceEnded({ kind: "narration", reason: "ended" });
+    await idle(runtime);
+    const crumbs = getAudioBreadcrumbs().map((c) => c.message);
+    expect(crumbs.some((m) => m.startsWith("playback-rate-mismatch"))).toBe(
+      false,
+    );
+    nowSpy.mockRestore();
+    runtime.dispose();
+  });
+
+  it("playback-rate-mismatch stays quiet after interruption remount", async () => {
+    clearAudioBreadcrumbs();
+    const packed = buildPacked({
+      meta: {
+        f1: {
+          teaser: "t1",
+          characterIds: [],
+          revisionNo: 1,
+          narrationByWindow: {
+            day: {
+              sha: SHA1,
+              durationMs: 60_000,
+              breathPointsMs: [15_000, 30_000],
+              title: "Root story",
+            },
+          },
+        },
+      },
+    });
+    const { engine, runtime } = await setup({ packed });
+    engine.defaultLoadDurationMs = 60_000;
+    const t0 = Date.now();
+    const nowSpy = jest.spyOn(Date, "now").mockReturnValue(t0);
+    await twoFixes(runtime, t0);
+    await idle(runtime);
+    engine.emitProgress(30_000, 60_000);
+    await idle(runtime);
+
+    // Long wall gap during interruption (the A10 false-positive shape).
+    nowSpy.mockReturnValue(t0 + 40_000);
+    engine.emitInterruption("began");
+    await idle(runtime);
+    nowSpy.mockReturnValue(t0 + 100_000);
+    engine.emitInterruption("ended");
+    await idle(runtime);
+
+    const startAt =
+      engine.playedNarration[engine.playedNarration.length - 1]?.startAtMs ?? 0;
+    const remaining = 60_000 - startAt;
+    // Exact remaining from remount wall — must not fire even though session
+    // startedAt is far in the past.
+    nowSpy.mockReturnValue(t0 + 100_000 + remaining);
     await engine.emitVoiceEnded({ kind: "narration", reason: "ended" });
     await idle(runtime);
     const crumbs = getAudioBreadcrumbs().map((c) => c.message);

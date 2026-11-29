@@ -49,4 +49,7 @@ export const strings = {
   audioBusyTap: "Audio busy — tap to try again",
   resetSessionKeepPacks: "Reset session (keep packs)",
   audioDiagnostics: "Audio diagnostics",
+  /** Map card / wrongTime teaser when unlocked but no version for this window. */
+  playsByDay: "Plays by day",
+  playsAtNight: "Plays at night",
 } as const;

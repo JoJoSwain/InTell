@@ -140,6 +140,52 @@ describe("applyDirectorCommands (RC7)", () => {
     expect(engine.playedNarration.length).toBe(1);
   });
 
+  it("prefetch + playNarration of the same sha decode once (coalesced)", async () => {
+    const engine = new FakeExploringEngine();
+    let release!: () => void;
+    engine.loadBarrier = new Promise<void>((r) => {
+      release = r;
+    });
+
+    const loadCmd: DirectorCommand = {
+      type: "load",
+      sha: SHA,
+      decodeHz: 48_000,
+    };
+    const playCmd: DirectorCommand = {
+      type: "playNarration",
+      id: "narr-cmd-1",
+      sha: SHA,
+      meta: META,
+      startAtMs: 0,
+    };
+
+    // Start prefetch (fire-and-forget inside apply); it hits the barrier.
+    const prefetch = applyDirectorCommands([loadCmd], {
+      engine: engine as never,
+      resolveUri: () => "file:///tmp/a.m4a",
+      resolveDurationMs: () => 2_000,
+    });
+    // Let the prefetch enter load() and wait on the barrier.
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(engine.loadWaiting).toBe(true);
+
+    // playNarration joins the in-flight decode instead of starting a second one.
+    const play = applyDirectorCommands([playCmd], {
+      engine: engine as never,
+      resolveUri: () => "file:///tmp/a.m4a",
+      resolveDurationMs: () => 2_000,
+    });
+
+    release();
+    await prefetch;
+    await play;
+
+    expect(engine.decodeStarts).toBe(1);
+    expect(engine.playedNarration.length).toBe(1);
+  });
+
   it("rate mismatch invalidates and re-decodes at the context rate", async () => {
     const engine = new FakeExploringEngine();
     engine.contextSampleRate = 48_000;

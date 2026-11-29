@@ -53,6 +53,10 @@ class FakeLocation {
     // no-op
   }
 
+  async hasForegroundPermission(): Promise<boolean> {
+    return true;
+  }
+
   isAppActive(): boolean {
     return true;
   }

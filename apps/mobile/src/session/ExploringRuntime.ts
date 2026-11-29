@@ -9,9 +9,12 @@ import {
   computedPlayedMs,
   currentTimeWindow,
   directorStep,
+  distanceInsideMeters,
   emptyTargetMix,
   initialDirectorState,
   localDayKey,
+  pointInPolygon,
+  resumePointMs,
   type AudioRoute,
   type DirectorSessionEffect,
   type DirectorState,
@@ -119,6 +122,8 @@ export class ExploringRuntime {
   private narrationVoiceId: string | null = null;
   /** Seek offset of the current narration (resume breath point); for rate field-check. */
   private narrationSeekStartMs = 0;
+  /** Wall clock when the current (re)mount's playNarration applied. */
+  private narrationMountWallAtMs = 0;
   /** Sha of the narration currently playing (rate field-check). */
   private narrationPlayingSha: string | null = null;
   private lastWindow: TimeWindow | null = null;
@@ -130,6 +135,11 @@ export class ExploringRuntime {
   private lastDiagBreadcrumbAt = 0;
   /** Last wall time we emitted a throttled `fix acc=` breadcrumb. */
   private lastFixAccBreadcrumbAt = 0;
+  /**
+   * Last accepted GPS fix (memory only — never written to kv). Used to keep the
+   * director's location / Day·Night / depth current for preloads and motifs.
+   */
+  private lastFixPoint: { lat: number; lng: number } | null = null;
   /** Serialises every public entry and engine callback (MOB-1). */
   private chain: Promise<void> = Promise.resolve();
   /** Who owns the current pause; memory only (no kv). */
@@ -294,7 +304,12 @@ export class ExploringRuntime {
     this.wireAudioSessionRemotes();
 
     this.appSub = AppState.addEventListener("change", (next: AppStateStatus) => {
-      if (next === "active") void this.deps.location.onAppBecameActive();
+      if (next !== "active") return;
+      // R2b: re-read permission + settings on the serial queue, then resume FGS.
+      void this.serial(async () => {
+        await this.reloadSettingsNow();
+        await this.deps.location.onAppBecameActive();
+      });
     });
 
     this.bootstrapped = true;
@@ -484,6 +499,7 @@ export class ExploringRuntime {
       pushAudioBreadcrumb("remote:pause");
       this.pauseOwner = "listener";
       await this.dispatchNow({ type: "narrationPaused", at: Date.now() });
+      await this.deps.engine.getSession().userPause();
       const overlay = useSessionStore.getState().overlay;
       if (overlay) {
         useSessionStore.getState().setOverlay({ ...overlay, paused: true });
@@ -492,17 +508,8 @@ export class ExploringRuntime {
     }
     if (command === "play") {
       pushAudioBreadcrumb("remote:play");
-      await this.applyDeferredInterruptionEndedIfNeeded();
-      await this.dispatchNow({ type: "narrationResumed", at: Date.now() });
-      this.pauseOwner = null;
-      const overlay = useSessionStore.getState().overlay;
-      if (overlay) {
-        useSessionStore.getState().setOverlay({
-          ...overlay,
-          paused: false,
-          busyHint: undefined,
-        });
-      }
+      // Same path as overlay resume: remount at resumePointMs (2–12 s back).
+      await this.resumeNow();
       return;
     }
     // skipBackward: engine already sought; sync engine voice id (RC6).
@@ -520,10 +527,14 @@ export class ExploringRuntime {
       await getKv(this.deps.db, ACCESSIBLE_TRIGGER_KEY),
       DEFAULT_EXPLORING_SETTINGS.accessibleTrigger,
     );
-    const locationAvailable = parseBoolKv(
+    const userWantsLocation = parseBoolKv(
       await getKv(this.deps.db, LOCATION_AVAILABLE_KEY),
       DEFAULT_EXPLORING_SETTINGS.locationAvailable,
     );
+    // R2b: without foreground permission, treat as unavailable (switch still
+    // applies when permission is granted).
+    const permitted = await this.deps.location.hasForegroundPermission();
+    const locationAvailable = userWantsLocation && permitted;
     const beaconsEnabled = parseBoolKv(
       await getKv(this.deps.db, BEACONS_ENABLED_KEY),
       false,
@@ -534,6 +545,19 @@ export class ExploringRuntime {
       locationAvailable,
       beaconsEnabled,
     };
+    if (this.packed) {
+      this.packed = {
+        ...this.packed,
+        world: {
+          ...this.packed.world,
+          settings: {
+            accessibleTrigger: this.settings.accessibleTrigger,
+            locationAvailable: this.settings.locationAvailable,
+            accuracyToleranceM: this.settings.accuracyToleranceM,
+          },
+        },
+      };
+    }
   }
 
   async reloadPacks(): Promise<void> {
@@ -666,6 +690,8 @@ export class ExploringRuntime {
     const audioSession = this.deps.engine.getSession();
     // Apply deferred / pending interruption-ended before audio so remount
     // lands on the resume path, not while still listener-paused.
+    const hadDeferred =
+      this.deferredInterruptionEnded || this.director.suspended;
     await this.applyDeferredInterruptionEndedIfNeeded();
     // F2: focus-denied start never opened the native session — retry start.
     if (!audioSession.isStarted()) {
@@ -684,27 +710,16 @@ export class ExploringRuntime {
         }
         return;
       }
-      const play = useSessionStore.getState().playRequest;
-      const story = useSessionStore.getState().story;
-      if (play && story) {
-        const asset =
-          this.packed?.meta[play.fragmentId]?.narrationByWindow[
-            play.version.timeWindow
-          ];
-        await this.directorSessionEffect(
-          {
-            type: "play",
-            fragmentId: play.fragmentId,
-            revisionNo: play.revisionNo,
-            sha: asset?.sha,
-            title: asset?.title ?? overlay?.title ?? "",
-            breathPointsMs: asset?.breathPointsMs,
-            durationMs: asset?.durationMs,
-          },
-          story,
-        );
+      // Session just opened — remount needs it, then mark resumed (start already playing).
+      if (!hadDeferred) {
+        await this.remountNarrationAtResumePoint();
       }
     } else {
+      // Remount while still paused so the old position never plays, then resume output.
+      // Deferred interruption-ended already remounted — don't double-play.
+      if (!hadDeferred) {
+        await this.remountNarrationAtResumePoint();
+      }
       await audioSession.userPlay();
     }
     await this.dispatchNow({ type: "narrationResumed", at: Date.now() });
@@ -717,6 +732,41 @@ export class ExploringRuntime {
         busyHint: undefined,
       });
     }
+  }
+
+  /**
+   * Remount the current fragment at the listening-pass resume point (last
+   * breath ≥2 s before pause, never more than 12 s back).
+   */
+  private async remountNarrationAtResumePoint(): Promise<void> {
+    const playing = this.session.playing;
+    const story = useSessionStore.getState().story;
+    const overlay = useSessionStore.getState().overlay;
+    if (!playing || !story || !this.packed) return;
+    const asset =
+      this.packed.meta[playing.fragmentId]?.narrationByWindow[
+        playing.version.timeWindow
+      ];
+    const breaths =
+      asset?.breathPointsMs ?? this.director.narration.breathPointsMs ?? [];
+    const startAtMs = resumePointMs(
+      breaths,
+      this.director.narration.positionMs,
+    );
+    pushAudioBreadcrumb(`resume:remount startAtMs=${Math.round(startAtMs)}`);
+    await this.directorSessionEffect(
+      {
+        type: "play",
+        fragmentId: playing.fragmentId,
+        revisionNo: playing.revisionNo,
+        sha: asset?.sha,
+        title: asset?.title ?? overlay?.title ?? "",
+        breathPointsMs: breaths,
+        durationMs: asset?.durationMs,
+        startAtMs,
+      },
+      story,
+    );
   }
 
   skipBack(): void {
@@ -854,6 +904,8 @@ export class ExploringRuntime {
     }
 
     if (event.type === "fix") {
+      // Remember for director location feeds (and windowChanged). Never to disk.
+      this.lastFixPoint = { lat: event.lat, lng: event.lng };
       const at = event.at;
       if (at - this.lastFixAccBreadcrumbAt >= 10_000) {
         this.lastFixAccBreadcrumbAt = at;
@@ -889,12 +941,25 @@ export class ExploringRuntime {
       resolveTeaserCopy: (fragmentId, reason) => {
         const meta = this.packed?.meta[fragmentId];
         const teaserText = meta?.teaser ?? "";
-        const other =
-          reason === "wrongTime"
-            ? meta?.narrationByWindow.day?.otherTimeHint ??
-              meta?.narrationByWindow.night?.otherTimeHint
-            : undefined;
-        return { teaserText, otherTimeHint: other };
+        // R2b: wrongTime → time message (prereqs are already met). Authored
+        // otherTimeHint / "Requires …" stays for locked (unmet prereqs) only —
+        // and locked teasers don't use otherTimeHint on the sheet.
+        if (reason === "wrongTime") {
+          const hasDay = meta?.narrationByWindow.day != null;
+          const hasNight = meta?.narrationByWindow.night != null;
+          const window =
+            this.lastWindow ?? this.packed?.world.timeWindow ?? "day";
+          const otherTimeHint =
+            window === "night" && hasDay && !hasNight
+              ? strings.playsByDay
+              : window === "day" && hasNight && !hasDay
+                ? strings.playsAtNight
+                : window === "day"
+                  ? strings.playsAtNight
+                  : strings.playsByDay;
+          return { teaserText, otherTimeHint };
+        }
+        return { teaserText };
       },
       onAnalytics: () => useSessionStore.getState().bumpAnalytics(),
     });
@@ -922,6 +987,17 @@ export class ExploringRuntime {
       await this.runSessionTimers(event.at);
     }
 
+    // R2: keep the director's world current — location on each accepted fix and
+    // on windowChanged (Day/Night for preloads, depth, insideGrove). Coords stay
+    // in memory only; directorJsonForDisk still scrubs them.
+    if (
+      (event.type === "fix" || event.type === "windowChanged") &&
+      this.session.phase === "exploring" &&
+      !this.endingSession
+    ) {
+      await this.feedDirectorLocationNow(event.at);
+    }
+
     // B4: only persist while exploring (or right after a transition that wrote effects)
     if (this.session.phase === "exploring" || result.effects.length > 0) {
       await setKv(this.deps.db, SESSION_KV_KEY, sessionJsonForDisk(this.session));
@@ -943,6 +1019,7 @@ export class ExploringRuntime {
     try {
       this.pauseOwner = null;
       this.deferredInterruptionEnded = false;
+      this.lastFixPoint = null;
       // C1: stop silent heartbeats
       this.deps.engine.stopSessionClock();
       // B7: fade-stop narration, end media session, stop location ≤ 5 s
@@ -1142,6 +1219,7 @@ export class ExploringRuntime {
         const voice = this.voices.get(playCmd.id) as { id: string } | undefined;
         if (voice?.id) this.narrationVoiceId = voice.id;
         this.narrationSeekStartMs = playCmd.startAtMs ?? 0;
+        this.narrationMountWallAtMs = Date.now();
         this.narrationPlayingSha = playCmd.sha;
       }
     } catch (e) {
@@ -1297,7 +1375,13 @@ export class ExploringRuntime {
     }
 
     const at = Date.now();
-    const wallPlayedMs =
+    // Rate field-check: wall time from this (re)mount only — not session
+    // startedAt (which includes pre-remount and interruption time; A10 FP).
+    const mountWallPlayedMs =
+      this.narrationMountWallAtMs > 0
+        ? Math.max(0, at - this.narrationMountWallAtMs)
+        : 0;
+    const sessionWallPlayedMs =
       this.session.playing != null
         ? Math.max(
             0,
@@ -1308,7 +1392,7 @@ export class ExploringRuntime {
         : 0;
     const playedMs = Math.max(
       0,
-      this.director.narration.positionMs || wallPlayedMs,
+      this.director.narration.positionMs || sessionWallPlayedMs,
     );
     const reason =
       e.reason === "ended"
@@ -1317,14 +1401,15 @@ export class ExploringRuntime {
           ? "stopped"
           : "interrupted";
 
-    // Field check: wall-clock play (excl. pauses + resume seek) vs asset duration.
+    // Field check: mount wall vs remaining asset from that mount's startAtMs.
     if (reason === "natural" && this.narrationPlayingSha) {
-      this.checkPlaybackRateMismatch(wallPlayedMs);
+      this.checkPlaybackRateMismatch(mountWallPlayedMs);
     }
 
     this.narrationVoiceId = null;
     this.narrationPlayingSha = null;
     this.narrationSeekStartMs = 0;
+    this.narrationMountWallAtMs = 0;
     await this.dispatchNow({
       type: "narrationEnded",
       at,
@@ -1442,7 +1527,7 @@ export class ExploringRuntime {
 
     // ended
     if (this.pauseOwner === "listener") {
-      // Defer remount until the listener resumes — remount-while-paused starts audio.
+      // Defer remount until the listener resumes (resumeNow remounts while still paused).
       this.deferredInterruptionEnded = true;
       return;
     }
@@ -1519,6 +1604,54 @@ export class ExploringRuntime {
         settings: { route },
         audioSec: this.safeAudioSec(),
         wallAtMs: Date.now(),
+      },
+      world,
+    );
+    this.director = result.state;
+    await this.applyCommands(result.commands);
+  }
+
+  /**
+   * R2 / M6-reset-step4 follow-up: give the director its `location` input so
+   * preloads and the threshold motif use the right Day/Night, depth and grove.
+   * No-op until a fix has been accepted this session. Coordinates stay in memory.
+   */
+  private async feedDirectorLocationNow(at: number): Promise<void> {
+    if (!this.packed || !this.lastFixPoint) return;
+    if (this.session.phase !== "exploring") return;
+
+    const point = { lat: this.lastFixPoint.lat, lng: this.lastFixPoint.lng };
+    const groveId =
+      this.session.currentGroveId ?? this.packed.world.groves[0]?.id ?? null;
+    if (!groveId) return;
+
+    const grove =
+      this.packed.world.groves.find((g) => g.id === groveId) ??
+      this.packed.world.groves[0];
+    if (!grove) return;
+
+    const insideGrove = pointInPolygon(point, grove.boundary);
+    const depthM = insideGrove
+      ? distanceInsideMeters(point, grove.boundary)
+      : undefined;
+    const timeWindow =
+      this.lastWindow ?? this.packed.world.timeWindow ?? "day";
+    // Calendar month 1–12 (ambience nesting / wildlife mute).
+    const month = new Date(at).getMonth() + 1;
+
+    const world = buildM6DirectorWorld(this.packed, groveId);
+    const result = directorStep(
+      this.director,
+      {
+        type: "location",
+        point,
+        courseDeg: null,
+        depthM,
+        month,
+        timeWindow,
+        insideGrove,
+        audioSec: this.safeAudioSec(),
+        wallAtMs: at,
       },
       world,
     );
