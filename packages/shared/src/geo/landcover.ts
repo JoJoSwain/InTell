@@ -1,10 +1,9 @@
 /**
  * H3 landcover neighbourhood for the AudioDirector (AUDIO_SPEC §3.1).
  *
- * Note for Lane B (Hermes): `h3-js` is Emscripten/WASM and can throw on Hermes
- * when constructing `TextDecoder("utf-16le")` (uber/h3-js#203). Mobile should
- * polyfill TextDecoder (e.g. fast-text-encoding) before importing this module,
- * or use a RN-safe H3 build. Admin (V8) is fine.
+ * Import via `@intell/shared/landcover` only — not the package root.
+ * Hermes: `h3-js` can crash on `TextDecoder("utf-16le")` (uber/h3-js#203);
+ * polyfill before import, or use an RN-safe H3 build. Admin (V8) is fine.
  */
 import { gridDisk, latLngToCell } from "h3-js";
 

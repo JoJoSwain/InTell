@@ -5,13 +5,15 @@
 import {
   GrovePack,
   RegionPack,
-  packToDirectorWorld,
   DEFAULT_DEPTH_BLOOM_TEXTURE_M,
   DEFAULT_HUSH_INTERVAL_MIN,
   type GrovePack as GrovePackT,
   type RegionPack as RegionPackT,
-  type LandcoverGrid,
 } from "@intell/shared";
+import {
+  packToDirectorWorld,
+  type LandcoverGrid,
+} from "@intell/shared/landcover";
 import type {
   SimFragment,
   SimMusicCue,

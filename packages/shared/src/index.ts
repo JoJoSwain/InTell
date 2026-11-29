@@ -106,10 +106,7 @@ export {
   groveShape,
   type GroveShapeFragment,
 } from "./geo/groveShape";
-export {
-  landcoverCellsAt,
-  type LandcoverGrid,
-} from "./geo/landcover";
+// landcoverCellsAt / packToDirectorWorld: @intell/shared/landcover (keeps h3-js off the phone root)
 
 export {
   CROSS_LINK_TIP_M,
@@ -370,11 +367,6 @@ export {
   type PendingAccent,
   type TargetMix,
 } from "./audio/director";
-
-export {
-  packToDirectorWorld,
-  type PackToDirectorWorldOptions,
-} from "./audio/packToDirectorWorld";
 
 export {
   DEFAULT_ONESHOT_SHAS,
