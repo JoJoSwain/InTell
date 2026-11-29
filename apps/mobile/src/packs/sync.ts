@@ -13,6 +13,8 @@ import { assetsToDelete } from "./syncDiff";
 
 /** In-flight pack sync — overlapping callers join this promise (MOB-9 / R4). */
 let inflightSync: Promise<void> | null = null;
+/** Latest args from a joiner — at most one trailing re-run after the flight. */
+let queuedSyncArgs: SyncContentArgs | null = null;
 
 export type SyncContentArgs = {
   transport: Transport;
@@ -25,25 +27,35 @@ export type SyncContentArgs = {
 
 /**
  * Pack sync. Single-flight: a call while another sync is running joins the
- * same promise and returns its result (breadcrumb `sync:join`). Covers every
- * caller of `runSync` / `syncNow` (app start, AppState active, network,
- * deep link, installGrove follow-up).
+ * same promise (breadcrumb `sync:join`). If anyone joined, run once more after
+ * the current flight with the latest args (at most one queued re-run) so a
+ * mid-sync request (e.g. install deep link) is never served by a stale index.
  */
 export async function syncContent(args: SyncContentArgs): Promise<void> {
   if (inflightSync) {
     pushAudioBreadcrumb("sync:join");
+    queuedSyncArgs = args;
     return inflightSync;
   }
-  const run = runSyncContent(args).finally(() => {
-    if (inflightSync === run) inflightSync = null;
+
+  inflightSync = (async () => {
+    let current: SyncContentArgs | null = args;
+    while (current) {
+      queuedSyncArgs = null;
+      await runSyncContent(current);
+      current = queuedSyncArgs;
+    }
+  })().finally(() => {
+    inflightSync = null;
   });
-  inflightSync = run;
-  return run;
+
+  return inflightSync;
 }
 
 /** Test helper: drop any stuck in-flight handle between cases. */
 export function resetSyncFlightForTests(): void {
   inflightSync = null;
+  queuedSyncArgs = null;
 }
 
 async function runSyncContent(args: SyncContentArgs): Promise<void> {

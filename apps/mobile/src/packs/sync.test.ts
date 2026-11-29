@@ -319,7 +319,33 @@ test("overlapping syncs share one network run and breadcrumb sync:join", async (
 
   release();
   await Promise.all([first, second]);
+  // Join queued a trailing re-run with a fresh index fetch.
+  expect(fetchCount).toBe(2);
+  await db.close();
+});
+
+test("no join during a sync → exactly one network run", async () => {
+  const db = openNodeSqlite();
+  await migrate(db);
+  const files = memoryFileStore();
+  let fetchCount = 0;
+  await syncContent({
+    transport: "wifi",
+    confirmCellular: async () => false,
+    fetchIndex: async () => {
+      fetchCount += 1;
+      return [indexEntry()];
+    },
+    install: async () => {
+      throw new Error("install should not run");
+    },
+    db,
+    files,
+  });
   expect(fetchCount).toBe(1);
+  expect(getAudioBreadcrumbs().some((c) => c.message === "sync:join")).toBe(
+    false,
+  );
   await db.close();
 });
 
