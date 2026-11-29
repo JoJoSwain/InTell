@@ -7,7 +7,12 @@ export const MUSIC_GROWTH_STEPS_MAX = 4;
 export const MUSIC_STEMS_PER_CUE_MAX = 4;
 
 export const DEPTH_BLOOM_TEXTURE_M_DEFAULT = 15;
+/** Alias used by pack→world and mobile (Claude M7-A1: default 15 everywhere). */
+export const DEFAULT_DEPTH_BLOOM_TEXTURE_M = DEPTH_BLOOM_TEXTURE_M_DEFAULT;
 export const DEPTH_BLOOM_HYSTERESIS_M = 5;
+
+/** Default Hush quiet-interval minutes (A6 plan; not a DB field). */
+export const DEFAULT_HUSH_INTERVAL_MIN = 7;
 
 export const RESOLVE_ROOT_MS_MIN = 4_000;
 export const RESOLVE_ROOT_MS_MAX = 8_000;

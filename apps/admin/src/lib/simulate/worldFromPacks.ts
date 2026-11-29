@@ -1,16 +1,20 @@
 /**
  * Build a SimulatorWorld from strict GrovePack + RegionPack (staff preview).
+ * Uses shared packToDirectorWorld for hush / beacons / landcoverCells.
  */
 import {
   GrovePack,
   RegionPack,
+  DEFAULT_DEPTH_BLOOM_TEXTURE_M,
+  DEFAULT_HUSH_INTERVAL_MIN,
   type GrovePack as GrovePackT,
   type RegionPack as RegionPackT,
 } from "@intell/shared";
+import {
+  packToDirectorWorld,
+  type LandcoverGrid,
+} from "@intell/shared/landcover";
 import type {
-  AmbienceLayerInput,
-  AmbienceProfileInput,
-  AmbienceZoneInput,
   SimFragment,
   SimMusicCue,
   SimulatorWorld,
@@ -47,168 +51,64 @@ function l10nEn(value: unknown): string {
   return "";
 }
 
-function multiToPolygon(
-  boundary: GrovePackT["grove"]["boundary"],
-): AmbienceZoneInput["boundary"] {
-  const first = boundary.coordinates[0]?.[0];
-  if (!first || first.length < 4) {
-    return {
-      type: "Polygon",
-      coordinates: [
-        [
-          [-111.93, 40.96],
-          [-111.92, 40.96],
-          [-111.92, 40.962],
-          [-111.93, 40.962],
-          [-111.93, 40.96],
-        ],
-      ],
-    };
-  }
-  return { type: "Polygon", coordinates: [first as [number, number][]] };
-}
-
 /**
  * Parse and convert preview/simulate packs into a harness world.
  * Throws zod errors for invalid packs (caller surfaces them).
  */
-export function worldFromPacks(raw: {
-  grove: unknown;
-  region: unknown;
-  assets?: SimulatorAssetUrl[];
-}): WorldFromPacksResult {
+export function worldFromPacks(
+  raw: {
+    grove: unknown;
+    region: unknown;
+    assets?: SimulatorAssetUrl[];
+    landcoverGrid?: LandcoverGrid | null;
+  },
+): WorldFromPacksResult {
   const grove = GrovePack.parse(raw.grove);
   const region = RegionPack.parse(raw.region);
-
-  const fragments: SimFragment[] = grove.fragments.map((f) => ({
-    id: f.id,
-    lat: f.lat,
-    lng: f.lng,
-    radiusM: f.radiusM ?? 10.67,
-    tier: f.tier,
-    visibility: f.visibility === "physical" ? "physical" : "standard",
-    title: l10nEn(f.title) || f.id.slice(0, 8),
-    beaconAssetSha: f.beaconAssetSha ?? null,
-    teaserLockedSha: f.teaserLockedAssetSha ?? null,
-    resolveAssetSha: f.resolveAssetSha ?? null,
-  }));
-
-  // Locked-teaser fragments: mark visibility locked when teaser sha present
-  // and they are not the opening (demo convention for harness teaser tests).
-  for (const f of fragments) {
-    if (f.teaserLockedSha && f.id !== grove.grove.openingFragmentId) {
-      // Keep standard for map; teaser step uses teaserLockedSha.
-    }
-  }
-
-  const groveBoundary = multiToPolygon(grove.grove.boundary);
-
-  const cues: SimMusicCue[] = [];
-  for (const c of grove.music.cues) {
-    cues.push({
-      id: c.id,
-      name: c.id.slice(0, 8),
-      timeWindow: c.timeWindow,
-      priority: c.priority,
-      conditions: c.conditions,
-      minDwellS: c.minDwellS,
-      crossfadeMs: c.crossfadeMs,
-      boundary: c.zone ?? groveBoundary,
-      edgeFadeM: c.edgeFadeM ?? 60,
-      stems: c.stems.map((s) => ({
-        assetSha: s.assetSha,
-        gainDb: s.gainDb,
-        stateGains: s.stateGains,
-      })),
-      resolveRootSha: c.resolveRootAssetSha,
-      resolveBranchSha: c.resolveBranchAssetSha,
-      resolveLeafSha: c.resolveLeafAssetSha,
-    });
-  }
-  for (const c of region.musicCues) {
-    const zone = region.musicZones.find((z) => z.id === c.zoneId);
-    if (!zone) continue;
-    cues.push({
-      id: c.id,
-      name: c.id.slice(0, 8),
-      timeWindow: c.timeWindow,
-      priority: c.priority,
-      conditions: c.conditions,
-      minDwellS: c.minDwellS,
-      crossfadeMs: c.crossfadeMs,
-      boundary: zone.boundary,
-      edgeFadeM: zone.edgeFadeM,
-      stems: c.stems.map((s) => ({
-        assetSha: s.assetSha,
-        gainDb: s.gainDb,
-        stateGains: s.stateGains,
-      })),
-    });
-  }
-
-  const ambienceZones: AmbienceZoneInput[] = [
-    ...grove.ambienceZones.map((z) => ({
-      id: z.id,
-      boundary: z.boundary,
-      profileSlug: z.profileSlug,
-      priority: z.priority,
-      edgeFadeM: z.edgeFadeM,
-    })),
-    ...region.ambienceZones.map((z) => ({
-      id: z.id,
-      boundary: z.boundary,
-      profileSlug: z.profileSlug,
-      priority: z.priority,
-      edgeFadeM: z.edgeFadeM,
-    })),
-  ];
-
-  const profiles: AmbienceProfileInput[] = region.ambienceProfiles.map((p) => {
-    const layers: AmbienceLayerInput[] = p.layers.map((l) => ({
-      id: l.id,
-      kind: l.kind === "bed" ? "bed" : "oneshot",
-      timeWindow: l.timeWindow,
-      months: l.months ?? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
-      wildlifeCall: l.wildlifeCall,
-      nestingMuteMonths: l.nestingMuteMonths ?? [],
-      speakerSafe: l.speakerSafe,
-      gainDbMin: l.gainDbMin ?? -18,
-      gainDbMax: l.gainDbMax ?? -10,
-      panMin: l.panMin ?? -0.5,
-      panMax: l.panMax ?? 0.5,
-      pitchCentsMin: l.pitchCentsMin ?? 0,
-      pitchCentsMax: l.pitchCentsMax ?? 0,
-      noRepeatLast: l.noRepeatLast ?? 1,
-      crossfadeMs: l.crossfadeMs ?? 4000,
-      meanIntervalS: l.meanIntervalS,
-      minIntervalS: l.minIntervalS,
-      maxConcurrent: l.maxConcurrent,
-      assets: l.assetShas.map((sha, i) => ({
-        sha,
-        weight: l.assetWeights?.[i] ?? 1,
-      })),
-    }));
-    return { slug: p.slug, density: p.density ?? 1, layers };
-  });
-
-  const classToProfile = new Map<string, string>();
-  for (const c of region.landcover?.classes ?? []) {
-    classToProfile.set(c.code, c.profileSlug);
-  }
-
-  const motifDay = grove.soundCues?.find((s) => s.kind === "threshold_motif_day");
-  const motifNight = grove.soundCues?.find(
-    (s) => s.kind === "threshold_motif_night",
-  );
 
   const opening = grove.fragments.find(
     (f) => f.id === grove.grove.openingFragmentId,
   );
   const origin = opening
     ? { lat: opening.lat, lng: opening.lng }
-    : fragments[0]
-      ? { lat: fragments[0].lat, lng: fragments[0].lng }
+    : grove.fragments[0]
+      ? { lat: grove.fragments[0].lat, lng: grove.fragments[0].lng }
       : DEMO_ORIGIN;
+
+  const director = packToDirectorWorld(grove, region, {
+    landcoverGrid: raw.landcoverGrid ?? null,
+    listener: origin,
+    hushIntervalMin: DEFAULT_HUSH_INTERVAL_MIN,
+  });
+
+  const fragments: SimFragment[] = director.fragments.map((f) => ({
+    id: f.id,
+    lat: f.lat,
+    lng: f.lng,
+    radiusM: f.radiusM,
+    tier: f.tier,
+    visibility: f.visibility === "physical" ? "physical" : "standard",
+    title: f.title || l10nEn(grove.fragments.find((g) => g.id === f.id)?.title),
+    beaconAssetSha: f.beaconSha ?? null,
+    teaserLockedSha: f.teaserLockedSha ?? null,
+    resolveAssetSha: f.resolveSha ?? null,
+  }));
+
+  const cues: SimMusicCue[] = director.musicCues.map((c) => ({
+    id: c.id,
+    name: c.id.slice(0, 8),
+    timeWindow: c.timeWindow,
+    priority: c.priority,
+    conditions: c.conditions,
+    minDwellS: c.minDwellS,
+    crossfadeMs: c.crossfadeMs,
+    boundary: c.boundary,
+    edgeFadeM: c.edgeFadeM,
+    stems: c.stems,
+    resolveRootSha: c.resolveRootSha,
+    resolveBranchSha: c.resolveBranchSha,
+    resolveLeafSha: c.resolveLeafSha,
+  }));
 
   const breathByFragment: Record<string, number[]> = {};
   const swellByFragment: Record<string, number[]> = {};
@@ -231,20 +131,22 @@ export function worldFromPacks(raw: {
   const empty = fragments.length === 0;
 
   const world: SimulatorWorld = {
-    groveId: grove.groveId,
+    groveId: director.groveId,
     fragments,
     cues,
-    ambienceZones,
-    profiles,
-    classToProfile,
-    landcoverCells: region.landcover
-      ? Array(7).fill(region.landcover.classes[0]?.code ?? null)
-      : [null, null, null, null, null, null, null],
-    motifDaySha: motifDay?.assetSha ?? null,
-    motifNightSha: motifNight?.assetSha ?? null,
-    depthBloomTextureM: grove.grove.depthBloomTextureM ?? 15,
-    allowsSpeakerWildlife: grove.grove.allowsSpeakerWildlifeSounds,
-    hushIntervalMin: 7,
+    ambienceZones: [...director.ambienceZones],
+    profiles: [...director.ambienceProfiles],
+    classToProfile: new Map(director.classToProfile),
+    landcoverCells: [...director.landcoverCells],
+    motifDaySha: director.motifDaySha,
+    motifNightSha: director.motifNightSha,
+    depthBloomTextureM:
+      director.depthBloomTextureM ?? DEFAULT_DEPTH_BLOOM_TEXTURE_M,
+    allowsSpeakerWildlife: director.allowsSpeakerWildlife,
+    hushIntervalMin: director.hushIntervalMin,
+    groveBeaconByTier: { ...director.groveBeaconByTier },
+    hushListenSha: director.hushListenSha ?? null,
+    timeZone: director.timeZone,
   };
 
   return {

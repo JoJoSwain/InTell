@@ -67,6 +67,9 @@ jobs:
       # no-import-prefix excluded in supabase/functions/deno.json: edge fns use npm: import maps.
       - run: deno lint --config supabase/functions/deno.json supabase/functions
       - run: pnpm db:check-edge-shared
+      # AAC encode for M7 kit regenerate only; CI uses committed tools/audio-fixtures/m7-kit/
+      - name: Install ffmpeg (loudnorm measure when regenerating kit)
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       # seed-tones/ is gitignored; generate before upload in db:setup-local
       - run: pnpm db:seed-media-meta
       # Fail if regenerated shas/bytes diverge from committed metadata (Windows vs Linux)

@@ -95,6 +95,9 @@ export type SimulatorWorld = {
   depthBloomTextureM: number;
   allowsSpeakerWildlife: boolean;
   hushIntervalMin: number;
+  groveBeaconByTier?: Partial<Record<"root" | "branch" | "leaf", string>>;
+  hushListenSha?: string | null;
+  timeZone?: string;
 };
 
 export type SimulatorHarnessState = {
@@ -165,7 +168,7 @@ export type SimulatorTickPatch = Partial<{
 function toDirectorWorld(world: SimulatorWorld): DirectorWorld {
   return {
     groveId: world.groveId,
-    timeZone: "America/Denver",
+    timeZone: world.timeZone ?? "America/Denver",
     allowsSpeakerWildlife: world.allowsSpeakerWildlife,
     hushIntervalMin: world.hushIntervalMin,
     depthBloomTextureM: world.depthBloomTextureM,
@@ -201,8 +204,8 @@ function toDirectorWorld(world: SimulatorWorld): DirectorWorld {
     landcoverCells: world.landcoverCells,
     motifDaySha: world.motifDaySha,
     motifNightSha: world.motifNightSha,
-    groveBeaconByTier: {},
-    hushListenSha: "hush-listen-sha",
+    groveBeaconByTier: world.groveBeaconByTier ?? {},
+    hushListenSha: world.hushListenSha ?? null,
     engineCaps: {
       canStreamBeds: false,
       narrationDecodeHz: 24_000,

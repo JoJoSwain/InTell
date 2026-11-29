@@ -111,6 +111,7 @@ export {
   groveShape,
   type GroveShapeFragment,
 } from "./geo/groveShape";
+// landcoverCellsAt / packToDirectorWorld: @intell/shared/landcover (keeps h3-js off the phone root)
 
 export {
   CROSS_LINK_TIP_M,
