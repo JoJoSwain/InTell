@@ -1,6 +1,6 @@
 # Lane B · M5c + M5d plan
 
-Plan only. No product code in this commit. Lane B will not edit `packages/shared` or `supabase/` unless Claude authorizes a thin shared helper (see open questions).
+Plan only (approved). No product code in this commit. Claude authorized a thin `nearestOpening` helper in `packages/shared` (see §5). Do **not** start `b/m5c-embark` / `b/m5d-first-run` until `#43` and the R2 PR have merged — cut those branches from that new `master` (R2b changed the same location explainer).
 
 **Sources (priority):** PRODUCT_SPEC v3 §3.1 / §4 / §5.4 / FR-13 / FR-18; ADR 0005 §5–6; `docs/design/MOBILE_HOME_STANDARDS.md` (controls §2.2; Embark UI worksheets 4.2 / 4.4 still open); DESIGN.md §1.5 / §2 (welcome + location copy; v2 leftovers lose to ADR 0004/0005); TECH_SPEC §3.3 Embark row / §3.4 sync / §6 `embark` / §7 privacy; DATA_MODEL §12.3 index `opening` / grove `journeys`; A3 brief + `supabase/functions/embark` (already on master); M5a / M5b briefs and reports; R2b (HomeScreen explainer is the only permission asker).
 
@@ -50,7 +50,7 @@ Plan only. No product code in this commit. Lane B will not edit `packages/shared
 
 ```
 src/embark/
-  nearestOpening.ts      # pure: pick nearest index opening (or thin shared helper — Q1)
+  (shared) nearestOpening # pure helper + Vitest in packages/shared (Claude Q1)
   decodePolyline.ts      # Google encoded polyline → LatLng[] (unit-tested)
   embarkClient.ts        # POST to functions/v1/embark; maps errors; never logs origin
   embarkStore.ts         # Zustand (or equivalent): phase, groveId, mode, route, bar, error
@@ -83,10 +83,10 @@ src/ui/strings.ts        # Embark copy, beta note, errors (rate limit, too far, 
 | `apps/mobile/src/ui/strings.ts` | Embark strings; remove `embarkLater` |
 | `apps/mobile/app/embark/index.tsx` | Delete or redirect to `/` |
 | `apps/mobile/app/_layout.tsx` | Drop embark Stack screen if unused |
-| `apps/mobile/src/map/styles/*.json` | Only if Claude agrees transit visibility for Embark (Q5) |
+| `apps/mobile/src/map/styles/*.json` | **No change** — keep transit layers off (Claude Q5) |
 | Tests under `src/embark/*.test.ts` | See §3 |
 
-**Out of Lane B:** `supabase/functions/embark/**`, shared `Embark*` schemas (already done). If nearest-opening belongs in shared, ask Claude (Q1).
+**Lane B may add** `nearestOpening` (+ tests) in `packages/shared` per Claude. Leave `supabase/functions/embark/**` and existing `Embark*` schemas alone (A3).
 
 ---
 
@@ -103,7 +103,7 @@ M5b already said splash / welcome / icon are M5d. Standards worksheets **6.3 / 6
 | Card | Copy (DESIGN.md §2; ADR 0004 voice) |
 |---|---|
 | 1 | "Stories live in places. Walk to them to hear them." |
-| 2 | Free, no account, works offline — rewrite DESIGN's `welcome.2` to drop "what you plant" / Grow language (ADR 0004). Proposed interim: "Stories stay on this phone. Free, no account, works offline." Confirm with Claude (Q6). |
+| 2 | Free, no account, works offline — rewrite DESIGN's `welcome.2` to drop "what you plant" / Grow language (ADR 0004). **Before building:** show Jordan the exact card-2 sentence in chat and wait for his copy approval (Claude Q3). |
 
 Persist `welcome_done` (or similar) in kv / Secure Store so the flow runs once per install. Skip on later launches.
 
@@ -123,9 +123,9 @@ Persist `welcome_done` (or similar) in kv / Secure Store so the flow runs once p
 What they see after first-run:
 
 1. Map (day/night style) with **no grove polygons/markers** until a pack is installed.
-2. Empty-state copy (Questrial): head toward a place / install a grove — exact string TBD (Q7).
+2. Empty-state copy (Questrial): head toward a place / install a grove.
 3. Bottom bar: Chronicle / Embark / Journal stubs or real Embark (M5c) — Chronicle/Journal stay "later" stubs.
-4. **Install path for v1 of M5d:** surface pack index names + sizes and an Install action (reuse `installGrove`) from the empty state and/or Settings → Downloads stub. Dev Data screen remains for walk tests; production path must not depend on `app/dev`.
+4. **Install path for M5d:** a simple pack-index list (name + size) with Install (`installGrove`) on the empty state. Dev Data screen remains for walk tests; production path must not depend on `app/dev`.
 5. Completions / unlocks empty → once a pack is in, markers follow unlock/timeWindow (locked at 35%, teasers only).
 
 ### 2.6 File-by-file (M5d)
@@ -180,28 +180,32 @@ What they see after first-run:
 
 ## 4. Implementation order (after plan approval)
 
-1. Pure helpers + `embarkClient` + store tests (M5c core).
-2. On-map Embark card/bar + polyline + grove sheet actions; delete stub modal.
-3. First-run gate + welcome cards + shared explainer (M5d).
-4. Empty state + install-from-index CTA.
-5. Privacy audit pass + string pass (no car words).
-6. Phone checks (separate prompt; release build only when Primary asks).
+**Only after `#43` + R2 are on `master`:**
 
-Keep `pnpm --filter @intell/mobile lint && typecheck && test` green. Ask before new dependencies (e.g. polyline package vs in-repo decoder).
+1. Cut `b/m5c-embark` from that master. Shared `nearestOpening` + tests; mobile `embarkClient` / decode / store tests.
+2. On-map interim Embark card/bar (§2.2) + polyline + grove sheet actions; clear on opening-radius arrival / Stop / dismiss; delete stub modal. Keep basemap transit off.
+3. Cut `b/m5d-first-run` after M5c merges (or from master once M5c lands). First-run gate + welcome (Jordan-approved card 2) + sole explainer (on top of R2b).
+4. Empty state + index list + Install.
+5. Privacy audit pass + string pass (no car words).
+6. Phone checks on Android (separate prompt; release build only when Primary asks).
+
+Keep `pnpm --filter @intell/mobile lint && typecheck && test` (and shared tests when touching `nearestOpening`) green. Ask before new dependencies (e.g. polyline package vs in-repo decoder).
 
 ---
 
-## 5. Spec ambiguities / open questions for Claude
+## 5. Claude's answers (plan approved)
 
-1. **Nearest-opening helper in `@intell/shared`?** Pure geo + index typing fits shared + Vitest; Lane B normally stops. Authorize a small shared export, or keep it under `apps/mobile/src/embark/`?
-2. **Embark UI worksheets 4.2 / 4.4** still open in MOBILE_HOME_STANDARDS. Approve interim card/bar using §2.2 control sizes + tokens until Ashley lands?
-3. **Welcome card 2 copy** — replace Grow/"plant" language; proposed string in §2.2 OK?
-4. **Route clear on arrival:** M5c alone (watch distance to opening) vs wait for M6 proximity/session? Prefer clear when within opening radius **or** on Stop exploring / dismiss, so Embark is testable before M6 merge.
-5. **Map transit layer:** M5b hid `transit` / `transit.station`. Re-enable at night/day for Embark transit, or keep basemap clean and rely on our polyline + step list?
-6. **First grove install UX:** empty-state list from `get_pack_index` + Install — enough for M5d, or is there a designed "nearby groves" sheet?
-7. **Journey passage without pack:** show Embark route with passage omitted until install, or require install before mode pick for that grove?
-8. **Branching:** implement on `b/m5c-embark` then `b/m5d-first-run`, or one `b/m5cd-*` branch? Plan assumes **two PRs** (M5c then M5d) unless Claude prefers one.
-9. **iOS:** plan is Android-first for device checks (Primary's Pixel); iOS Embark fit/dash confirmation when a Mac/EAS build exists — same as M5b.
+1. **Yes — `nearestOpening` in `packages/shared`**, pure helper with Vitest tests.
+2. **Interim Embark card/bar** with MOBILE_HOME_STANDARDS §2.2 control sizes and tokens. Worksheets 4.2 / 4.4 stay open for Ashley.
+3. **Welcome card 2:** show Jordan the sentence in chat and get his copy approval **before** building it.
+4. **Clear the route** on arrival inside the opening root's radius, **or** on Stop exploring / dismiss.
+5. **Keep the basemap clean** (no transit layers). Rely on our polyline and step list.
+6. **Simple pack-index list + Install** is enough for M5d empty state.
+7. **Show the route without a journey passage** until the grove pack is installed; never block Embark on a missing passage.
+8. **Two PRs:** `b/m5c-embark` first, then `b/m5d-first-run`.
+9. **Android first** for device checks.
+
+**Gate:** do not cut implementation branches until `#43` and the R2 PR are on `master`. Next Secondary action after `#43` merges: open the R2 PR (Claude will prompt).
 
 ---
 
@@ -217,4 +221,4 @@ Keep `pnpm --filter @intell/mobile lint && typecheck && test` green. Ask before 
 
 ## 7. Out of scope (reminders)
 
-No phone and no release builds for this plan PR. No M6 narration changes. No Chronicle/Journal. No cars. No shared/supabase edits without Claude's say-so.
+No phone and no release builds for this plan update. No M5c/M5d implementation until the gate in §5. No M6 narration changes. No Chronicle/Journal. No cars. No `supabase/` edits. Shared edit limited to approved `nearestOpening` (+ tests) when M5c starts.
