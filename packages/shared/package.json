@@ -15,6 +15,7 @@
     "build": "tsc --noEmit"
   },
   "dependencies": {
+    "h3-js": "^4.5.0",
     "suncalc": "^2.1.4",
     "zod": "^3.24.2"
   },

@@ -111,6 +111,13 @@ async function uploadObject(bucket, objectPath, body, contentType) {
   }
 }
 
+function contentTypeForExt(ext) {
+  if (ext === "wav") return "audio/wav";
+  if (ext === "m4a") return "audio/mp4";
+  if (ext === "json") return "application/json";
+  return "application/octet-stream";
+}
+
 let uploaded = 0;
 for (const entry of Object.values(meta.assets)) {
   const sha = entry.sha256;
@@ -128,7 +135,7 @@ for (const entry of Object.values(meta.assets)) {
       "staging-audio",
       storagePath,
       body,
-      ext === "wav" ? "audio/wav" : "application/octet-stream",
+      contentTypeForExt(ext),
     );
   } catch (e) {
     console.error(String(e));
@@ -137,6 +144,29 @@ for (const entry of Object.values(meta.assets)) {
   uploaded += 1;
 }
 console.log(`seed-media-upload: ${uploaded} file(s) -> staging-audio`);
+
+if (meta.landcover?.sha256 && meta.landcover?.file) {
+  const lcPath = path.join(tonesDir, meta.landcover.file);
+  if (!fs.existsSync(lcPath)) {
+    console.error(`missing landcover file ${lcPath}`);
+    process.exit(1);
+  }
+  const objectPath =
+    meta.landcover.staging_path?.replace(/^staging-audio\//, "") ||
+    `landcover/${meta.landcover.regionSlug}/${meta.landcover.sha256}.json`;
+  try {
+    await uploadObject(
+      "staging-audio",
+      objectPath,
+      fs.readFileSync(lcPath),
+      "application/json",
+    );
+  } catch (e) {
+    console.error(String(e));
+    process.exit(1);
+  }
+  console.log(`seed-media-upload: landcover -> staging-audio/${objectPath}`);
+}
 
 let portraits = 0;
 for (const sha of SEED_PORTRAITS) {

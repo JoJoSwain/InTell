@@ -1,6 +1,8 @@
 ﻿-- M3a demo seed (DATA_MODEL §15 + M3a-plan §9 + review A25 / C4 / R5).
 -- Geometry from supabase/seed-geometry.sql (sql_paths runs it first).
 -- Synthetic test tones only — never real stories or wildlife recordings.
+-- M7 kit AAC (wind/water/birds, stems, motifs, beacon) is seed/CI/local only:
+-- never publish to hosted staging, never label as Replaceplace content.
 -- Audio metadata must match supabase/seed-media.json exactly.
 --
 -- C4 stable UUIDs (pack-integration DEMO / pgTAP):
@@ -176,6 +178,36 @@ declare
   c_asset_stem_br_base_id  constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000122';
   c_asset_stem_br_lyr_id   constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000123';
   c_asset_hush_id          constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000130';
+  -- M7-A1 local test kit (AAC)
+  c_asset_bed_wind_id      constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000140';
+  c_asset_bed_water_id     constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000141';
+  c_asset_bed_birds_id     constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000142';
+  c_asset_accent_forest_id constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000143';
+  c_asset_stem_m7_f_id     constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000144';
+  c_asset_stem_m7_t_id     constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000145';
+  c_asset_stem_m7_m_id     constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000146';
+  c_asset_stem_m7_b_id     constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000147';
+  c_asset_motif_day_id     constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000148';
+  c_asset_motif_night_id   constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000149';
+  c_asset_beacon_id        constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-00000000014a';
+
+  c_layer_forest_bed_id    constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000160';
+  c_layer_forest_os_id     constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000161';
+  c_layer_forest_bed_n_id  constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000162';
+  c_layer_forest_os_n_id   constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000163';
+  c_music_cue_m7_day_id    constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000164';
+  c_music_cue_m7_night_id  constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000165';
+  c_stem_m7_f_day_id       constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000166';
+  c_stem_m7_t_day_id       constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000167';
+  c_stem_m7_m_day_id       constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000168';
+  c_stem_m7_b_day_id       constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000169';
+  c_stem_m7_f_night_id     constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-00000000016a';
+  c_stem_m7_t_night_id     constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-00000000016b';
+  c_stem_m7_m_night_id     constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-00000000016c';
+  c_stem_m7_b_night_id     constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-00000000016d';
+  c_gsc_motif_day_id       constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-00000000016e';
+  c_gsc_motif_night_id     constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-00000000016f';
+  c_gsc_beacon_root_id     constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000170';
 
   v_region_bounds          extensions.geography(Polygon, 4326);
   v_ambience_poly          extensions.geography(Polygon, 4326);
@@ -378,7 +410,63 @@ begin
      'ede986b4df84259e33113f8400e755cc2820eb8b91bb7ef9070769c65fbce9b1',
      'wav', 88244, 1000, 1, 44100, -18, null, null,
      'TEST tone — hush_listen en', '{hush,ui,test}',
-     'staging-audio/ede986b4df84259e33113f8400e755cc2820eb8b91bb7ef9070769c65fbce9b1.wav', false);
+     'staging-audio/ede986b4df84259e33113f8400e755cc2820eb8b91bb7ef9070769c65fbce9b1.wav', false),
+    -- M7-A1 kit (AAC @ 44.1 kHz; local/CI only)
+    (c_asset_bed_wind_id, 'sfx_bed',
+     'ac935d705f84ab99f6ecf9c37743c2d34c5814ed4da0e56c447bc0093242e474',
+     'm4a', 325083, 20000, 2, 44100, -30.11, 0, 20000,
+     'TEST kit — wind bed (local)', '{m7,kit,bed,test}',
+     'staging-audio/ac935d705f84ab99f6ecf9c37743c2d34c5814ed4da0e56c447bc0093242e474.m4a', false),
+    (c_asset_bed_water_id, 'sfx_bed',
+     'ba9de1365872e18e7ee7eb9145ccba711351666f7960d54c7f8dc411b6573e7d',
+     'm4a', 325158, 20000, 2, 44100, -31.37, 0, 20000,
+     'TEST kit — water bed (local)', '{m7,kit,bed,test}',
+     'staging-audio/ba9de1365872e18e7ee7eb9145ccba711351666f7960d54c7f8dc411b6573e7d.m4a', false),
+    (c_asset_bed_birds_id, 'sfx_bed',
+     'bad7958260dc8f622677980898a6966ef0c25eb7e7d6e95961aa6cf53433ce57',
+     'm4a', 389273, 24000, 2, 44100, -30, 0, 24000,
+     'TEST kit — birds bed (local)', '{m7,kit,bed,test}',
+     'staging-audio/bad7958260dc8f622677980898a6966ef0c25eb7e7d6e95961aa6cf53433ce57.m4a', false),
+    (c_asset_accent_forest_id, 'sfx_oneshot',
+     '13c0ae6aec063cf1651a3e5036beec3f1038fc9195d719b3f5116f19d2b2aadb',
+     'm4a', 17009, 1000, 1, 44100, -24.02, null, null,
+     'TEST kit — forest accent (local)', '{m7,kit,oneshot,test}',
+     'staging-audio/13c0ae6aec063cf1651a3e5036beec3f1038fc9195d719b3f5116f19d2b2aadb.m4a', false),
+    (c_asset_stem_m7_f_id, 'music_stem',
+     '19e0f52b6d069f34f65786e6896cc6415f25173b79964c4cc8cacf63c7d49c28',
+     'm4a', 163153, 8000, 2, 44100, -23, 0, 8000,
+     'TEST kit — m7 foundation stem (local)', '{m7,kit,stem,test}',
+     'staging-audio/19e0f52b6d069f34f65786e6896cc6415f25173b79964c4cc8cacf63c7d49c28.m4a', false),
+    (c_asset_stem_m7_t_id, 'music_stem',
+     '78d257803f35d90494855d2a76315687c0e7d062f40f02e3e28b78b2bcb91ba5',
+     'm4a', 163250, 8000, 2, 44100, -23, 0, 8000,
+     'TEST kit — m7 texture stem (local)', '{m7,kit,stem,test}',
+     'staging-audio/78d257803f35d90494855d2a76315687c0e7d062f40f02e3e28b78b2bcb91ba5.m4a', false),
+    (c_asset_stem_m7_m_id, 'music_stem',
+     'aca772aded90b0a594b1d7f258433630d298e6ccc85d36600bef4f0ef3f4fe93',
+     'm4a', 163215, 8000, 2, 44100, -23, 0, 8000,
+     'TEST kit — m7 melody stem (local)', '{m7,kit,stem,test}',
+     'staging-audio/aca772aded90b0a594b1d7f258433630d298e6ccc85d36600bef4f0ef3f4fe93.m4a', false),
+    (c_asset_stem_m7_b_id, 'music_stem',
+     'da04fda43519f139e85d0da689d21a60a286ff5c7fa15e814bea3d51e76cf55c',
+     'm4a', 163471, 8000, 2, 44100, -22.99, 0, 8000,
+     'TEST kit — m7 branch stem (local)', '{m7,kit,stem,test}',
+     'staging-audio/da04fda43519f139e85d0da689d21a60a286ff5c7fa15e814bea3d51e76cf55c.m4a', false),
+    (c_asset_motif_day_id, 'music_moment',
+     'ab83b5732cc635c6f408c4600276ebfd374810edc61b67319a16fd40ea595282',
+     'm4a', 60939, 3000, 2, 44100, -19.99, null, null,
+     'TEST kit — threshold motif day (local)', '{m7,kit,motif,test}',
+     'staging-audio/ab83b5732cc635c6f408c4600276ebfd374810edc61b67319a16fd40ea595282.m4a', false),
+    (c_asset_motif_night_id, 'music_moment',
+     '0cf4c84914124324943e96c6410d68ab28d8fef89c572418ee44a4185dc2f9e1',
+     'm4a', 65014, 3200, 2, 44100, -20, null, null,
+     'TEST kit — threshold motif night (local)', '{m7,kit,motif,test}',
+     'staging-audio/0cf4c84914124324943e96c6410d68ab28d8fef89c572418ee44a4185dc2f9e1.m4a', false),
+    (c_asset_beacon_id, 'beacon',
+     '8f894d1b3dcf5fba480cecff1fdca1cfe3a6e255160a74ef22979fc804697da6',
+     'm4a', 49723, 4000, 1, 44100, -30.01, 0, 4000,
+     'TEST kit — beacon loop (local)', '{m7,kit,beacon,test}',
+     'staging-audio/8f894d1b3dcf5fba480cecff1fdca1cfe3a6e255160a74ef22979fc804697da6.m4a', false);
 
   ---------------------------------------------------------------------------
   -- Story-wide thread + characters
@@ -606,7 +694,7 @@ begin
     (c_amb_urban_id, c_region_id, 'urban', 'Urban',
      'Demo urban palette — synthetic tones only', 1.0),
     (c_amb_forest_id, c_region_id, 'forest', 'Forest',
-     'Placeholder forest profile for NLCD 41–43 (no audio until M7)', 1.0),
+     'M7 local test forest palette — synthetic kit beds (not Replaceplace content)', 1.0),
     (c_amb_scrub_id, c_region_id, 'scrub', 'Scrub',
      'Placeholder scrub profile for NLCD 51–52 (no audio until M7)', 1.0),
     (c_amb_grass_id, c_region_id, 'grass', 'Grass',
@@ -642,6 +730,14 @@ begin
     (c_layer_urban_os1_n_id, c_amb_urban_id, 'Urban oneshot A (night)', 'oneshot', 'night',
      -20, -12, 12, 4, 2, 4000, true, false),
     (c_layer_urban_os2_n_id, c_amb_urban_id, 'Urban oneshot B (night)', 'oneshot', 'night',
+     -20, -12, 16, 5, 2, 4000, true, false),
+    (c_layer_forest_bed_id, c_amb_forest_id, 'Forest beds (day)', 'bed', 'day',
+     -24, -16, null, null, 1, 4000, true, false),
+    (c_layer_forest_os_id, c_amb_forest_id, 'Forest accent (day)', 'oneshot', 'day',
+     -20, -12, 16, 5, 2, 4000, true, false),
+    (c_layer_forest_bed_n_id, c_amb_forest_id, 'Forest beds (night)', 'bed', 'night',
+     -24, -16, null, null, 1, 4000, true, false),
+    (c_layer_forest_os_n_id, c_amb_forest_id, 'Forest accent (night)', 'oneshot', 'night',
      -20, -12, 16, 5, 2, 4000, true, false);
 
   insert into public.ambience_layer_assets (layer_id, asset_id, weight) values
@@ -656,7 +752,15 @@ begin
     (c_layer_marsh_os2_n_id, c_asset_os_marsh2_id, 1.0),
     (c_layer_urban_bed_n_id, c_asset_bed_urban_id, 1.0),
     (c_layer_urban_os1_n_id, c_asset_os_urban1_id, 1.0),
-    (c_layer_urban_os2_n_id, c_asset_os_urban2_id, 1.0);
+    (c_layer_urban_os2_n_id, c_asset_os_urban2_id, 1.0),
+    (c_layer_forest_bed_id, c_asset_bed_wind_id, 1.0),
+    (c_layer_forest_bed_id, c_asset_bed_water_id, 1.0),
+    (c_layer_forest_bed_id, c_asset_bed_birds_id, 1.0),
+    (c_layer_forest_os_id, c_asset_accent_forest_id, 1.0),
+    (c_layer_forest_bed_n_id, c_asset_bed_wind_id, 1.0),
+    (c_layer_forest_bed_n_id, c_asset_bed_water_id, 1.0),
+    (c_layer_forest_bed_n_id, c_asset_bed_birds_id, 1.0),
+    (c_layer_forest_os_n_id, c_asset_accent_forest_id, 1.0);
 
   insert into public.ambience_zones (
     id, region_id, name, boundary, profile_id, priority, edge_fade_m, status
@@ -697,7 +801,11 @@ begin
     (c_music_cue_def_night_id, 'Demo default cue (night)',
      c_music_zone_id, null, 'night', 50, '{}'::jsonb, 45, 6000, 'draft'),
     (c_music_cue_br_night_id, 'Demo branch-tier cue (night)',
-     c_music_zone_id, null, 'night', 80, '{"tiers":["branch"]}'::jsonb, 45, 6000, 'draft');
+     c_music_zone_id, null, 'night', 80, '{"tiers":["branch"]}'::jsonb, 45, 6000, 'draft'),
+    (c_music_cue_m7_day_id, 'M7 4-stem grove cue (day, local kit)',
+     null, c_grove_id, 'day', 60, '{}'::jsonb, 45, 6000, 'draft'),
+    (c_music_cue_m7_night_id, 'M7 4-stem grove cue (night, local kit)',
+     null, c_grove_id, 'night', 60, '{}'::jsonb, 45, 6000, 'draft');
 
   insert into public.music_cue_stems (
     id, cue_id, asset_id, role, gain_db, state_gains
@@ -709,7 +817,21 @@ begin
     (c_stem_def_base_n_id, c_music_cue_def_night_id, c_asset_stem_def_base_id, 'base',  0, '[]'::jsonb),
     (c_stem_def_layer_n_id, c_music_cue_def_night_id, c_asset_stem_def_lyr_id, 'layer', -3, '[]'::jsonb),
     (c_stem_br_base_n_id,  c_music_cue_br_night_id,  c_asset_stem_br_base_id,  'base',  0, '[]'::jsonb),
-    (c_stem_br_layer_n_id, c_music_cue_br_night_id,  c_asset_stem_br_lyr_id,   'layer', -3, '[]'::jsonb);
+    (c_stem_br_layer_n_id, c_music_cue_br_night_id,  c_asset_stem_br_lyr_id,   'layer', -3, '[]'::jsonb),
+    (c_stem_m7_f_day_id, c_music_cue_m7_day_id, c_asset_stem_m7_f_id, 'foundation', 0, '[]'::jsonb),
+    (c_stem_m7_t_day_id, c_music_cue_m7_day_id, c_asset_stem_m7_t_id, 'texture', -3,
+     '[{"when":{"minDepthM":15},"gain_db":0}]'::jsonb),
+    (c_stem_m7_m_day_id, c_music_cue_m7_day_id, c_asset_stem_m7_m_id, 'melody', -60,
+     '[{"when":{"insideTierBuffer":"root"},"gain_db":0}]'::jsonb),
+    (c_stem_m7_b_day_id, c_music_cue_m7_day_id, c_asset_stem_m7_b_id, 'branch', -60,
+     '[{"when":{"tiers":["branch"]},"gain_db":0}]'::jsonb),
+    (c_stem_m7_f_night_id, c_music_cue_m7_night_id, c_asset_stem_m7_f_id, 'foundation', 0, '[]'::jsonb),
+    (c_stem_m7_t_night_id, c_music_cue_m7_night_id, c_asset_stem_m7_t_id, 'texture', -3,
+     '[{"when":{"minDepthM":15},"gain_db":0}]'::jsonb),
+    (c_stem_m7_m_night_id, c_music_cue_m7_night_id, c_asset_stem_m7_m_id, 'melody', -60,
+     '[{"when":{"insideTierBuffer":"root"},"gain_db":0}]'::jsonb),
+    (c_stem_m7_b_night_id, c_music_cue_m7_night_id, c_asset_stem_m7_b_id, 'branch', -60,
+     '[{"when":{"tiers":["branch"]},"gain_db":0}]'::jsonb);
 
   insert into public.ui_cues (
     id, region_id, key, language, asset_id, status
@@ -722,8 +844,13 @@ begin
     'draft'
   );
 
+  insert into public.grove_sound_cues (id, grove_id, kind, asset_id) values
+    (c_gsc_motif_day_id, c_grove_id, 'threshold_motif_day', c_asset_motif_day_id),
+    (c_gsc_motif_night_id, c_grove_id, 'threshold_motif_night', c_asset_motif_night_id),
+    (c_gsc_beacon_root_id, c_grove_id, 'beacon_root', c_asset_beacon_id);
+
   ---------------------------------------------------------------------------
-  -- Landcover class → profile (no grid row until staff upload a real JSON)
+  -- Landcover class → profile + synthetic local grid (no real NLCD)
   ---------------------------------------------------------------------------
   insert into public.landcover_classes (code, name, profile_id) values
     (11, 'Open Water',              c_amb_marsh_id),
@@ -745,6 +872,18 @@ begin
     (90, 'Woody Wetlands',          c_amb_marsh_id),
     (95, 'Emergent Herbaceous Wetlands', c_amb_marsh_id);
   -- 12 (Ice/Snow) and 31 (Barren) intentionally unmapped.
+
+  insert into public.landcover_grids (
+    region_id, h3_resolution, source, file_path, version, generated_at, sha
+  ) values (
+    c_region_id,
+    9,
+    'M7-A1 synthetic test grid (local/CI only — not NLCD, not Replaceplace content)',
+    'staging-audio/landcover/wasatch-front/9d2c2a358bcd4e6dfd0dfb40f56c692ba1ee6ed9d134dc91722c6cdc42ef00e8.json',
+    1,
+    timestamptz '1970-01-01 00:00:00+00',
+    '9d2c2a358bcd4e6dfd0dfb40f56c692ba1ee6ed9d134dc91722c6cdc42ef00e8'
+  );
 
   ---------------------------------------------------------------------------
   -- Releases
@@ -799,12 +938,15 @@ begin
     -- region sound
     (c_release_published_id, 'ambience_profile', c_amb_marsh_id),
     (c_release_published_id, 'ambience_profile', c_amb_urban_id),
+    (c_release_published_id, 'ambience_profile', c_amb_forest_id),
     (c_release_published_id, 'ambience_zone', c_amb_zone_id),
     (c_release_published_id, 'music_zone', c_music_zone_id),
     (c_release_published_id, 'music_cue', c_music_cue_def_day_id),
     (c_release_published_id, 'music_cue', c_music_cue_br_day_id),
     (c_release_published_id, 'music_cue', c_music_cue_def_night_id),
     (c_release_published_id, 'music_cue', c_music_cue_br_night_id),
+    (c_release_published_id, 'music_cue', c_music_cue_m7_day_id),
+    (c_release_published_id, 'music_cue', c_music_cue_m7_night_id),
     (c_release_published_id, 'ui_cue', c_ui_cue_id);
 
   ---------------------------------------------------------------------------

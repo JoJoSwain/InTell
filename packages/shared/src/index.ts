@@ -106,6 +106,10 @@ export {
   groveShape,
   type GroveShapeFragment,
 } from "./geo/groveShape";
+export {
+  landcoverCellsAt,
+  type LandcoverGrid,
+} from "./geo/landcover";
 
 export {
   CROSS_LINK_TIP_M,
@@ -366,6 +370,11 @@ export {
   type PendingAccent,
   type TargetMix,
 } from "./audio/director";
+
+export {
+  packToDirectorWorld,
+  type PackToDirectorWorldOptions,
+} from "./audio/packToDirectorWorld";
 
 export {
   DEFAULT_ONESHOT_SHAS,

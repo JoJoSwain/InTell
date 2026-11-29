@@ -45,6 +45,9 @@ function serializeWorld(result: WorldFromPacksResult) {
     depthBloomTextureM: result.world.depthBloomTextureM,
     allowsSpeakerWildlife: result.world.allowsSpeakerWildlife,
     hushIntervalMin: result.world.hushIntervalMin,
+    groveBeaconByTier: result.world.groveBeaconByTier ?? {},
+    hushListenSha: result.world.hushListenSha ?? null,
+    timeZone: result.world.timeZone ?? "America/Denver",
   };
 }
 

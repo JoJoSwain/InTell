@@ -138,6 +138,10 @@ const fixtureGrove = {
   },
   soundCues: [
     { kind: "threshold_motif_day" as const, assetSha: sha },
+    {
+      kind: "beacon_root" as const,
+      assetSha: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    },
   ],
   ambienceZones: [
     {
@@ -197,7 +201,13 @@ const fixtureRegion = {
   ambienceZones: [],
   musicZones: [],
   musicCues: [],
-  uiCues: [],
+  uiCues: [
+    {
+      key: "hush_listen",
+      language: "en",
+      assetSha: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    },
+  ],
   assets: [{ sha, ext: "m4a", bytes: 100, kind: "sfx_bed" as const }],
 };
 
@@ -223,6 +233,12 @@ describe("worldFromPacks", () => {
     expect(result.world.profiles[0]?.slug).toBe("marsh");
     expect(result.world.ambienceZones[0]?.profileSlug).toBe("marsh");
     expect(result.world.motifDaySha).toBe(sha);
+    expect(result.world.hushListenSha).toBe(
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    );
+    expect(result.world.groveBeaconByTier?.root).toBe(
+      "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    );
     expect(result.breathByFragment[fragId]).toEqual([1000, 3000]);
     expect(result.swellByFragment[fragId]).toEqual([2000]);
     expect(result.assetUrls.get(sha)).toContain("example.test");
