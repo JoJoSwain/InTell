@@ -28,6 +28,8 @@ type Props = {
   showUser: boolean;
   reduceMotion: boolean;
   initialTarget: CameraTarget;
+  /** Embark route overview (decoded polyline). */
+  routeCoordinates?: { latitude: number; longitude: number }[];
   onReady: (map: MapView) => void;
   onSelectMarker: (id: string) => void;
   onPressMap: () => void;
@@ -62,6 +64,7 @@ export function HomeMap(props: Props) {
     onUserMoved,
     onUserLocation,
     user,
+    routeCoordinates = [],
   } = props;
   const mapRef = useRef<MapView>(null);
   const [region, setRegion] = useState<Region>(initialTarget);
@@ -261,6 +264,16 @@ export function HomeMap(props: Props) {
         dash={outlineDash}
         reduceMotion={reduceMotion}
       />
+      {routeCoordinates.length > 1 ? (
+        <Polyline
+          coordinates={routeCoordinates}
+          strokeColor={theme.primary}
+          strokeWidth={4}
+          lineCap="round"
+          lineJoin="round"
+          zIndex={4}
+        />
+      ) : null}
       {markers.map((marker) => (
         <Pin
           key={marker.id}
