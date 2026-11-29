@@ -55,9 +55,9 @@ export default async function LandcoverPage() {
     <main className="px-8 py-10">
       <h1 className="font-serif text-3xl font-semibold">Landcover</h1>
       <p className="mt-2 text-sm text-textMuted">
-        Grids and NLCD class → ambience profile mapping. Upload a JSON H3 grid
-        below, or build binaries with{" "}
-        <code className="text-xs">tools/landcover</code>.
+        Grids and NLCD class → ambience profile mapping. Build JSON with{" "}
+        <code className="text-xs">tools/landcover</code> (Annual NLCD → H3), then
+        upload below.
       </p>
 
       <LandcoverUpload

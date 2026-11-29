@@ -41,24 +41,23 @@ export async function saveRegion(formData: FormData) {
     return serverActionError("name, slug, lat and lng are required");
   }
 
-  // PostGIS geography via RPC-free WKT cast in SQL expression
+  // PostGIS geography via RPC; bounds are required (PX — null broke pack index).
   const sunWkt = `POINT(${lng} ${lat})`;
-  let boundsWkt: string | null = null;
-  if (boundsGeoJson) {
-    try {
-      const geo = JSON.parse(boundsGeoJson) as {
-        type?: string;
-        coordinates?: unknown;
-      };
-      if (geo.type !== "Polygon" || !Array.isArray(geo.coordinates)) {
-        return serverActionError("bounds must be a GeoJSON Polygon");
-      }
-      // Store raw GeoJSON text; convert via ST_GeomFromGeoJSON in a small RPC-free path:
-      // use PostgREST won't cast easily — call via rpc if available, else skip bounds on create.
-      boundsWkt = JSON.stringify(geo);
-    } catch {
-      return serverActionError("bounds must be valid GeoJSON Polygon JSON");
+  if (!boundsGeoJson) {
+    return serverActionError("bounds are required");
+  }
+  let boundsWkt: string;
+  try {
+    const geo = JSON.parse(boundsGeoJson) as {
+      type?: string;
+      coordinates?: unknown;
+    };
+    if (geo.type !== "Polygon" || !Array.isArray(geo.coordinates)) {
+      return serverActionError("bounds must be a GeoJSON Polygon");
     }
+    boundsWkt = JSON.stringify(geo);
+  } catch {
+    return serverActionError("bounds must be valid GeoJSON Polygon JSON");
   }
 
   if (id) {

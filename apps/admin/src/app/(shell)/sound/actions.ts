@@ -550,7 +550,7 @@ export async function saveGroveSoundCues(
   return { ok: true, href: saveHref(`/sound/groves/${groveId}/cues`) };
 }
 
-/** Register an uploaded H3 landcover grid (P2b). Upserts landcover_grids by region. */
+/** Register an uploaded H3 landcover grid. Always bumps version; never reuses the same sha. */
 export async function registerLandcoverGrid(
   formData: FormData,
 ): Promise<ServerActionResult> {
@@ -569,33 +569,35 @@ export async function registerLandcoverGrid(
     return serverActionError("h3_resolution must be 0–15");
   }
 
+  if (!/^[0-9a-f]{64}$/i.test(sha)) {
+    return serverActionError("sha must be a 64-char hex digest of the grid file");
+  }
+  const shaNorm = sha.toLowerCase();
+
   const { data: existing } = await supabase
     .from("landcover_grids")
-    .select("version")
+    .select("version, sha, file_path")
     .eq("region_id", regionId)
     .maybeSingle();
+  // Always a new version + new content-addressed object; refuse no-op re-register
+  // of the same sha (staff should upload a new build).
+  if (existing?.sha && existing.sha.toLowerCase() === shaNorm) {
+    return serverActionError(
+      "this grid sha is already registered for the region; rebuild the JSON for a new version",
+    );
+  }
   const version = (existing?.version ?? 0) + 1;
-  const sourceLabel = sha ? `${source} sha:${sha.slice(0, 12)}` : source;
+  const sourceLabel = `${source} sha:${shaNorm.slice(0, 12)}`;
 
-  const row: {
-    region_id: string;
-    h3_resolution: number;
-    source: string;
-    file_path: string;
-    version: number;
-    generated_at: string;
-    sha?: string;
-  } = {
+  const row = {
     region_id: regionId,
     h3_resolution: h3Resolution,
     source: sourceLabel,
     file_path: filePath,
     version,
     generated_at: new Date().toISOString(),
+    sha: shaNorm,
   };
-  if (/^[0-9a-f]{64}$/i.test(sha)) {
-    row.sha = sha.toLowerCase();
-  }
   const { error } = await supabase
     .from("landcover_grids")
     .upsert(row, { onConflict: "region_id" });

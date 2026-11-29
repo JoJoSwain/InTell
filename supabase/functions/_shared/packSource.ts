@@ -1,7 +1,7 @@
 /**
  * Pack assembly sources (M3d D3): published snapshots vs release overlay for preview.
  */
-import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2.119.2";
 
 export type ReleaseOverlay = {
   releaseId: string;

@@ -151,6 +151,9 @@ test.describe("M3d publish from scratch", () => {
       select.dispatchEvent(new Event("change", { bubbles: true }));
     }, SEED_FRAG_BEGINNING);
     await page.getByRole("button", { name: "Save prerequisites" }).click();
+    // ServerActionForm hard-navs with saveHref cache-bust.
+    await page.waitForURL(/[?&]_=\d+/, { timeout: 20_000 });
+    await waitForClientReady(page);
     await expect(
       page.getByRole("link", { name: new RegExp(`DayOnly ${stamp}`) }).first(),
     ).toBeVisible({ timeout: 20_000 });
@@ -160,6 +163,7 @@ test.describe("M3d publish from scratch", () => {
       .getByRole("link", { name: new RegExp(`DayOnly ${stamp}`) })
       .first()
       .click();
+    await waitForClientReady(page);
     await page.getByRole("link", { name: "Open fragment revisions" }).click();
     await page.getByRole("link", { name: "Add first revision" }).click();
     await expect(

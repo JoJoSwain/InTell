@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2.119.2";
 import { PackBuildError } from "./packBuildError.ts";
 import { parseSnapshot } from "./from-shared/snapshots.ts";
 import { roundCoord } from "./from-shared/canonicalJson.ts";
@@ -460,7 +460,8 @@ export async function buildGrovePackObject(
       assetMap.set(s.assetSha, {
         sha: s.assetSha,
         ext: "m4a",
-        bytes: s.bytes,
+        // Stem bytes are optional on the snapshot; pack assets require a number.
+        bytes: s.bytes ?? 0,
         kind: "music_stem",
       });
     }

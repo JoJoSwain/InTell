@@ -99,22 +99,33 @@ test.describe("M3c grove authoring", () => {
       },
       SEED_BRIDGE_FRAG,
     );
+    // URL already has `_=` from fragment create — wait for a *new* href so we
+    // don't race a still-in-flight save assign (that abort used to kill Print).
+    const urlBeforePrereqSave = page.url();
     await page.getByRole("button", { name: "Save prerequisites" }).click();
+    await page.waitForURL((url) => url.href !== urlBeforePrereqSave, {
+      timeout: 20_000,
+    });
+    expect(page.url()).toMatch(/[?&]_=\d+/);
+    await waitForClientReady(page);
     await expect(page.getByText(`Frag C ${stamp}`).first()).toBeVisible({
       timeout: 15_000,
     });
 
-    // Re-open Frag C (prereq save redirects to the grove list) then print
+    // Re-open Frag C then print via the link (H3b: single save navigation).
     await page
       .getByRole("link", { name: `Frag C ${stamp} · physical` })
       .click();
     await expect(page.getByRole("link", { name: "Print marker" })).toBeVisible({
       timeout: 15_000,
     });
+    await waitForClientReady(page);
 
     // Print page — no code in query string
-    await page.getByRole("link", { name: "Print marker" }).click();
-    await page.waitForURL(/\/print\/marker\//, { timeout: 15_000 });
+    await Promise.all([
+      page.waitForURL(/\/print\/marker\//, { timeout: 15_000 }),
+      page.getByRole("link", { name: "Print marker" }).click(),
+    ]);
     await expect(page.getByLabel("Marker code")).toBeVisible({
       timeout: 15_000,
     });
