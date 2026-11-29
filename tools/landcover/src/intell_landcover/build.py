@@ -51,19 +51,34 @@ def _cell_polygon_wgs84(cell: str) -> BaseGeometry:
   return shape({"type": "Polygon", "coordinates": [ring]})
 
 
-def _cells_intersecting(poly_wgs84: BaseGeometry, resolution: int) -> list[str]:
-  """H3 cells that intersect the WGS84 region polygon."""
-  geojson = mapping(poly_wgs84)
-  h3shape = h3.geo_to_h3shape(geojson)
-  interior = set(h3.polygon_to_cells(h3shape, resolution))
-  for lng, lat in poly_wgs84.exterior.coords:
-    interior.add(h3.latlng_to_cell(lat, lng, resolution))
+def _buffer_for_cell_cover(poly_wgs84: BaseGeometry, resolution: int) -> BaseGeometry:
+  """
+  Buffer ~one hex edge length in a metric CRS so polygon_to_cells does not miss
+  cells that cross the region edge with their centroid outside.
+  """
+  edge_m = float(h3.average_hexagon_edge_length(resolution, unit="m"))
+  # EPSG:5070 (CONUS Albers) — NLCD is CONUS-only for v1.
+  to_m = Transformer.from_crs("EPSG:4326", "EPSG:5070", always_xy=True)
+  to_wgs = Transformer.from_crs("EPSG:5070", "EPSG:4326", always_xy=True)
+  buffered = _project(poly_wgs84, to_m).buffer(edge_m)
+  return _project(buffered, to_wgs)
 
-  kept: list[str] = []
-  for cell in interior:
-    if _cell_polygon_wgs84(cell).intersects(poly_wgs84):
-      kept.append(cell)
-  return kept
+
+def _cells_intersecting(poly_wgs84: BaseGeometry, resolution: int) -> list[str]:
+  """H3 cells whose polygons intersect the WGS84 region (edge-complete)."""
+  search = _buffer_for_cell_cover(poly_wgs84, resolution)
+  geojson = mapping(search)
+  h3shape = h3.geo_to_h3shape(geojson)
+  candidates = set(h3.polygon_to_cells(h3shape, resolution))
+  for lng, lat in search.exterior.coords:
+    candidates.add(h3.latlng_to_cell(lat, lng, resolution))
+
+  kept = [
+    cell
+    for cell in candidates
+    if _cell_polygon_wgs84(cell).intersects(poly_wgs84)
+  ]
+  return sorted(kept)
 
 
 def _project(geom: BaseGeometry, transformer: Transformer) -> BaseGeometry:
@@ -206,7 +221,16 @@ def build_grid(
 
 def serialize_grid(grid: dict[str, Any]) -> bytes:
   """Canonical UTF-8 JSON bytes (sha256 of these bytes is landcover_grids.sha)."""
-  text = json.dumps(grid, ensure_ascii=False, separators=JSON_SEPARATORS)
+  # sort_keys=True so identical grids hash identically across PYTHONHASHSEED.
+  cells = grid.get("cells")
+  if isinstance(cells, dict):
+    grid = {**grid, "cells": dict(sorted(cells.items()))}
+  text = json.dumps(
+    grid,
+    ensure_ascii=False,
+    separators=JSON_SEPARATORS,
+    sort_keys=True,
+  )
   return text.encode("utf-8")
 
 
