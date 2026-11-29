@@ -27,4 +27,12 @@ InTell is built by two Cursor agents working in parallel. Each works in its own 
 
 **Stop points:** after a plan, when asked for one; after implementation, with the PR open and CI green; and after each round of fixes. Then wait. Claude commits briefs and reviews into your folder while you're stopped. Pull nothing until the next prompt.
 
+**Effort levels:** Every prompt starts with an Effort line. Light and Standard mean Auto with Balance. Deep means a new chat, Plan Mode first (Agent mode if the plan is already approved), and Auto with Optimize For: Intelligence. Max Mode is only a context-window setting; it is separate from effort.
+
+**Hard stops — ask Jordan in chat first:** Do not run `supabase db reset` or `pnpm db:setup-local` (they wipe Lane B's walk data). Do not run `supabase stop`. Do not delete folders. Do not `git push --force` or `git reset --hard`. Do not aim anything at staging. Do not touch keys or passwords. Ask Jordan in chat before any of these.
+
+**Walk test data:** Coordinates and layouts live only in Lane B's gitignored `local/` folder. Never commit, log, or print them. Every test fragment and its whole trigger circle must sit on public ground (sidewalk, path, street edge, park, or plaza). Never place them in a building or on private land.
+
+**Lane B agents:** Lane B has two agents. **Lane B - Primary** handles the phone, adb, and `local/` only. **Lane B - Secondary** handles git and code. They never do each other's work.
+
 AGENTS.md and `.cursor/rules/intell.mdc` still apply in full.
