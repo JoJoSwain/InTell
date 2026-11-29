@@ -136,6 +136,8 @@ export class FakeExploringEngine implements ExploringEngine {
   /** Master gain after stopAll is ~0 until narration restores it (C4). */
   masterLinear = 1;
   private sessionClock = false;
+  /** MOB-7: false until exploring session / first play. */
+  private contextStarted = false;
   /** Models AudioContext suspended after fadeMasterAndSuspend / stopAll (C4). */
   private contextSuspended = false;
   private narrationVoiceId: string | null = null;
@@ -281,6 +283,7 @@ export class FakeExploringEngine implements ExploringEngine {
     startAtMs?: number,
   ): VoiceHandle {
     // C4 narration start: focus → resume → restore master (prepareMixStart minus spike).
+    this.contextStarted = true;
     void this.session.requestFocus();
     this.contextSuspended = false;
     this.masterLinear = 1;
@@ -405,8 +408,13 @@ export class FakeExploringEngine implements ExploringEngine {
 
   startSessionClock(): void {
     this.sessionClock = true;
+    this.contextStarted = true;
     // C4: resume suspended context without focus or master restore
     this.contextSuspended = false;
+  }
+
+  isContextStarted(): boolean {
+    return this.contextStarted;
   }
 
   stopSessionClock(): void {

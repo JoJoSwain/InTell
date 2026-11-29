@@ -50,4 +50,6 @@ export type ExploringEngine = Omit<AudioEngine, "onRemoteCommand"> & {
   } | null;
   /** Master-bus RMS in dBFS (AnalyserNode); null if unavailable. */
   getOutputLevelDb?: () => number | null;
+  /** MOB-7: true once the AudioContext has been created. */
+  isContextStarted?: () => boolean;
 };

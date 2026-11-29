@@ -376,6 +376,13 @@ async function idle(runtime: ExploringRuntime): Promise<void> {
 }
 
 describe("ExploringRuntime (B8)", () => {
+  it("MOB-7: launching the runtime with no session leaves the context unstarted", async () => {
+    const { engine, runtime } = await setup();
+    expect(runtime.getSession().phase).not.toBe("exploring");
+    expect(engine.isContextStarted()).toBe(false);
+    runtime.dispose();
+  });
+
   it("fix → play → voiceEnded → completion → afterglow → queued fragment", async () => {
     const packed = buildPacked();
     const f1 = packed.world.fragments.find((f) => f.id === "f1")!;
