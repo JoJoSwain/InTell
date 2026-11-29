@@ -30,9 +30,21 @@ export class FakeAudioSession {
   focusRequests = 0;
   /** When true, the next start() returns false (F2). */
   denyNextStart = false;
+  /**
+   * When set, `start()` awaits this before completing (R1: stop-during-handlePlay).
+   * Cleared after the wait.
+   */
+  startBarrier: Promise<void> | null = null;
+  /** True while `start()` is blocked on `startBarrier`. */
+  startWaiting = false;
   private busy: "ok" | "audioBusy" | "notificationDenied" = "ok";
-  private mode: "userPaused" | "playing" | "ducked" | "suspendedTransient" =
-    "userPaused";
+  private mode:
+    | "userPaused"
+    | "playing"
+    | "ducked"
+    | "suspendedTransient"
+    | "suspendedLoss"
+    | "noisyPaused" = "userPaused";
   private remote: ((c: string) => void | Promise<void>) | null = null;
 
   isStarted(): boolean {
@@ -53,6 +65,13 @@ export class FakeAudioSession {
 
   async start(_meta: { title: string; artist: string }): Promise<boolean> {
     this.focusRequests += 1;
+    if (this.startBarrier) {
+      this.startWaiting = true;
+      const barrier = this.startBarrier;
+      this.startBarrier = null;
+      await barrier;
+      this.startWaiting = false;
+    }
     if (this.denyNextStart) {
       this.denyNextStart = false;
       this.busy = "audioBusy";
@@ -167,10 +186,72 @@ export class FakeExploringEngine implements ExploringEngine {
     return this.audioSec;
   }
 
+  /**
+   * When set, the next `load()` awaits this before completing (R1 review:
+   * pause-during-decode / prefetch tests). Cleared after the wait.
+   */
+  loadBarrier: Promise<void> | null = null;
+  /** True while `load()` is blocked on `loadBarrier`. */
+  loadWaiting = false;
+  /** When true, the next load rejects after any barrier. */
+  failNextLoad = false;
+  /**
+   * When set, the next `load()` returns this durationMs once (duration-mismatch
+   * guard tests). Cleared after use.
+   */
+  nextLoadDurationMs: number | null = null;
+  /** Default durationMs for loads (matches fixture narration). */
+  defaultLoadDurationMs = 2_000;
+  /** Context rate reported to loadAtContextRate (typically 48000). */
+  contextSampleRate = 48_000;
+  /**
+   * When set, the next `load()` reports this as the buffer sampleRate once
+   * (decode-rate-mismatch guard). Cleared after use.
+   */
+  nextLoadBufferSampleRate: number | null = null;
+  private bufferSampleRateBySha = new Map<string, number>();
+  private invalidated = new Set<string>();
+
+  getContextSampleRate(): number {
+    return this.contextSampleRate;
+  }
+
+  getBufferSampleRate(sha: string): number | undefined {
+    return this.bufferSampleRateBySha.get(sha);
+  }
+
   async load(sha: string, uri: string, sampleRate?: number): Promise<BufferHandle> {
     this.loads.push(sha);
     this.loadCalls.push({ sha, uri, sampleRate });
-    return { sha, durationMs: 2_000 };
+    if (this.loadBarrier) {
+      this.loadWaiting = true;
+      const barrier = this.loadBarrier;
+      this.loadBarrier = null;
+      await barrier;
+      this.loadWaiting = false;
+    }
+    if (this.failNextLoad) {
+      this.failNextLoad = false;
+      throw new Error(`load failed: ${sha}`);
+    }
+    let durationMs = this.defaultLoadDurationMs;
+    if (this.nextLoadDurationMs != null) {
+      durationMs = this.nextLoadDurationMs;
+      this.nextLoadDurationMs = null;
+    }
+    let bufRate = sampleRate ?? this.contextSampleRate;
+    if (this.nextLoadBufferSampleRate != null) {
+      bufRate = this.nextLoadBufferSampleRate;
+      this.nextLoadBufferSampleRate = null;
+    }
+    this.bufferSampleRateBySha.set(sha, bufRate);
+    this.invalidated.delete(sha);
+    return { sha, durationMs };
+  }
+
+  invalidateBuffer(sha: string): void {
+    this.invalidated.add(sha);
+    this.bufferSampleRateBySha.delete(sha);
   }
 
   playNarration(
