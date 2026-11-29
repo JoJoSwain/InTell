@@ -26,24 +26,34 @@ Branch `b/m6-r2-location` from `b/m6-r1-runtime` @ `f1773e9`, then merged `d85df
 
 Merge commit of `b/m6-r1-runtime` (decode at context.sampleRate, `decode-rate-mismatch` re-decode, `playback-rate-mismatch` field check). Conflict resolution kept R2 coalesce + R1 rate guards; coalesce now tracks inflight loads even when `sampleRate` is set.
 
-## Checks (post-merge)
+## R4 (MOB-9) — single-flight pack sync
+
+`syncContent` is single-flight: a caller while a sync is running joins the same promise and returns its result; breadcrumb `sync:join`. Covers every `runSync` / `syncNow` path (app start, AppState active, network reconnect, deep link, installGrove follow-up). A sync after the first finishes starts a new run.
+
+## MOB-3 — audio-session import on iOS
+
+`audio-session` uses `requireOptionalNativeModule` and only attempts the native load on Android. iOS (and Android without the binary) get a no-op session whose breadcrumbs report `not supported`. Import no longer throws when the native module is absent.
+
+## Checks
 
 | Command | Result |
 |---|---|
-| `pnpm --filter @intell/shared test` | Pass — 348 tests |
 | `pnpm --filter @intell/mobile lint` | Pass (existing spike require-imports warning) |
 | `pnpm --filter @intell/mobile typecheck` | Pass |
-| `pnpm --filter @intell/mobile test` | Pass — 31 suites, 149 tests |
+| `pnpm --filter @intell/mobile test` | Pass — 32 suites, 154 tests |
 
-## Tests (R2b)
+## Tests (R2b + R4 + MOB-3)
 
 - First launch with permission undetermined → no `requestForegroundPermissionsAsync`
 - 60 s-old fix never reaches the listener; `fix stale` breadcrumb
 - Permission denied → scan plays physical; proximity / accessible do not
 - Stop inside grove → no restart until leave + return (shared)
 - Day-only unlocked fragment at night → map card is `Plays by day`, not “Requires …”
+- Overlapping `syncContent` → one `fetchIndex`; joiner gets `sync:join`
+- Sync after the first finishes → second `fetchIndex`
+- Native audio-session absent / iOS → resolve does not throw; breadcrumbs say `not supported`
 
 ## Not done
 
-- No phone / release APK (Primary installing `d85df7d` APK separately)
+- No phone / release APK
 - No PR (wait for #43)

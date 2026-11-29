@@ -4,20 +4,49 @@ import {
   type PackIndexEntry,
   type PackManifest,
 } from "@intell/shared";
+import { pushAudioBreadcrumb } from "../audio/session/audioBreadcrumbs";
 import type { SqlDriver } from "../db/driver";
 import { deleteAsset, deletePack, getAsset, listAssets, listPacks, type PackRow } from "../db/repos";
 import type { FileStore } from "../files/store";
 import { decideDownload, type Transport } from "./policy";
 import { assetsToDelete } from "./syncDiff";
 
-export async function syncContent(args: {
+/** In-flight pack sync — overlapping callers join this promise (MOB-9 / R4). */
+let inflightSync: Promise<void> | null = null;
+
+export type SyncContentArgs = {
   transport: Transport;
   confirmCellular: () => Promise<boolean>;
   fetchIndex: () => Promise<PackIndexEntry[]>;
   install: (entry: PackIndexEntry) => Promise<void>;
   db: SqlDriver;
   files: FileStore;
-}): Promise<void> {
+};
+
+/**
+ * Pack sync. Single-flight: a call while another sync is running joins the
+ * same promise and returns its result (breadcrumb `sync:join`). Covers every
+ * caller of `runSync` / `syncNow` (app start, AppState active, network,
+ * deep link, installGrove follow-up).
+ */
+export async function syncContent(args: SyncContentArgs): Promise<void> {
+  if (inflightSync) {
+    pushAudioBreadcrumb("sync:join");
+    return inflightSync;
+  }
+  const run = runSyncContent(args).finally(() => {
+    if (inflightSync === run) inflightSync = null;
+  });
+  inflightSync = run;
+  return run;
+}
+
+/** Test helper: drop any stuck in-flight handle between cases. */
+export function resetSyncFlightForTests(): void {
+  inflightSync = null;
+}
+
+async function runSyncContent(args: SyncContentArgs): Promise<void> {
   if (args.transport === "none") return;
   const allowDownload = await decideDownload(args.transport, args.confirmCellular);
   const index = await args.fetchIndex();
