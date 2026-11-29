@@ -102,6 +102,11 @@ declare
   c_amb_marsh_id           constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000080';
   c_amb_urban_id           constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000081';
   c_amb_zone_id            constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000082';
+  -- Placeholder profiles for landcover class mapping (no audio yet — M7).
+  c_amb_forest_id          constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-0000000000e2';
+  c_amb_scrub_id           constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-0000000000e3';
+  c_amb_grass_id           constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-0000000000e4';
+  c_amb_field_id           constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-0000000000e5';
   c_layer_marsh_bed_id     constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000083';
   c_layer_marsh_os1_id     constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000084';
   c_layer_marsh_os2_id     constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-000000000085';
@@ -599,7 +604,15 @@ begin
     (c_amb_marsh_id, c_region_id, 'marsh', 'Marsh',
      'Demo marsh palette — synthetic tones only', 1.0),
     (c_amb_urban_id, c_region_id, 'urban', 'Urban',
-     'Demo urban palette — synthetic tones only', 1.0);
+     'Demo urban palette — synthetic tones only', 1.0),
+    (c_amb_forest_id, c_region_id, 'forest', 'Forest',
+     'Placeholder forest profile for NLCD 41–43 (no audio until M7)', 1.0),
+    (c_amb_scrub_id, c_region_id, 'scrub', 'Scrub',
+     'Placeholder scrub profile for NLCD 51–52 (no audio until M7)', 1.0),
+    (c_amb_grass_id, c_region_id, 'grass', 'Grass',
+     'Placeholder grass profile for NLCD 71–74 (no audio until M7)', 1.0),
+    (c_amb_field_id, c_region_id, 'field', 'Field',
+     'Placeholder field profile for NLCD 81–82 (no audio until M7)', 1.0);
 
   insert into public.ambience_layers (
     id, profile_id, name, kind, time_window,
@@ -710,25 +723,28 @@ begin
   );
 
   ---------------------------------------------------------------------------
-  -- Landcover fixture
+  -- Landcover class → profile (no grid row until staff upload a real JSON)
   ---------------------------------------------------------------------------
   insert into public.landcover_classes (code, name, profile_id) values
     (11, 'Open Water',              c_amb_marsh_id),
     (21, 'Developed, Open Space',   c_amb_urban_id),
     (22, 'Developed, Low Intensity',c_amb_urban_id),
+    (23, 'Developed, Medium Intensity', c_amb_urban_id),
+    (24, 'Developed, High Intensity',   c_amb_urban_id),
+    (41, 'Deciduous Forest',        c_amb_forest_id),
+    (42, 'Evergreen Forest',        c_amb_forest_id),
+    (43, 'Mixed Forest',            c_amb_forest_id),
+    (51, 'Dwarf Scrub',             c_amb_scrub_id),
+    (52, 'Shrub/Scrub',             c_amb_scrub_id),
+    (71, 'Grassland/Herbaceous',    c_amb_grass_id),
+    (72, 'Sedge/Herbaceous',        c_amb_grass_id),
+    (73, 'Lichens',                 c_amb_grass_id),
+    (74, 'Moss',                    c_amb_grass_id),
+    (81, 'Pasture/Hay',             c_amb_field_id),
+    (82, 'Cultivated Crops',        c_amb_field_id),
     (90, 'Woody Wetlands',          c_amb_marsh_id),
     (95, 'Emergent Herbaceous Wetlands', c_amb_marsh_id);
-
-  insert into public.landcover_grids (
-    region_id, h3_resolution, source, file_path, version, generated_at
-  ) values (
-    c_region_id,
-    9,
-    'NLCD fixture (placeholder)',
-    'public-media/landcover/wasatch-front/0.bin',
-    0,
-    timestamptz '1970-01-01 00:00:00+00'
-  );
+  -- 12 (Ice/Snow) and 31 (Barren) intentionally unmapped.
 
   ---------------------------------------------------------------------------
   -- Releases

@@ -350,17 +350,20 @@ describe.sequential("M3a pack integration", () => {
       });
     expect(upErr).toBeNull();
 
-    const { error: updErr } = await svc
-      .from("landcover_grids")
-      .update({
+    // Seed has no landcover_grids row until staff upload; insert for this test.
+    const { error: upsertErr } = await svc.from("landcover_grids").upsert(
+      {
+        region_id: DEMO.regionId,
+        h3_resolution: 9,
         sha: gridSha,
         file_path: `staging-audio/${objectPath}`,
         source: "pack-integration landcover sha test",
         version: 1,
         generated_at: new Date().toISOString(),
-      })
-      .eq("region_id", DEMO.regionId);
-    expect(updErr).toBeNull();
+      },
+      { onConflict: "region_id" },
+    );
+    expect(upsertErr).toBeNull();
 
     const rebuild = await invoke("build-pack", {
       region_id: DEMO.regionId,
