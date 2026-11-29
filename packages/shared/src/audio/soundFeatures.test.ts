@@ -274,10 +274,20 @@ describe("beacon", () => {
 });
 
 describe("breath / resume / back", () => {
-  it("resumePointMs uses max breath ≤ stop minus preroll", () => {
-    expect(resumePointMs([], 5000)).toBe(0);
-    expect(resumePointMs([1000, 4000], 4000)).toBe(4000 - RESUME_PREROLL_MS);
-    expect(resumePointMs([1000, 4000], 3500)).toBe(1000 - RESUME_PREROLL_MS);
+  it("resumePointMs picks last breath ≥2s before pause, capped at 12s back", () => {
+    expect(resumePointMs([], 5000)).toBe(3000);
+    expect(resumePointMs([1000, 4000], 4000)).toBe(1000);
+    expect(resumePointMs([1000, 4000], 3500)).toBe(1000);
+  });
+
+  it("resumePointMs on a 15 s breath grid never jumps more than 12 s", () => {
+    const grid = [0, 15_000, 30_000, 45_000];
+    // Pause 14 s after a breath → that breath is >12 s back; no breath in window.
+    expect(resumePointMs(grid, 29_000)).toBe(27_000);
+    // Pause 5 s after a breath → land on that breath.
+    expect(resumePointMs(grid, 20_000)).toBe(15_000);
+    // Pause just after a breath (<2 s) → skip it; fall back to −2 s.
+    expect(resumePointMs(grid, 16_000)).toBe(14_000);
   });
 
   it("suggestBreathPoints finds long silences", () => {

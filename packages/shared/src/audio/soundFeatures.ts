@@ -31,7 +31,12 @@ export const BEACON_GAIN_FAR_DB = -24;
 export const BEACON_GAIN_NEAR_DB = -6;
 
 export const BREATH_SILENCE_MIN_MS = 350;
+/** @deprecated Kept for pack tooling; resume no longer subtracts preroll. */
 export const RESUME_PREROLL_MS = 300;
+/** Resume must land at least this far before the paused position. */
+export const RESUME_MIN_BACK_MS = 2_000;
+/** Resume must not jump further back than this from the paused position. */
+export const RESUME_MAX_BACK_MS = 12_000;
 export const BACK_SKIP_MS = 10_000;
 
 /** Crest factor (true peak vs RMS of loudest 400 ms) above this → TRANSIENT warning. */
