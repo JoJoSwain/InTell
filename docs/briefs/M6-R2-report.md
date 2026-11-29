@@ -46,6 +46,7 @@ Merge commit of `b/m6-r1-runtime` (decode at context.sampleRate, `decode-rate-mi
 
 1. **Lock-screen Play:** `remote:play` after a listener pause uses the same `resumeNow` path as the overlay — remount at `resumePointMs` (2–12 s back).
 2. **`playback-rate-mismatch`:** wall time is measured from the most recent `playNarration` mount only (vs `durationMs − startAtMs`), so interruption gaps no longer false-positive (A10).
+3. **Remount before output:** `resumeNow` remounts while still paused, then `userPlay` (F2: `start` → remount → `narrationResumed`). Remote pause calls `userPlay`'s counterpart `userPause`. Old voice cancelled before master restore.
 
 ## Checks (PR)
 
@@ -68,7 +69,7 @@ Merge commit of `b/m6-r1-runtime` (decode at context.sampleRate, `decode-rate-mi
 - Rolling level meter holds through short pauses; −100 only when window is silent
 - `resumePointMs` on 15 s grid: never >12 s back; skips breath &lt;2 s before pause
 - Runtime start with no exploring session → `isContextStarted() === false`
-- Remote pause at 30 s → remote play remounts in the 2–12 s window
+- Remote pause at 30 s → remote play remounts in the 2–12 s window (`remount` → `userPlay`; no old-voice frames after resume)
 - Interruption + remount mid-story → no `playback-rate-mismatch`; 9% fast still fires
 
 ## Not done

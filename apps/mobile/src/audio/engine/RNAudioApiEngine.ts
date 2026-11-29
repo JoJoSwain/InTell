@@ -680,13 +680,17 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     meta: NowPlayingMeta,
     startAtMs?: number,
   ): VoiceHandle {
-    // C4: after Stop, context is suspended and master is ~0 — same as
-    // prepareMixStart minus spike clock / tour bits.
-    this.prepareNarrationStart();
-
+    // Stop the prior voice before unmuting. Remount-while-paused (resumeNow)
+    // keeps master ~0 until here; cancelling first means no audible fade of
+    // the old offset, then prepareNarrationStart restores output for startAtMs.
+    this.ensureAudioContext();
     const ctx = this.requireContext();
     const internal = this.requireBuffer(h.sha);
     this.stopNarrationInternal(enforceMinFade(0));
+
+    // C4: after Stop, context is suspended and master is ~0 — same as
+    // prepareMixStart minus spike clock / tour bits.
+    this.prepareNarrationStart();
 
     const gain = ctx.createGain();
     gain.gain.value = 1;

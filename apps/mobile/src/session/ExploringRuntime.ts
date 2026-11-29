@@ -499,6 +499,7 @@ export class ExploringRuntime {
       pushAudioBreadcrumb("remote:pause");
       this.pauseOwner = "listener";
       await this.dispatchNow({ type: "narrationPaused", at: Date.now() });
+      await this.deps.engine.getSession().userPause();
       const overlay = useSessionStore.getState().overlay;
       if (overlay) {
         useSessionStore.getState().setOverlay({ ...overlay, paused: true });
@@ -709,13 +710,17 @@ export class ExploringRuntime {
         }
         return;
       }
+      // Session just opened — remount needs it, then mark resumed (start already playing).
+      if (!hadDeferred) {
+        await this.remountNarrationAtResumePoint();
+      }
     } else {
+      // Remount while still paused so the old position never plays, then resume output.
+      // Deferred interruption-ended already remounted — don't double-play.
+      if (!hadDeferred) {
+        await this.remountNarrationAtResumePoint();
+      }
       await audioSession.userPlay();
-    }
-    // Listener pause (overlay or lock-screen): remount at resumePointMs.
-    // Deferred interruption-ended already remounted — don't double-play.
-    if (!hadDeferred) {
-      await this.remountNarrationAtResumePoint();
     }
     await this.dispatchNow({ type: "narrationResumed", at: Date.now() });
     this.pauseOwner = null;
@@ -1522,7 +1527,7 @@ export class ExploringRuntime {
 
     // ended
     if (this.pauseOwner === "listener") {
-      // Defer remount until the listener resumes — remount-while-paused starts audio.
+      // Defer remount until the listener resumes (resumeNow remounts while still paused).
       this.deferredInterruptionEnded = true;
       return;
     }

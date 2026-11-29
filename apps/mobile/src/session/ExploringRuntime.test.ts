@@ -991,6 +991,10 @@ describe("ExploringRuntime replaced narration voice (RC6)", () => {
     await idle(runtime);
     expect(runtime.getSession().playing?.pausedAt).not.toBeNull();
 
+    const oldVoiceId = engine.getNarrationDiag()?.id ?? null;
+    expect(oldVoiceId).toBeTruthy();
+    engine.clearResumeLog();
+
     const playsBefore = engine.playedNarration.length;
     await engine.session.emitRemote("play");
     await idle(runtime);
@@ -1002,6 +1006,14 @@ describe("ExploringRuntime replaced narration voice (RC6)", () => {
     // Listening-pass window: [paused−12s, paused−2s] = [18_000, 28_000].
     expect(startAt).toBeGreaterThanOrEqual(18_000);
     expect(startAt).toBeLessThanOrEqual(28_000);
+    // Remount while paused, then userPlay — old offset never plays after resume.
+    expect(engine.resumeLog).toEqual(["remount", "userPlay"]);
+    const newVoiceId = engine.getNarrationDiag()?.id ?? null;
+    expect(newVoiceId).toBeTruthy();
+    expect(newVoiceId).not.toBe(oldVoiceId);
+    engine.emitNarrationFrame();
+    expect(engine.framesAfterUserPlay).toEqual([newVoiceId]);
+    expect(engine.framesAfterUserPlay.includes(oldVoiceId!)).toBe(false);
     runtime.dispose();
   });
 
