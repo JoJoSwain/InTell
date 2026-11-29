@@ -16,15 +16,15 @@ insert into public.staff (user_id, display_name, role, active) values
   ('bbbbbbbb-bbbb-4ccc-8ddd-630000000002', 'SN Writer', 'writer', true),
   ('bbbbbbbb-bbbb-4ccc-8ddd-630000000003', 'SN Editor', 'editor', true);
 
--- viewer can read Indigeny columns via fragments_staff view
+-- viewer can read Indigeny columns on fragments (RLS fragments_staff_select)
 select set_config('request.jwt.claim.sub', 'bbbbbbbb-bbbb-4ccc-8ddd-630000000001', true);
 select set_config('request.jwt.claim.role', 'authenticated', true);
 set local role authenticated;
 
 select ok(
-  (select count(*) from public.fragments_staff
+  (select count(*) from public.fragments
     where id = 'aaaaaaaa-bbbb-4ccc-8ddd-000000000030') = 1,
-  'viewer can select fragments_staff'
+  'viewer can select fragments'
 );
 
 reset role;

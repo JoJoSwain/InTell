@@ -27,7 +27,7 @@ export function LandcoverUpload({
   defaultRegionId?: string;
 }) {
   const [regionId, setRegionId] = useState(defaultRegionId ?? regions[0]?.id ?? "");
-  const [source, setSource] = useState("NLCD upload");
+  const [source, setSource] = useState("Annual NLCD 2024 CONUS");
   const [status, setStatus] = useState<string | null>(null);
   const [cells, setCells] = useState<H3Cell[]>([]);
   const [resolution, setResolution] = useState(9);
@@ -77,13 +77,14 @@ export function LandcoverUpload({
     const sha = await sha256Hex(bytes.buffer.slice(0));
     const supabase = createClient();
     const objectPath = `landcover/${region?.slug ?? regionId}/${sha}.json`;
+    // Content-addressed path: never overwrite a different object at the same sha.
     const { error: upErr } = await supabase.storage
       .from("staging-audio")
       .upload(objectPath, bytes, {
-        upsert: true,
+        upsert: false,
         contentType: "application/json",
       });
-    if (upErr) {
+    if (upErr && !/already exists|Duplicate|resource already/i.test(upErr.message)) {
       setStatus(upErr.message);
       return;
     }

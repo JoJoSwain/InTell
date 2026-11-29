@@ -1,10 +1,11 @@
 {
   "name": "@intell/landcover-tool",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "scripts": {
-    "lint": "echo \"landcover stub — no lint\"",
-    "typecheck": "echo \"landcover stub — no types\"",
-    "test": "echo \"landcover stub — no tests\""
+    "lint": "python -m compileall -q src",
+    "typecheck": "python -m compileall -q src",
+    "test": "python -m pytest tests -q",
+    "build": "python -m intell_landcover"
   }
 }

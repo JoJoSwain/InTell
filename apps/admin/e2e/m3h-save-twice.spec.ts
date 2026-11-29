@@ -165,9 +165,17 @@ async function clickSave(page: Page, buttonName: string | RegExp) {
 
   // ServerActionForm always hard-navs with a busted href — wait for the new
   // document before probing fields (response alone races location.assign).
-  await page.waitForURL((url) => url.toString() !== urlBefore, {
-    timeout: 60_000,
-  });
+  try {
+    await page.waitForURL((url) => url.toString() !== urlBefore, {
+      timeout: 60_000,
+    });
+  } catch (err) {
+    const formError = await page.locator('[role="alert"], .text-destructive, .text-danger').first().textContent().catch(() => null);
+    const bodySnippet = await page.locator("form").innerText().catch(() => "");
+    throw new Error(
+      `save did not navigate (${String(err)}); formError=${formError ?? "(none)"}; form=${bodySnippet.slice(0, 500)}`,
+    );
+  }
   await actionDone.catch(() => undefined);
   await page.waitForLoadState("domcontentloaded");
   await waitForHydratedForm(page);
@@ -257,11 +265,12 @@ test.describe("M3h save twice (no doubled text)", () => {
       timeout: 15_000,
     });
 
-    // Clear bounds so one textarea starts empty; name/timezone stay prefilled.
-    // Leave bounds empty on save (optional) — pretty-printed PostGIS GeoJSON
-    // round-trips poorly through the text field.
-    await fillExact(page, "Bounds GeoJSON", "");
+    // Bounds are required (PX). The page loads bounds_geojson (not EWKB), so
+    // leave the textarea alone and only edit name/timezone.
     await expect(field(page, "Region name")).not.toHaveValue("");
+    await expect(field(page, "Bounds GeoJSON")).not.toHaveValue("");
+    const boundsBefore = await field(page, "Bounds GeoJSON").inputValue();
+    expect(boundsBefore).toContain('"type"');
 
     const name = stamp("region-name");
     const timezone = "Pacific/Honolulu";
@@ -272,12 +281,12 @@ test.describe("M3h save twice (no doubled text)", () => {
     await saveTwice(page, "Save region");
     await expectExact(page, "Region name", name);
     await expectExact(page, "Timezone", timezone);
-    await expectExact(page, "Bounds GeoJSON", "");
 
     await page.reload();
     await waitForHydratedForm(page);
     await expectExact(page, "Region name", name);
     await expectExact(page, "Timezone", timezone);
+    await expect(field(page, "Bounds GeoJSON")).not.toHaveValue("");
 
     const rows = await restSelect<{ name: string; timezone: string }>(
       `regions?id=eq.${REGION}&select=name,timezone`,

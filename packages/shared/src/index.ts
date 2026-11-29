@@ -402,3 +402,5 @@ export {
   parseM4aAudioParams,
   type M4aAudioParams,
 } from "./audio/container";
+
+export { Constants, type Database } from "./db";

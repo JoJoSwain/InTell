@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.119.2";
 import { publishableKey, serviceKey } from "./keys.ts";
 
 export function serviceClient(): SupabaseClient {
@@ -20,4 +20,10 @@ export function userClient(authHeader: string): SupabaseClient {
 
 export function getAuthHeader(req: Request): string | null {
   return req.headers.get("Authorization");
+}
+
+/** Base URL for edge-function → edge-function invokes (run-jobs). */
+export function functionsBaseUrl(): string {
+  const url = Deno.env.get("SUPABASE_URL") ?? "";
+  return `${url.replace(/\/$/, "")}/functions/v1`;
 }
