@@ -17,7 +17,7 @@ export default async function RegionDetailPage({ params }: Props) {
 
   const { data: region } = await supabase
     .from("regions")
-    .select("id, name, slug, timezone, sun_reference, bounds")
+    .select("id, name, slug, timezone, sun_reference, bounds_geojson")
     .eq("id", id)
     .maybeSingle();
 
@@ -33,9 +33,11 @@ export default async function RegionDetailPage({ params }: Props) {
     lat = coords[1] ?? lat;
   }
 
+  // Prefer the computed GeoJSON column — raw `bounds` is EWKB over PostgREST.
   let boundsJson = "";
-  if (region.bounds) {
-    boundsJson = JSON.stringify(region.bounds, null, 2);
+  const boundsGeo = region.bounds_geojson;
+  if (boundsGeo && typeof boundsGeo === "object") {
+    boundsJson = JSON.stringify(boundsGeo, null, 2);
   }
 
   const editable = canEditRegions(staff.role);

@@ -18,8 +18,8 @@ export default async function NewRegionPage() {
     <main className="px-8 py-10">
       <h1 className="font-serif text-3xl font-semibold">New region</h1>
       <p className="mt-2 text-textMuted">
-        Enter a sun-reference point as lat/lng. Optional bounds as GeoJSON
-        Polygon (no map required).
+        Enter a sun-reference point as lat/lng and bounds as a GeoJSON Polygon
+        (required; no map required).
       </p>
       <div className="mt-8 max-w-xl">
         <RegionForm />
