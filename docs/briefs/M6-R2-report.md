@@ -28,30 +28,42 @@ Merge commit of `b/m6-r1-runtime` (decode at context.sampleRate, `decode-rate-mi
 
 ## R4 (MOB-9) — single-flight pack sync
 
-`syncContent` is single-flight: a caller while a sync is running joins the same promise and returns its result; breadcrumb `sync:join`. Covers every `runSync` / `syncNow` path (app start, AppState active, network reconnect, deep link, installGrove follow-up). A sync after the first finishes starts a new run.
+`syncContent` is single-flight: a caller while a sync is running joins the same promise and returns its result; breadcrumb `sync:join`. Covers every `runSync` / `syncNow` path (app start, AppState active, network reconnect, deep link, installGrove follow-up).
+
+**Trailing re-run:** if anyone joins, run once more after the flight with the latest args (at most one queued). A mid-sync install deep link is never served by a stale index. Join → two fetches; no join → one.
 
 ## MOB-3 — audio-session import on iOS
 
 `audio-session` uses `requireOptionalNativeModule` and only attempts the native load on Android. iOS (and Android without the binary) get a no-op session whose breadcrumbs report `not supported`. Import no longer throws when the native module is absent.
 
+## Listening-pass follow-ups
+
+1. **Level meter (`out=`):** rolling ~1.5 s RMS window; −100 dB only when the whole window is silent (pauses between phrases no longer snap the diag).
+2. **Resume point:** last breath ≥2 s before the pause, never more than 12 s back (`resumePointMs` in shared). 15 s breath grid unit-tested. (Shared change — listening-pass brief.)
+3. **MOB-7:** `init` wires session/AppState only; AudioContext starts on exploring session / first play and suspends when the session ends. Launch with no session leaves the context unstarted.
+
 ## Checks
 
 | Command | Result |
 |---|---|
+| `pnpm --filter @intell/shared test` | Pass — 349 tests |
 | `pnpm --filter @intell/mobile lint` | Pass (existing spike require-imports warning) |
 | `pnpm --filter @intell/mobile typecheck` | Pass |
-| `pnpm --filter @intell/mobile test` | Pass — 32 suites, 154 tests |
+| `pnpm --filter @intell/mobile test` | Pass — 33 suites, 158 tests |
 
-## Tests (R2b + R4 + MOB-3)
+## Tests (R2b + R4 + MOB-3 + listening-pass)
 
 - First launch with permission undetermined → no `requestForegroundPermissionsAsync`
 - 60 s-old fix never reaches the listener; `fix stale` breadcrumb
 - Permission denied → scan plays physical; proximity / accessible do not
 - Stop inside grove → no restart until leave + return (shared)
 - Day-only unlocked fragment at night → map card is `Plays by day`, not “Requires …”
-- Overlapping `syncContent` → one `fetchIndex`; joiner gets `sync:join`
+- Overlapping `syncContent` → join + trailing → two `fetchIndex`; no join → one
 - Sync after the first finishes → second `fetchIndex`
 - Native audio-session absent / iOS → resolve does not throw; breadcrumbs say `not supported`
+- Rolling level meter holds through short pauses; −100 only when window is silent
+- `resumePointMs` on 15 s grid: never >12 s back; skips breath &lt;2 s before pause
+- Runtime start with no exploring session → `isContextStarted() === false`
 
 ## Not done
 
