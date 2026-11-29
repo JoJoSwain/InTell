@@ -15,10 +15,19 @@ import {
   openingRadiusM,
 } from "../embark/packHelpers";
 import { useEmbarkStore } from "../embark/embarkStore";
+import { EmptyGroveState } from "../onboarding/EmptyGroveState";
+import { LocationExplainer } from "../onboarding/LocationExplainer";
+import {
+  installableGrovesFromIndex,
+  needsGroveInstall,
+  type InstallableGrove,
+} from "../onboarding/emptyState";
+import { requestLocationPermission } from "../onboarding/requestLocationPermission";
 import { listCompletions, listPacks, listUnlocks } from "../db/repos";
 import {
   dataLayer,
   fetchPackIndex,
+  installGrove,
   supabaseConfig,
 } from "../runtime/dataLayer";
 import { useExploringRuntime } from "../session/ExploringProvider";
@@ -68,8 +77,13 @@ export function HomeScreen() {
   const [focused, setFocused] = useState(true);
   const [packs, setPacks] = useState<Awaited<ReturnType<typeof listPacks>>>([]);
   const [cardExpanded, setCardExpanded] = useState(true);
+  const [indexGroves, setIndexGroves] = useState<InstallableGrove[]>([]);
+  const [indexLoading, setIndexLoading] = useState(false);
+  const [installingId, setInstallingId] = useState<string | null>(null);
+  const [installError, setInstallError] = useState<string | null>(null);
   const mapRef = useRef<MapView | null>(null);
   const placed = useRef(false);
+  const empty = needsGroveInstall(packs);
   const embarkPhase = useEmbarkStore((s) => s.phase);
   const embarkPicking = useEmbarkStore((s) => s.picking);
   const embarkRoute = useEmbarkStore((s) => s.route);
@@ -216,10 +230,47 @@ export function HomeScreen() {
           pointInGrove({ lat: user.latitude, lng: user.longitude }, grove.boundary),
         ) ?? null);
 
-  async function allowLocation(): Promise<void> {
-    const result = await Location.requestForegroundPermissionsAsync();
-    setPermission(result.granted ? "granted" : "denied");
-  }
+  const loadIndexGroves = useCallback(() => {
+    setIndexLoading(true);
+    setInstallError(null);
+    void fetchPackIndex()
+      .then((index) => {
+        setIndexGroves(installableGrovesFromIndex(index));
+      })
+      .catch(() => {
+        setIndexGroves([]);
+        setInstallError(strings.emptyStateNoIndex);
+      })
+      .finally(() => setIndexLoading(false));
+  }, []);
+
+  useEffect(() => {
+    if (!empty) return;
+    let alive = true;
+    void (async () => {
+      if (!alive) return;
+      loadIndexGroves();
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [empty, loadIndexGroves]);
+
+  const onInstallGrove = useCallback(
+    async (groveId: string) => {
+      setInstallingId(groveId);
+      setInstallError(null);
+      try {
+        await installGrove(groveId);
+        load();
+      } catch {
+        setInstallError(strings.emptyStateInstallFailed);
+      } finally {
+        setInstallingId(null);
+      }
+    },
+    [load],
+  );
 
   const fitEmbarkCamera = useCallback(
     (opening: { lat: number; lng: number }, routeCoords?: { latitude: number; longitude: number }[]) => {
@@ -486,15 +537,37 @@ export function HomeScreen() {
         </Pressable>
       ) : null}
       {permission === "prompt" ? (
-        <View style={[styles.card, chrome(theme), { bottom: insets.bottom + 150 }]}>
-          <Text maxFontSizeMultiplier={2} style={[styles.body, { color: palette.text }]}>
-            {strings.locationExplainer}
-          </Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={strings.locationContinue} onPress={() => void allowLocation()}>
-            <Text maxFontSizeMultiplier={2} style={[styles.brand, { color: palette.primary }]}>
-              {strings.locationContinue}
-            </Text>
-          </Pressable>
+        <View style={[styles.embarkPanel, { bottom: insets.bottom + 150 }]}>
+          <LocationExplainer
+            theme={theme}
+            onResult={(result) => setPermission(result)}
+          />
+        </View>
+      ) : null}
+      {permission === "denied" && !empty ? (
+        <View style={[styles.embarkPanel, { bottom: insets.bottom + 150 }]}>
+          <LocationExplainer
+            theme={theme}
+            retry
+            onResult={(result) => setPermission(result)}
+          />
+        </View>
+      ) : null}
+      {empty && permission !== "prompt" ? (
+        <View style={[styles.embarkPanel, { bottom: insets.bottom + 150 }]}>
+          <EmptyGroveState
+            theme={theme}
+            groves={indexGroves}
+            loading={indexLoading}
+            installingId={installingId}
+            error={installError}
+            locationDenied={permission === "denied"}
+            onRetryLocation={() => {
+              void requestLocationPermission().then(setPermission);
+            }}
+            onInstall={(id) => void onInstallGrove(id)}
+            onRefresh={loadIndexGroves}
+          />
         </View>
       ) : null}
       {selected ? (

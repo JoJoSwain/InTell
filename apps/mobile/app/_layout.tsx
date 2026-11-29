@@ -22,7 +22,7 @@ export default function RootLayout() {
       <StatusBar style="dark" />
       <Stack>
         <Stack.Screen name="index" options={{ headerShown: false }} />
-        <Stack.Screen name="welcome" options={{ presentation: "modal", title: "Welcome" }} />
+        <Stack.Screen name="welcome" options={{ headerShown: false, animation: "fade" }} />
         <Stack.Screen name="journal/index" options={{ presentation: "modal", title: strings.journal }} />
         <Stack.Screen name="chronicle/index" options={{ presentation: "modal", title: strings.chronicle }} />
         <Stack.Screen name="embark/index" options={{ presentation: "modal", title: strings.embark }} />
