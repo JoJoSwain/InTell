@@ -1,10 +1,20 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { canViewSound, isActiveStaff, loadStaff } from "@/lib/staff";
+import {
+  canEditSound,
+  canViewSound,
+  isActiveStaff,
+  loadStaff,
+} from "@/lib/staff";
 import { l10nEn } from "@/lib/geo";
 import { growthStepCountHint } from "@/lib/sound/helpers";
 import type { MusicCondition } from "@intell/shared";
+import {
+  ServerActionForm,
+  ServerActionSubmit,
+} from "@/components/server-action-form";
+import { createMusicCue, duplicateMusicCue } from "../actions";
 
 export default async function SoundMusicPage() {
   const supabase = await createClient();
@@ -15,7 +25,7 @@ export default async function SoundMusicPage() {
   const staff = await loadStaff(supabase, user.id);
   if (!isActiveStaff(staff) || !canViewSound(staff.role)) redirect("/no-access");
 
-  const [{ data: zones }, { data: cues }] = await Promise.all([
+  const [{ data: zones }, { data: cues }, { data: groves }] = await Promise.all([
     supabase
       .from("music_zones")
       .select("id, name, region_id, priority, status")
@@ -26,18 +36,9 @@ export default async function SoundMusicPage() {
         "id, name, grove_id, music_zone_id, time_window, priority, status, conditions",
       )
       .order("priority", { ascending: false }),
+    supabase.from("groves").select("id, slug, name").order("slug"),
   ]);
 
-  const groveIds = [
-    ...new Set(
-      ((cues ?? []) as { grove_id: string | null }[])
-        .map((c) => c.grove_id)
-        .filter(Boolean),
-    ),
-  ] as string[];
-  const { data: groves } = groveIds.length
-    ? await supabase.from("groves").select("id, slug, name").in("id", groveIds)
-    : { data: [] };
   const groveSlug = new Map(
     ((groves ?? []) as { id: string; slug: string; name: unknown }[]).map(
       (g) => [g.id, `${g.slug} — ${l10nEn(g.name)}`],
@@ -61,6 +62,9 @@ export default async function SoundMusicPage() {
     if (heard > 0) list.push(heard);
     growthByGroveWindow.set(key, list);
   }
+
+  const editable = canEditSound(staff.role);
+  const defaultZoneId = ((zones ?? []) as { id: string }[])[0]?.id ?? "";
 
   return (
     <main className="px-8 py-10">
@@ -95,6 +99,72 @@ export default async function SoundMusicPage() {
         <h2 id="cues-heading" className="font-serif text-xl font-semibold">
           Cues
         </h2>
+
+        {editable ? (
+          <ServerActionForm
+            action={createMusicCue}
+            className="mt-4 max-w-xl space-y-3 rounded-md border border-border p-4"
+          >
+            <p className="text-sm font-medium">Create cue</p>
+            <label className="block text-sm">
+              <span className="text-textMuted">Name</span>
+              <input
+                name="name"
+                required
+                aria-label="New cue name"
+                className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
+              />
+            </label>
+            <label className="block text-sm">
+              <span className="text-textMuted">Music zone</span>
+              <select
+                name="music_zone_id"
+                defaultValue={defaultZoneId}
+                aria-label="New cue music zone"
+                className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
+              >
+                <option value="">—</option>
+                {((zones ?? []) as { id: string; name: string }[]).map((z) => (
+                  <option key={z.id} value={z.id}>
+                    {z.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-sm">
+              <span className="text-textMuted">Or grove</span>
+              <select
+                name="grove_id"
+                defaultValue=""
+                aria-label="New cue grove"
+                className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
+              >
+                <option value="">—</option>
+                {((groves ?? []) as { id: string; slug: string }[]).map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.slug}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-sm">
+              <span className="text-textMuted">Time window</span>
+              <select
+                name="time_window"
+                defaultValue="day"
+                aria-label="New cue time window"
+                className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
+              >
+                <option value="day">day</option>
+                <option value="night">night</option>
+              </select>
+            </label>
+            <ServerActionSubmit aria-label="Create music cue">
+              Create cue
+            </ServerActionSubmit>
+          </ServerActionForm>
+        ) : null}
+
         <ul className="mt-4 divide-y divide-border border-y border-border">
           {(
             (cues ?? []) as {
@@ -115,27 +185,53 @@ export default async function SoundMusicPage() {
               ? growthStepCountHint(growthByGroveWindow.get(growthKey) ?? [])
               : null;
             return (
-              <li key={cue.id} className="py-3">
-                <Link
-                  href={`/sound/music/cues/${cue.id}`}
-                  className="font-medium text-primary hover:underline"
-                >
-                  {cue.name}
-                </Link>
-                <p className="text-sm text-textMuted">
-                  {cue.time_window} · priority {cue.priority} · {cue.status}
-                  {cue.music_zone_id
-                    ? ` · zone ${zoneName.get(cue.music_zone_id) ?? ""}`
-                    : ""}
-                  {cue.grove_id
-                    ? ` · ${groveSlug.get(cue.grove_id) ?? cue.grove_id.slice(0, 8)}`
-                    : ""}
-                </p>
-                {cue.conditions?.heardAll?.length ? (
-                  <p className="text-xs text-textMuted">
-                    heardAll: {cue.conditions.heardAll.length} fragment(s)
-                    {hint ? ` · ${hint}` : ""}
+              <li
+                key={cue.id}
+                className="flex flex-wrap items-start justify-between gap-3 py-3"
+              >
+                <div>
+                  <Link
+                    href={`/sound/music/cues/${cue.id}`}
+                    className="font-medium text-primary hover:underline"
+                  >
+                    {cue.name}
+                  </Link>
+                  <p className="text-sm text-textMuted">
+                    {cue.time_window} · priority {cue.priority} · {cue.status}
+                    {cue.music_zone_id
+                      ? ` · zone ${zoneName.get(cue.music_zone_id) ?? ""}`
+                      : ""}
+                    {cue.grove_id
+                      ? ` · ${groveSlug.get(cue.grove_id) ?? cue.grove_id.slice(0, 8)}`
+                      : ""}
                   </p>
+                  {cue.conditions?.heardAll?.length ? (
+                    <p className="text-xs text-textMuted">
+                      heardAll: {cue.conditions.heardAll.length} fragment(s)
+                      {hint ? ` · ${hint}` : ""}
+                    </p>
+                  ) : null}
+                </div>
+                {editable ? (
+                  <ServerActionForm
+                    action={duplicateMusicCue}
+                    className="flex flex-wrap items-end gap-2"
+                  >
+                    <input type="hidden" name="source_id" value={cue.id} />
+                    <label className="block text-xs">
+                      <span className="text-textMuted">New name</span>
+                      <input
+                        name="name"
+                        required
+                        defaultValue={`${cue.name} (copy)`}
+                        aria-label={`Duplicate name for ${cue.name}`}
+                        className="mt-1 w-48 rounded-md border border-input bg-background px-2 py-1"
+                      />
+                    </label>
+                    <ServerActionSubmit aria-label={`Duplicate cue ${cue.name}`}>
+                      Duplicate
+                    </ServerActionSubmit>
+                  </ServerActionForm>
                 ) : null}
               </li>
             );

@@ -1017,11 +1017,23 @@ isOneToOne: false
             "fn_a5_sound_check_issues":
 { Args: { "p_release_id": string }; Returns: Json
                            },
+"fn_admin_create_zone":
+{ Args: { "p_boundary_geojson": string,"p_edge_fade_m"?: number,"p_kind": string,"p_name": string,"p_priority"?: number,"p_profile_id"?: string | null,"p_region_id": string }; Returns: string
+                           },
 "fn_admin_set_zone_boundary":
 { Args: { "p_boundary_geojson": string,"p_kind": string,"p_zone_id": string }; Returns: undefined
                            },
 "fn_admin_upsert_region":
 { Args: { "p_bounds_geojson": string,"p_id": string,"p_name": string,"p_slug": string,"p_sun_wkt": string,"p_timezone": string }; Returns: string
+                           },
+"fn_duplicate_ambience_layer":
+{ Args: { "p_source_id": string }; Returns: string
+                           },
+"fn_duplicate_ambience_profile":
+{ Args: { "p_new_name": string,"p_new_slug": string,"p_source_id": string }; Returns: string
+                           },
+"fn_duplicate_music_cue":
+{ Args: { "p_new_name": string,"p_source_id": string }; Returns: string
                            },
 "fn_audio_bitrate_target":
 { Args: { "p_kind": Database["public"]['Enums']["asset_kind"] }; Returns: number
@@ -1139,6 +1151,15 @@ isOneToOne: false
                            },
 "fn_set_fragment_location":
 { Args: { "p_fragment_id": string,"p_lat": number,"p_lng": number }; Returns: undefined
+                           },
+"fn_set_landcover_class_profiles":
+{ Args: { "p_mappings": Json }; Returns: undefined
+                           },
+"fn_set_layer_assets":
+{ Args: { "p_assets": Json,"p_layer_id": string }; Returns: undefined
+                           },
+"fn_set_music_cue_stems":
+{ Args: { "p_cue_id": string,"p_stems": Json }; Returns: undefined
                            },
 "fn_set_prereq_groups":
 { Args: { "p_fragment_id": string,"p_groups": Json }; Returns: undefined

@@ -17,6 +17,7 @@ import {
   serverActionError,
 } from "@/lib/server-action-result";
 import {
+  DEFAULT_ZONE_BOUNDARY_GEOJSON,
   parseCommaSeparatedInts,
   parseMusicConditionJson,
   parsePolygonGeoJson,
@@ -161,8 +162,7 @@ export async function saveLayerAssetWeights(
     }
   }
 
-  await supabase.from("ambience_layer_assets").delete().eq("layer_id", layerId);
-
+  const rows: { asset_id: string; weight: number }[] = [];
   for (let i = 0; i < assetIds.length; i++) {
     const asset_id = assetIds[i]?.trim() ?? "";
     const weight = weights[i];
@@ -170,13 +170,14 @@ export async function saveLayerAssetWeights(
     if (!Number.isFinite(weight) || weight < 0) {
       return serverActionError("weights must be non-negative numbers");
     }
-    const { error } = await supabase.from("ambience_layer_assets").insert({
-      layer_id: layerId,
-      asset_id,
-      weight,
-    });
-    if (error) return serverActionError(error.message);
+    rows.push({ asset_id, weight });
   }
+
+  const { error } = await supabase.rpc("fn_set_layer_assets", {
+    p_layer_id: layerId,
+    p_assets: rows,
+  });
+  if (error) return serverActionError(error.message);
 
   revalidatePath(`/sound/profiles/${profileId}/layers/${layerId}`);
   return {
@@ -194,11 +195,13 @@ export async function saveAmbienceZone(formData: FormData): Promise<ServerAction
   const priority = Number(formData.get("priority") ?? 0);
   const edgeFadeM = Number(formData.get("edge_fade_m") ?? 0);
   const name = String(formData.get("name") ?? "").trim();
+  const profileId = String(formData.get("profile_id") ?? "").trim();
   if (!id || !name) return serverActionError("id and name required");
+  if (!profileId) return serverActionError("profile required");
 
   const { error } = await supabase
     .from("ambience_zones")
-    .update({ name, priority, edge_fade_m: edgeFadeM })
+    .update({ name, priority, edge_fade_m: edgeFadeM, profile_id: profileId })
     .eq("id", id);
   if (error) return serverActionError(error.message);
 
@@ -253,6 +256,7 @@ async function assertCueConditions(
   supabase: Awaited<ReturnType<typeof createClient>>,
   cueId: string,
   condition: MusicCondition,
+  opts?: { groveId?: string | null; timeWindow?: string },
 ): Promise<string | null> {
   const { data: cue, error } = await supabase
     .from("music_cues")
@@ -277,8 +281,12 @@ async function assertCueConditions(
     for (const f of frags ?? []) existing.add(f.id as string);
   }
 
-  const groveId = cue.grove_id as string | null;
-  const window = cue.time_window as string;
+  const groveId =
+    opts && "groveId" in opts
+      ? (opts.groveId ?? null)
+      : (cue.grove_id as string | null);
+  const window =
+    opts?.timeWindow ?? (cue.time_window as string);
   let heardAllLengths: number[] = [
     condition.heardAll?.length ? condition.heardAll.length : 0,
   ];
@@ -350,7 +358,21 @@ export async function saveMusicCue(formData: FormData): Promise<ServerActionResu
     return serverActionError(strict.error.errors[0]?.message ?? "invalid conditions");
   }
 
-  const condErr = await assertCueConditions(supabase, id, strict.data);
+  const groveId = String(formData.get("grove_id") ?? "").trim() || null;
+  const musicZoneId =
+    String(formData.get("music_zone_id") ?? "").trim() || null;
+  const timeWindow = String(formData.get("time_window") ?? "").trim();
+  if (timeWindow !== "day" && timeWindow !== "night") {
+    return serverActionError("time_window must be day or night");
+  }
+  if ((groveId == null) === (musicZoneId == null)) {
+    return serverActionError("set exactly one of grove or music zone");
+  }
+
+  const condErr = await assertCueConditions(supabase, id, strict.data, {
+    groveId,
+    timeWindow,
+  });
   if (condErr) return serverActionError(condErr);
 
   const payload = {
@@ -358,6 +380,9 @@ export async function saveMusicCue(formData: FormData): Promise<ServerActionResu
     priority: Number(formData.get("priority") ?? 0),
     min_dwell_s: Number(formData.get("min_dwell_s") ?? 0),
     crossfade_ms: Number(formData.get("crossfade_ms") ?? 6000),
+    grove_id: groveId,
+    music_zone_id: musicZoneId,
+    time_window: timeWindow as "day" | "night",
     resolve_root_asset_id:
       String(formData.get("resolve_root_asset_id") ?? "").trim() || null,
     resolve_branch_asset_id:
@@ -393,7 +418,6 @@ export async function saveMusicCueStems(
   const cueId = String(formData.get("cue_id") ?? "");
   if (!cueId) return serverActionError("cue id required");
 
-  const stemIds = formData.getAll("stem_id").map((v) => String(v));
   const assetIds = formData.getAll("stem_asset_id").map((v) => String(v));
   const roles = formData.getAll("stem_role").map((v) => String(v));
   const gainDbs = formData.getAll("stem_gain_db").map((v) => Number(v));
@@ -401,31 +425,17 @@ export async function saveMusicCueStems(
     String(v).trim(),
   );
 
-  const rowCount = assetIds.filter((a) => a.trim()).length;
-  const stemMsg = stemsOverMaxMessage(rowCount);
-  if (stemMsg) return serverActionError(stemMsg);
-
-  const keptIds = new Set(
-    stemIds.filter((id) => id.trim()).map((id) => id.trim()),
-  );
-
-  const { data: existing } = await supabase
-    .from("music_cue_stems")
-    .select("id")
-    .eq("cue_id", cueId);
-  for (const row of existing ?? []) {
-    const rowId = row.id as string;
-    if (!keptIds.has(rowId)) {
-      await supabase.from("music_cue_stems").delete().eq("id", rowId);
-    }
-  }
-
+  const stems: {
+    asset_id: string;
+    role: string;
+    gain_db: number;
+    state_gains: unknown;
+  }[] = [];
   for (let i = 0; i < assetIds.length; i++) {
     const asset_id = assetIds[i]?.trim() ?? "";
     if (!asset_id) continue;
     const gain_db = gainDbs[i] ?? 0;
     const role = roles[i]?.trim() || "stem";
-    const stem_id = stemIds[i]?.trim() ?? "";
     let state_gains: unknown = [];
     const sgRaw = stateGains[i] ?? "[]";
     if (sgRaw.trim()) {
@@ -435,26 +445,17 @@ export async function saveMusicCueStems(
         return serverActionError("state_gains must be valid JSON array");
       }
     }
-
-    const row = {
-      asset_id,
-      gain_db,
-      role,
-      state_gains,
-      cue_id: cueId,
-    };
-
-    if (stem_id) {
-      const { error } = await supabase
-        .from("music_cue_stems")
-        .update(row)
-        .eq("id", stem_id);
-      if (error) return serverActionError(error.message);
-    } else {
-      const { error } = await supabase.from("music_cue_stems").insert(row);
-      if (error) return serverActionError(error.message);
-    }
+    stems.push({ asset_id, role, gain_db, state_gains });
   }
+
+  const stemMsg = stemsOverMaxMessage(stems.length);
+  if (stemMsg) return serverActionError(stemMsg);
+
+  const { error } = await supabase.rpc("fn_set_music_cue_stems", {
+    p_cue_id: cueId,
+    p_stems: stems,
+  });
+  if (error) return serverActionError(error.message);
 
   revalidatePath(`/sound/music/cues/${cueId}`);
   return { ok: true, href: saveHref(`/sound/music/cues/${cueId}`) };
@@ -601,6 +602,299 @@ export async function registerLandcoverGrid(
   const { error } = await supabase
     .from("landcover_grids")
     .upsert(row, { onConflict: "region_id" });
+  if (error) return serverActionError(error.message);
+  revalidatePath("/sound/landcover");
+  return { ok: true, href: saveHref("/sound/landcover") };
+}
+
+export async function createAmbienceProfile(
+  formData: FormData,
+): Promise<ServerActionResult> {
+  const auth = await requireSoundEditor();
+  if (!auth.ok) return auth;
+  const { supabase } = auth;
+  const slug = String(formData.get("slug") ?? "").trim();
+  const name = String(formData.get("name") ?? "").trim();
+  const regionId = String(formData.get("region_id") ?? "").trim() || null;
+  const density = Number(formData.get("density") ?? 1);
+  const description = String(formData.get("description") ?? "").trim() || null;
+  if (!slug || !name) return serverActionError("slug and name required");
+  if (!Number.isFinite(density) || density < 0.1 || density > 3) {
+    return serverActionError("density must be between 0.1 and 3");
+  }
+  const { data, error } = await supabase
+    .from("ambience_profiles")
+    .insert({ slug, name, region_id: regionId, density, description })
+    .select("id")
+    .single();
+  if (error) return serverActionError(error.message);
+  const id = data.id as string;
+  revalidatePath("/sound/profiles");
+  return { ok: true, href: saveHref(`/sound/profiles/${id}`) };
+}
+
+export async function duplicateAmbienceProfile(
+  formData: FormData,
+): Promise<ServerActionResult> {
+  const auth = await requireSoundEditor();
+  if (!auth.ok) return auth;
+  const { supabase } = auth;
+  const sourceId = String(formData.get("source_id") ?? "").trim();
+  const slug = String(formData.get("slug") ?? "").trim();
+  const name = String(formData.get("name") ?? "").trim();
+  if (!sourceId || !slug || !name) {
+    return serverActionError("source, slug and name required");
+  }
+  const { data, error } = await supabase.rpc("fn_duplicate_ambience_profile", {
+    p_source_id: sourceId,
+    p_new_slug: slug,
+    p_new_name: name,
+  });
+  if (error) return serverActionError(error.message);
+  const id = data as string;
+  revalidatePath("/sound/profiles");
+  return { ok: true, href: saveHref(`/sound/profiles/${id}`) };
+}
+
+export async function createAmbienceLayer(
+  formData: FormData,
+): Promise<ServerActionResult> {
+  const auth = await requireSoundEditor();
+  if (!auth.ok) return auth;
+  const { supabase } = auth;
+  const profileId = String(formData.get("profile_id") ?? "").trim();
+  const name = String(formData.get("name") ?? "").trim();
+  const kind = String(formData.get("kind") ?? "oneshot").trim();
+  const timeWindow = String(formData.get("time_window") ?? "day").trim();
+  if (!profileId || !name) return serverActionError("profile and name required");
+  if (kind !== "bed" && kind !== "oneshot") {
+    return serverActionError("kind must be bed or oneshot");
+  }
+  if (timeWindow !== "day" && timeWindow !== "night") {
+    return serverActionError("time_window must be day or night");
+  }
+  const row = {
+    profile_id: profileId,
+    name,
+    kind,
+    time_window: timeWindow as "day" | "night",
+    mean_interval_s: kind === "oneshot" ? 14 : null,
+    min_interval_s: kind === "oneshot" ? 5 : null,
+    max_concurrent: kind === "bed" ? 1 : 2,
+  };
+  const { data, error } = await supabase
+    .from("ambience_layers")
+    .insert(row)
+    .select("id")
+    .single();
+  if (error) return serverActionError(error.message);
+  const id = data.id as string;
+  revalidatePath(`/sound/profiles/${profileId}`);
+  revalidatePath(`/sound/profiles/${profileId}/layers/${id}`);
+  return {
+    ok: true,
+    href: saveHref(`/sound/profiles/${profileId}`),
+  };
+}
+
+export async function duplicateAmbienceLayer(
+  formData: FormData,
+): Promise<ServerActionResult> {
+  const auth = await requireSoundEditor();
+  if (!auth.ok) return auth;
+  const { supabase } = auth;
+  const sourceId = String(formData.get("source_id") ?? "").trim();
+  const profileId = String(formData.get("profile_id") ?? "").trim();
+  if (!sourceId || !profileId) {
+    return serverActionError("source layer and profile required");
+  }
+  const { data, error } = await supabase.rpc("fn_duplicate_ambience_layer", {
+    p_source_id: sourceId,
+  });
+  if (error) return serverActionError(error.message);
+  const id = data as string;
+  revalidatePath(`/sound/profiles/${profileId}`);
+  return {
+    ok: true,
+    href: saveHref(`/sound/profiles/${profileId}/layers/${id}`),
+  };
+}
+
+export async function createAmbienceZone(
+  formData: FormData,
+): Promise<ServerActionResult> {
+  const auth = await requireSoundEditor();
+  if (!auth.ok) return auth;
+  const { supabase } = auth;
+  const regionId = String(formData.get("region_id") ?? "").trim();
+  const profileId = String(formData.get("profile_id") ?? "").trim();
+  const name = String(formData.get("name") ?? "").trim();
+  const boundaryRaw =
+    String(formData.get("boundary") ?? "").trim() ||
+    DEFAULT_ZONE_BOUNDARY_GEOJSON;
+  const priority = Number(formData.get("priority") ?? 100);
+  const edgeFadeM = Number(formData.get("edge_fade_m") ?? 40);
+  if (!regionId || !profileId || !name) {
+    return serverActionError("region, profile and name required");
+  }
+  const geo = parsePolygonGeoJson(boundaryRaw);
+  if (typeof geo !== "string") return serverActionError(geo.error);
+  const { data, error } = await supabase.rpc("fn_admin_create_zone", {
+    p_kind: "ambience",
+    p_region_id: regionId,
+    p_name: name,
+    p_boundary_geojson: geo,
+    p_profile_id: profileId,
+    p_priority: priority,
+    p_edge_fade_m: edgeFadeM,
+  });
+  if (error) return serverActionError(error.message);
+  void data;
+  revalidatePath("/sound/zones");
+  return { ok: true, href: saveHref("/sound/zones") };
+}
+
+export async function createMusicZone(
+  formData: FormData,
+): Promise<ServerActionResult> {
+  const auth = await requireSoundEditor();
+  if (!auth.ok) return auth;
+  const { supabase } = auth;
+  const regionId = String(formData.get("region_id") ?? "").trim();
+  const name = String(formData.get("name") ?? "").trim();
+  const boundaryRaw =
+    String(formData.get("boundary") ?? "").trim() ||
+    DEFAULT_ZONE_BOUNDARY_GEOJSON;
+  const priority = Number(formData.get("priority") ?? 100);
+  const edgeFadeM = Number(formData.get("edge_fade_m") ?? 60);
+  if (!regionId || !name) {
+    return serverActionError("region and name required");
+  }
+  const geo = parsePolygonGeoJson(boundaryRaw);
+  if (typeof geo !== "string") return serverActionError(geo.error);
+  const { error } = await supabase.rpc("fn_admin_create_zone", {
+    p_kind: "music",
+    p_region_id: regionId,
+    p_name: name,
+    p_boundary_geojson: geo,
+    p_profile_id: null,
+    p_priority: priority,
+    p_edge_fade_m: edgeFadeM,
+  });
+  if (error) return serverActionError(error.message);
+  revalidatePath("/sound/zones");
+  return { ok: true, href: saveHref("/sound/zones") };
+}
+
+export async function createMusicCue(
+  formData: FormData,
+): Promise<ServerActionResult> {
+  const auth = await requireSoundEditor();
+  if (!auth.ok) return auth;
+  const { supabase } = auth;
+  const name = String(formData.get("name") ?? "").trim();
+  const groveId = String(formData.get("grove_id") ?? "").trim() || null;
+  const musicZoneId =
+    String(formData.get("music_zone_id") ?? "").trim() || null;
+  const timeWindow = String(formData.get("time_window") ?? "day").trim();
+  if (!name) return serverActionError("name required");
+  if (timeWindow !== "day" && timeWindow !== "night") {
+    return serverActionError("time_window must be day or night");
+  }
+  if ((groveId == null) === (musicZoneId == null)) {
+    return serverActionError("set exactly one of grove or music zone");
+  }
+  const { data, error } = await supabase
+    .from("music_cues")
+    .insert({
+      name,
+      grove_id: groveId,
+      music_zone_id: musicZoneId,
+      time_window: timeWindow as "day" | "night",
+      status: "draft",
+      conditions: {},
+    })
+    .select("id")
+    .single();
+  if (error) return serverActionError(error.message);
+  const id = data.id as string;
+  revalidatePath("/sound/music");
+  return { ok: true, href: saveHref(`/sound/music/cues/${id}`) };
+}
+
+export async function duplicateMusicCue(
+  formData: FormData,
+): Promise<ServerActionResult> {
+  const auth = await requireSoundEditor();
+  if (!auth.ok) return auth;
+  const { supabase } = auth;
+  const sourceId = String(formData.get("source_id") ?? "").trim();
+  const name = String(formData.get("name") ?? "").trim();
+  if (!sourceId || !name) return serverActionError("source and name required");
+  const { data, error } = await supabase.rpc("fn_duplicate_music_cue", {
+    p_source_id: sourceId,
+    p_new_name: name,
+  });
+  if (error) return serverActionError(error.message);
+  const id = data as string;
+  revalidatePath("/sound/music");
+  return { ok: true, href: saveHref(`/sound/music/cues/${id}`) };
+}
+
+export async function saveHushListenCue(
+  formData: FormData,
+): Promise<ServerActionResult> {
+  const auth = await requireSoundEditor();
+  if (!auth.ok) return auth;
+  const { supabase } = auth;
+  const id = String(formData.get("id") ?? "").trim();
+  const assetId = String(formData.get("asset_id") ?? "").trim();
+  if (!id || !assetId) return serverActionError("cue and asset required");
+
+  const { data: asset, error: aErr } = await supabase
+    .from("audio_assets")
+    .select("id, kind")
+    .eq("id", assetId)
+    .maybeSingle();
+  if (aErr) return serverActionError(aErr.message);
+  if (!asset) return serverActionError("asset not found");
+  if (asset.kind !== "voice_cue") {
+    return serverActionError("hush_listen requires a voice_cue asset");
+  }
+
+  const { error } = await supabase
+    .from("ui_cues")
+    .update({ asset_id: assetId })
+    .eq("id", id)
+    .eq("key", "hush_listen");
+  if (error) return serverActionError(error.message);
+  revalidatePath("/sound/hush");
+  return { ok: true, href: saveHref("/sound/hush") };
+}
+
+export async function saveLandcoverClassProfiles(
+  formData: FormData,
+): Promise<ServerActionResult> {
+  const auth = await requireSoundEditor();
+  if (!auth.ok) return auth;
+  const { supabase } = auth;
+  const codes = formData.getAll("code").map((v) => String(v));
+  const profileIds = formData.getAll("profile_id").map((v) => String(v));
+  if (!codes.length) return serverActionError("no class rows");
+
+  const mappings: { code: number; profile_id: string | null }[] = [];
+  for (let i = 0; i < codes.length; i++) {
+    const code = Number(codes[i]);
+    if (!Number.isFinite(code)) {
+      return serverActionError(`invalid class code ${codes[i]}`);
+    }
+    const profile_id = (profileIds[i] ?? "").trim() || null;
+    mappings.push({ code, profile_id });
+  }
+
+  const { error } = await supabase.rpc("fn_set_landcover_class_profiles", {
+    p_mappings: mappings,
+  });
   if (error) return serverActionError(error.message);
   revalidatePath("/sound/landcover");
   return { ok: true, href: saveHref("/sound/landcover") };

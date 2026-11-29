@@ -142,6 +142,7 @@ describe("sound actions validation (mocked supabase)", () => {
         name: "Zone",
         priority: "1",
         edge_fade_m: "5",
+        profile_id: "p1",
         boundary: '{"type":"Point","coordinates":[0,0]}',
       }),
     );
@@ -285,6 +286,9 @@ describe("sound actions validation (mocked supabase)", () => {
       fd({
         id: "c1",
         name: "Cue",
+        grove_id: "g1",
+        music_zone_id: "",
+        time_window: "day",
         conditions_json: JSON.stringify({ heardAll: [missing] }),
       }),
     );

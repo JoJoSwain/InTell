@@ -5,6 +5,20 @@ import {
 } from "@intell/shared";
 import type { MusicCondition } from "@intell/shared";
 
+/** Tiny public-sidewalk placeholder polygon; staff redraw after zone create. */
+export const DEFAULT_ZONE_BOUNDARY_GEOJSON = JSON.stringify({
+  type: "Polygon",
+  coordinates: [
+    [
+      [-111.9301, 40.9601],
+      [-111.9299, 40.9601],
+      [-111.9299, 40.9603],
+      [-111.9301, 40.9603],
+      [-111.9301, 40.9601],
+    ],
+  ],
+});
+
 /** Inline message when a bed asset is mono (publish failure BED_MONO). */
 export function bedMonoRejectedMessage(channels: number): string | null {
   if (channels !== 1) return null;

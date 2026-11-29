@@ -23,6 +23,7 @@ select is(
     ) s
   ),
   array[
+    'fn_admin_create_zone(p_kind text, p_region_id uuid, p_name text, p_boundary_geojson text, p_profile_id uuid, p_priority integer, p_edge_fade_m integer)',
     'fn_admin_set_zone_boundary(p_kind text, p_zone_id uuid, p_boundary_geojson text)',
     'fn_admin_upsert_region(p_id uuid, p_name text, p_slug text, p_timezone text, p_sun_wkt text, p_bounds_geojson text)',
     'fn_draft_check(p_grove_id uuid)',

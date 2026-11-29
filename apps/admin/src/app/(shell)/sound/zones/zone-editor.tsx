@@ -16,6 +16,8 @@ export function ZoneEditor({
   boundaryJson,
   meta,
   editable,
+  profileId,
+  profiles,
 }: {
   kind: "ambience" | "music";
   zoneId: string;
@@ -25,6 +27,8 @@ export function ZoneEditor({
   boundaryJson: string;
   meta: string;
   editable: boolean;
+  profileId?: string;
+  profiles?: { id: string; slug: string }[];
 }) {
   const action = kind === "ambience" ? saveAmbienceZone : saveMusicZone;
   if (!editable) {
@@ -55,6 +59,24 @@ export function ZoneEditor({
           className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
         />
       </label>
+      {kind === "ambience" && profiles ? (
+        <label className="block text-sm">
+          <span className="text-textMuted">Ambience profile</span>
+          <select
+            name="profile_id"
+            required
+            defaultValue={profileId ?? ""}
+            aria-label="Ambience profile"
+            className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
+          >
+            {profiles.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.slug}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       <div className="grid grid-cols-2 gap-4">
         <label className="block text-sm">
           <span className="text-textMuted">Priority</span>
@@ -71,7 +93,7 @@ export function ZoneEditor({
           <input
             name="edge_fade_m"
             type="number"
-            step="0.01"
+            step="1"
             defaultValue={String(edgeFadeM)}
             aria-label="Edge fade metres"
             className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
