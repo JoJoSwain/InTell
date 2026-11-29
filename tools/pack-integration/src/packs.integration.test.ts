@@ -328,11 +328,18 @@ describe.sequential("M3a pack integration", () => {
     }
   });
 
-  it("region pack validates (schema 2, landcover nullable)", async () => {
+  it("region pack validates (schema 2, seed landcover present)", async () => {
     const { pack } = await fetchLiveRegionPack();
     const parsed = RegionPack.parse(pack);
     expect(parsed.schema).toBe(2);
-    expect(parsed.landcover).toBeNull();
+    // M7-A1 seeds a synthetic local landcover grid (not NLCD / not Replaceplace).
+    expect(parsed.landcover?.gridSha).toBe(
+      "9d2c2a358bcd4e6dfd0dfb40f56c692ba1ee6ed9d134dc91722c6cdc42ef00e8",
+    );
+    expect(parsed.landcover?.h3Resolution).toBe(9);
+    expect(parsed.landcover?.classes.some((c) => c.profileSlug === "forest")).toBe(
+      true,
+    );
   });
 
   it("region pack carries landcover.gridSha after sha upload + rebuild", async () => {
@@ -350,7 +357,7 @@ describe.sequential("M3a pack integration", () => {
       });
     expect(upErr).toBeNull();
 
-    // Seed has no landcover_grids row until staff upload; insert for this test.
+    // Replace the seed synthetic grid with a test upload + rebuild.
     const { error: upsertErr } = await svc.from("landcover_grids").upsert(
       {
         region_id: DEMO.regionId,
