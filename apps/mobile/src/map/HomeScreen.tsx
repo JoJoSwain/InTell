@@ -5,8 +5,22 @@ import * as Location from "expo-location";
 import { StatusBar } from "expo-status-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type MapView from "react-native-maps";
+import { distanceMeters, type EmbarkMode } from "@intell/shared";
+import { EmbarkCard } from "../embark/EmbarkCard";
+import { EmbarkRouteBar } from "../embark/EmbarkRouteBar";
+import {
+  findIndexOpening,
+  findNearestIndexOpening,
+  journeyPassageFor,
+  openingRadiusM,
+} from "../embark/packHelpers";
+import { useEmbarkStore } from "../embark/embarkStore";
 import { listCompletions, listPacks, listUnlocks } from "../db/repos";
-import { dataLayer } from "../runtime/dataLayer";
+import {
+  dataLayer,
+  fetchPackIndex,
+  supabaseConfig,
+} from "../runtime/dataLayer";
 import { useExploringRuntime } from "../session/ExploringProvider";
 import { useSessionStore } from "../session/SessionStore";
 import { pointInGrove } from "./groves";
@@ -52,8 +66,15 @@ export function HomeScreen() {
   const [sheetGroveId, setSheetGroveId] = useState<string | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const [focused, setFocused] = useState(true);
+  const [packs, setPacks] = useState<Awaited<ReturnType<typeof listPacks>>>([]);
+  const [cardExpanded, setCardExpanded] = useState(true);
   const mapRef = useRef<MapView | null>(null);
   const placed = useRef(false);
+  const embarkPhase = useEmbarkStore((s) => s.phase);
+  const embarkPicking = useEmbarkStore((s) => s.picking);
+  const embarkRoute = useEmbarkStore((s) => s.route);
+  const embarkError = useEmbarkStore((s) => s.error);
+  const embarkBar = useEmbarkStore((s) => s.bar);
 
   const load = useCallback(() => {
     let alive = true;
@@ -82,7 +103,10 @@ export function HomeScreen() {
           await listUnlocks(db),
           window,
         );
-        if (alive) setModel(next);
+        if (alive) {
+          setPacks(packs);
+          setModel(next);
+        }
       })
       .catch(() => undefined);
     return () => {
@@ -197,6 +221,209 @@ export function HomeScreen() {
     setPermission(result.granted ? "granted" : "denied");
   }
 
+  const fitEmbarkCamera = useCallback(
+    (opening: { lat: number; lng: number }, routeCoords?: { latitude: number; longitude: number }[]) => {
+      const map = mapRef.current;
+      if (!map) return;
+      const points: { latitude: number; longitude: number }[] = [];
+      if (user) points.push(user);
+      points.push({ latitude: opening.lat, longitude: opening.lng });
+      if (routeCoords && routeCoords.length > 1) points.push(...routeCoords);
+      if (points.length < 2) {
+        map.animateToRegion(
+          {
+            latitude: opening.lat,
+            longitude: opening.lng,
+            latitudeDelta: 0.04,
+            longitudeDelta: 0.04,
+          },
+          300,
+        );
+        return;
+      }
+      map.fitToCoordinates(points, {
+        edgePadding: { top: 80, right: 48, bottom: 220, left: 48 },
+        animated: !reduceMotion,
+      });
+    },
+    [reduceMotion, user],
+  );
+
+  const openEmbarkForGrove = useCallback(
+    async (groveId: string, groveName: string) => {
+      setSelectedId(null);
+      setSheetGroveId(null);
+      setCardExpanded(true);
+      try {
+        const index = await fetchPackIndex();
+        const opening = findIndexOpening(index, groveId);
+        if (!opening) {
+          useEmbarkStore.getState().openPicking({
+            groveId,
+            groveName,
+            straightDistanceM: null,
+            opening: { lat: 0, lng: 0, radiusM: openingRadiusM(packs, groveId) },
+          });
+          // Still open card; mode pick will fail without a real opening from relay.
+          return;
+        }
+        const origin = user
+          ? { lat: user.latitude, lng: user.longitude }
+          : null;
+        useEmbarkStore.getState().openPicking({
+          groveId: opening.groveId,
+          groveName: opening.name || groveName,
+          straightDistanceM: origin
+            ? distanceMeters(origin, { lat: opening.lat, lng: opening.lng })
+            : null,
+          opening: {
+            lat: opening.lat,
+            lng: opening.lng,
+            radiusM: openingRadiusM(packs, groveId),
+          },
+        });
+        fitEmbarkCamera({ lat: opening.lat, lng: opening.lng });
+      } catch {
+        useEmbarkStore.getState().openPicking({
+          groveId,
+          groveName,
+          straightDistanceM: null,
+          opening: { lat: 0, lng: 0, radiusM: openingRadiusM(packs, groveId) },
+        });
+      }
+    },
+    [fitEmbarkCamera, packs, user],
+  );
+
+  const openEmbarkNearest = useCallback(async () => {
+    setSelectedId(null);
+    setSheetGroveId(null);
+    setCardExpanded(true);
+    if (permission === "prompt") {
+      // Same sole asker path (R2b) — show explainer; don't open a second prompt.
+      return;
+    }
+    if (permission !== "granted" || !user) {
+      useEmbarkStore.getState().openPicking({
+        groveId: "00000000-0000-4000-8000-000000000000",
+        groveName: strings.embark,
+        straightDistanceM: null,
+        opening: { lat: 0, lng: 0, radiusM: 10.67 },
+      });
+      return;
+    }
+    try {
+      const index = await fetchPackIndex();
+      const nearest = findNearestIndexOpening(
+        { lat: user.latitude, lng: user.longitude },
+        index,
+      );
+      if (!nearest) {
+        useEmbarkStore.getState().openPicking({
+          groveId: "00000000-0000-4000-8000-000000000000",
+          groveName: strings.embarkNoOpening,
+          straightDistanceM: null,
+          opening: { lat: 0, lng: 0, radiusM: 10.67 },
+        });
+        return;
+      }
+      useEmbarkStore.getState().openPicking({
+        groveId: nearest.groveId,
+        groveName: nearest.name,
+        straightDistanceM: nearest.straightDistanceM,
+        opening: {
+          lat: nearest.lat,
+          lng: nearest.lng,
+          radiusM: openingRadiusM(packs, nearest.groveId),
+        },
+      });
+      fitEmbarkCamera({ lat: nearest.lat, lng: nearest.lng });
+    } catch {
+      useEmbarkStore.getState().openPicking({
+        groveId: "00000000-0000-4000-8000-000000000000",
+        groveName: strings.embarkErrorUnavailable,
+        straightDistanceM: null,
+        opening: { lat: 0, lng: 0, radiusM: 10.67 },
+      });
+    }
+  }, [fitEmbarkCamera, packs, permission, user]);
+
+  const embarkClientDeps = useCallback(() => {
+    const config = supabaseConfig();
+    if (!config) return null;
+    return {
+      supabaseUrl: config.url,
+      publishableKey: config.key,
+      log: (line: string) => {
+        console.info(line);
+      },
+    };
+  }, []);
+
+  const runEmbarkMode = useCallback(
+    async (mode: EmbarkMode) => {
+      if (permission !== "granted" || !user) return;
+      const client = embarkClientDeps();
+      if (!client) {
+        useEmbarkStore.setState({ phase: "error", error: "unavailable" });
+        return;
+      }
+      const layer = await dataLayer();
+      const picking = useEmbarkStore.getState().picking;
+      const passage = picking
+        ? journeyPassageFor(packs, picking.groveId, mode)
+        : null;
+      await useEmbarkStore.getState().pickMode(mode, {
+        deviceId: layer.deviceId,
+        origin: { lat: user.latitude, lng: user.longitude },
+        lang: "en",
+        journeyPassage: passage,
+        client,
+      });
+      const route = useEmbarkStore.getState().route;
+      const opening = useEmbarkStore.getState().picking?.opening;
+      if (route && opening) {
+        setCardExpanded(false);
+        fitEmbarkCamera(opening, route.coordinates);
+      }
+    },
+    [embarkClientDeps, fitEmbarkCamera, packs, permission, user],
+  );
+
+  const runEmbarkRefresh = useCallback(async () => {
+    if (permission !== "granted" || !user) return;
+    const client = embarkClientDeps();
+    if (!client) return;
+    const layer = await dataLayer();
+    const picking = useEmbarkStore.getState().picking;
+    const route = useEmbarkStore.getState().route;
+    if (!picking || !route) return;
+    const passage = journeyPassageFor(packs, picking.groveId, route.mode);
+    await useEmbarkStore.getState().refresh({
+      deviceId: layer.deviceId,
+      origin: { lat: user.latitude, lng: user.longitude },
+      lang: "en",
+      journeyPassage: passage,
+      client,
+    });
+    const next = useEmbarkStore.getState().route;
+    if (next) fitEmbarkCamera(picking.opening, next.coordinates);
+  }, [embarkClientDeps, fitEmbarkCamera, packs, permission, user]);
+
+  // Clear Embark when the listener reaches the opening root's radius.
+  useEffect(() => {
+    if (!user || !embarkPicking || !embarkRoute) return;
+    const { opening } = embarkPicking;
+    if (opening.lat === 0 && opening.lng === 0) return;
+    const d = distanceMeters(
+      { lat: user.latitude, lng: user.longitude },
+      { lat: opening.lat, lng: opening.lng },
+    );
+    if (d <= opening.radiusM) {
+      useEmbarkStore.getState().dismiss();
+    }
+  }, [user, embarkPicking, embarkRoute]);
+
   return (
     <View style={[styles.root, { backgroundColor: palette.bg }]}>
       <StatusBar style={theme === "night" ? "light" : "dark"} />
@@ -210,6 +437,7 @@ export function HomeScreen() {
         reduceMotion={reduceMotion}
         initialTarget={fallbackCamera}
         user={user}
+        routeCoordinates={embarkRoute?.coordinates ?? []}
         onReady={(map) => {
           mapRef.current = map;
           setMapReady(true);
@@ -284,17 +512,58 @@ export function HomeScreen() {
           <Text maxFontSizeMultiplier={2} style={[styles.body, { color: palette.text }]}>
             {sheet.premise}
           </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${strings.embark} ${sheet.name}`}
+            onPress={() => void openEmbarkForGrove(sheet.id, sheet.name)}
+          >
+            <Text maxFontSizeMultiplier={2} style={[styles.brand, { color: palette.primary, marginTop: 12 }]}>
+              {strings.embark}
+            </Text>
+          </Pressable>
           {exploring ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={strings.stopExploring}
-              onPress={() => void runtime?.stopExploring()}
+              onPress={() => {
+                useEmbarkStore.getState().dismiss();
+                void runtime?.stopExploring();
+              }}
             >
               <Text maxFontSizeMultiplier={2} style={[styles.brand, { color: palette.primary, marginTop: 12 }]}>
                 {strings.stopExploring}
               </Text>
             </Pressable>
           ) : null}
+        </View>
+      ) : null}
+      {embarkPhase !== "idle" && embarkPicking && cardExpanded ? (
+        <View style={[styles.embarkPanel, { bottom: insets.bottom + 110 }]}>
+          <EmbarkCard
+            theme={theme}
+            groveName={embarkPicking.groveName}
+            straightDistanceM={embarkPicking.straightDistanceM}
+            pending={embarkPhase === "pending"}
+            error={embarkError}
+            route={embarkRoute}
+            locationDenied={permission === "denied"}
+            locationUnknown={permission === "prompt" || permission === "unknown"}
+            onPickMode={(mode) => void runEmbarkMode(mode)}
+            onDismiss={() => useEmbarkStore.getState().dismiss()}
+          />
+        </View>
+      ) : null}
+      {embarkBar && embarkRoute && !cardExpanded ? (
+        <View style={[styles.embarkPanel, { bottom: insets.bottom + 110 }]}>
+          <EmbarkRouteBar
+            theme={theme}
+            mode={embarkRoute.mode}
+            distanceM={embarkRoute.distanceM}
+            durationS={embarkRoute.durationS}
+            onRefresh={() => void runEmbarkRefresh()}
+            onExpand={() => setCardExpanded(true)}
+            onDismiss={() => useEmbarkStore.getState().dismiss()}
+          />
         </View>
       ) : null}
       <AfterglowBanner showUnlockLine={unlockBanner} />
@@ -355,7 +624,12 @@ export function HomeScreen() {
       ) : null}
       <View style={[styles.row, { bottom: insets.bottom + 34 }]}>
         <Pill href="/chronicle" label={strings.chronicle} theme={theme} />
-        <Pill href="/embark" label={strings.embark} theme={theme} embark />
+        <Pill
+          label={strings.embark}
+          theme={theme}
+          embark
+          onPress={() => void openEmbarkNearest()}
+        />
         <Pill href="/journal" label={strings.journal} theme={theme} />
       </View>
     </View>
@@ -367,11 +641,13 @@ function Pill({
   label,
   theme,
   embark,
+  onPress,
 }: {
-  href: "/chronicle" | "/embark" | "/journal";
+  href?: "/chronicle" | "/journal";
   label: string;
   theme: MapThemeName;
   embark?: boolean;
+  onPress?: () => void;
 }) {
   const router = useRouter();
   const palette = tokens[theme];
@@ -379,7 +655,13 @@ function Pill({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      onPress={() => router.push(href)}
+      onPress={() => {
+        if (onPress) {
+          onPress();
+          return;
+        }
+        if (href) router.push(href);
+      }}
       style={[
         embark ? styles.embark : styles.pill,
         embark ? { backgroundColor: palette.primary } : chrome(theme),
@@ -448,6 +730,11 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 16,
     gap: 8,
+  },
+  embarkPanel: {
+    position: "absolute",
+    left: 16,
+    right: 16,
   },
   brand: { fontFamily: brandFont, fontSize: 20 },
   body: { fontSize: 16, lineHeight: 22 },

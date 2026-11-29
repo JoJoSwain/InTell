@@ -100,6 +100,11 @@ export {
 } from "./geo/polygon";
 
 export {
+  nearestOpening,
+  type OpeningCandidate,
+} from "./geo/nearestOpening";
+
+export {
   FAR_PIECE_M,
   GROVE_BUFFER_M,
   farPieces,

@@ -1,23 +1,6 @@
-import { StyleSheet, Text, View } from "react-native";
-import { brandFont } from "../../src/ui/fonts";
-import { strings } from "../../src/ui/strings";
-import { tokens } from "../../src/ui/tokens";
+import { Redirect } from "expo-router";
 
-export default function EmbarkHome() {
-  return (
-    <View style={[styles.root, { backgroundColor: tokens.day.bg }]}>
-      <Text maxFontSizeMultiplier={2} style={[styles.title, { color: tokens.day.text }]}>
-        {strings.embark}
-      </Text>
-      <Text maxFontSizeMultiplier={2} style={[styles.body, { color: tokens.day.textMuted }]}>
-        {strings.embarkLater}
-      </Text>
-    </View>
-  );
+/** Embark is on-map (M5c) — no separate surface. */
+export default function EmbarkRedirect() {
+  return <Redirect href="/" />;
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, padding: 24 },
-  title: { fontFamily: brandFont, fontSize: 28 },
-  body: { marginTop: 12, fontSize: 16, lineHeight: 24 },
-});
