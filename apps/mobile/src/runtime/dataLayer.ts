@@ -170,13 +170,22 @@ export async function counts(): Promise<DataCounts> {
   };
 }
 
+/** Live pack index for Embark nearest-opening (never logs coordinates). */
+export async function fetchPackIndex(): Promise<
+  import("@intell/shared").PackIndexEntry[]
+> {
+  const layer = await dataLayer();
+  if (!layer.client) return [];
+  const { data, error } = await layer.client.rpc("get_pack_index");
+  if (error) throw new Error("pack index failed");
+  return parsePackIndexEntries(data);
+}
+
 export async function installGrove(groveId: string): Promise<void> {
   const layer = await dataLayer();
   const config = supabaseConfig();
   if (!layer.client || !config) throw new Error("Supabase URL and publishable key are not set");
-  const { data, error } = await layer.client.rpc("get_pack_index");
-  if (error) throw new Error("pack index failed");
-  const index = parsePackIndexEntries(data);
+  const index = await fetchPackIndex();
   const grove = index.find((entry) => entry.scope === "grove" && entry.id === groveId);
   if (!grove) throw new Error("grove is not in the pack index");
   await installPack({
