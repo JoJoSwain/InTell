@@ -1,0 +1,29 @@
+[project]
+name = "intell-landcover"
+version = "0.1.0"
+description = "NLCD → H3 landcover grid builder for InTell region packs"
+requires-python = ">=3.11"
+dependencies = [
+  "rasterio==1.4.3",
+  "h3==4.1.2",
+  "numpy==2.2.4",
+  "pyproj==3.7.1",
+  "shapely==2.0.7",
+]
+
+[project.optional-dependencies]
+dev = ["pytest==8.3.5"]
+
+[project.scripts]
+intell-landcover = "intell_landcover.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
