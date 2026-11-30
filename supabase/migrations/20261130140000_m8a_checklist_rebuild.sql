@@ -292,5 +292,5 @@ begin
 end;
 $$;
 
-revoke all on function public.fn_publish_commit(uuid) from public, anon;
-grant execute on function public.fn_publish_commit(uuid) to authenticated, service_role;
+revoke all on function public.fn_publish_commit(uuid) from public, anon, authenticated;
+grant execute on function public.fn_publish_commit(uuid) to service_role;
