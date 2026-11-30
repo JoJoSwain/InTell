@@ -16,7 +16,7 @@ This is the single source of truth for the database, storage and content packagi
 4. **Releases are the only way content reaches phones.** Staff edit freely; a published **release** writes immutable snapshots that the pack builder reads. Edits to live content are staged until the next release.
 5. **One story world.** Characters and threads are story-wide. Prerequisites can cross groves.
 6. **Story time is versioned, not seasonal.** Fragments have revisions, each a Story Contingency or a Story Correction, with Day and/or Night versions. There are no rings or crossroads.
-7. **Listener data is owned by an anonymous device.** Journal entries and check-ins are keyed by a random `device_id`. Completion, unlock and Chronicle state stay on the phone only, stored where the phone's own iCloud/Google backup includes them (ADR 0005 §1). There are no listener accounts.
+7. **Listener data is owned by an anonymous device.** Journal entries and check-ins are keyed by a random `device_id`. Completion, unlock and Chronicles state stay on the phone only, stored where the phone's own iCloud/Google backup includes them (ADR 0005 §1). There are no listener accounts.
 
 ---
 
@@ -144,10 +144,13 @@ create table threads (
 create table characters (                          -- story-wide; can appear in any grove
   id uuid pk,
   name text not null, notes text,                  -- internal (Story Notes)
-  public_name jsonb not null default '{}',         -- L10n; shown in the Chronicle only once met
-  public_intro jsonb not null default '{}',        -- L10n; the "Back story" on the character card (admin label)
+  public_name jsonb not null default '{}',         -- L10n; the card's title; shown in Chronicles only once met
+  public_intro jsonb not null default '{}',        -- L10n; the card description (admin label "Card description"): 1-2 sentences, <= 240 chars (CHRONICLES_SPEC)
   portrait_image_id uuid references image_assets(id),   -- required to publish (ADR 0005 §2)
   home_grove_id uuid references groves(id),        -- the one grove writers associate the character with; required to publish
+  has_card boolean not null default false,         -- primary character: gets a Chronicles card (CHRONICLES_SPEC §2)
+  leitmotif_asset_id uuid references audio_assets(id),  -- card version of the home grove melody, kind music_moment (CHRONICLES_SPEC §6)
+  leitmotif_description jsonb not null default '{}',    -- L10n; one line describing the melody for people who can't hear it
   status publish_status not null default 'draft',
   …ts
 );
@@ -168,7 +171,7 @@ create table fragments (
   beacon_asset_id uuid references audio_assets(id),           -- A5; else grove default by tier
   resolve_asset_id uuid references audio_assets(id),          -- A5; overrides cue tier resolve
   teaser_locked_asset_id uuid references audio_assets(id),    -- A5 whispered teaser (voice_cue)
-  status publish_status not null default 'draft',  -- 'retired' hides from the map, keeps the Chronicle
+  status publish_status not null default 'draft',  -- 'retired' hides from the map, keeps replay
   …ts,
   check (not is_ending or tier = 'root')
 );
@@ -201,8 +204,17 @@ create table fragment_characters (
   character_id uuid references characters(id) on delete cascade,
   prominence character_prominence not null default 'minor',
   introduces boolean not null default false,       -- completing this fragment means the listener has "met" them
-  card_line jsonb not null default '{}',           -- L10n; added to the character card when this fragment is completed
+  -- card_line: retired by CHRONICLES_SPEC (2026-11-30); the M8 migration drops it
   primary key (fragment_id, character_id)
+);
+
+create table character_highlights (               -- up to three highlights per Chronicles card (CHRONICLES_SPEC §7)
+  character_id uuid not null references characters(id) on delete cascade,
+  slot smallint not null check (slot between 1 and 3),
+  fragment_id uuid not null references fragments(id) on delete cascade,  -- needs a fragment_characters row for this character (publish check)
+  title jsonb not null default '{}',               -- L10n; the button label
+  primary key (character_id, slot),
+  unique (character_id, fragment_id)
 );
 
 create table fragment_revisions (
@@ -228,7 +240,7 @@ create table revision_versions (
   transcript text not null, vtt text,
   breath_points_ms int[] not null default '{}',    -- A5; silences ≥ 350 ms (editable)
   swell_cues_ms int[] not null default '{}',       -- A5
-  other_time_hint jsonb not null default '{}',     -- L10n, public: the Chronicle line advertising THIS version to a listener
+  other_time_hint jsonb not null default '{}',     -- L10n, public: the Chronicles line advertising THIS version to a listener
                                                    -- who has heard only the other time window (ADR 0005 §4); required when
                                                    -- the revision has both Day and Night versions
   …ts, unique (revision_id, language, time_window)
@@ -494,7 +506,7 @@ Existing tables keep the id types they shipped with in M2; the sketches above do
 **Release status flow:** `draft` → (`scheduled`) → `publishing` (go-live in progress: check, copy, commit and pack builds — including the moment `fn_enqueue_due_releases` moves a due release here before the check runs) → `published` (every pack for the release is live; `published_at` set) or `failed` (the check failed at go-live, or a pack build exhausted its retries; `last_check` says why). A failed release can be retried. `cancelled` is for a scheduled release withdrawn before go-live. The admin badge for `publishing` reads "Publishing…".
 **Snapshot projection.** One SQL function, `fn_snapshot_projection(entity, entity_id) returns jsonb`, produces an entity's publishable projection from its working rows. Commit stores its output in `published_snapshots.data`; the admin's "Unreleased changes" marker is `projection(working) is distinct from snapshot.data`. A zod schema per entity in `packages/shared/src/schemas/snapshots.ts` validates the payloads, and `build-pack` parses them with it.
 
-**What a snapshot holds.** `grove`: name, premise, links, wildlife-speaker setting, growth cue (no boundary since ADR 0006; older snapshots that still carry one parse and ignore it), journey passages (M3e; access notes removed by ADR 0005). `fragment`: tier, is_ending, title, teaser, location, visibility, radius, marker hash (never the code), story order, status, prerequisite groups and members, thread ids, character links (prominence, introduces, card line). `character`: public name, back story (`public_intro`), portrait, home grove (M3e). `image`: sha, ext, alt text. Sound entities (`ambience_profile` with its layers and assets, `ambience_zone`, `music_zone`, `music_cue` with its stems, `ui_cue`): their publishable fields, so M4's sound tools publish through releases too. Revisions don't need snapshots: a published revision is immutable. Story Notes fields (`notes`, Indigeny notes, thread titles) are never snapshotted.
+**What a snapshot holds.** `grove`: name, premise, links, wildlife-speaker setting, growth cue (no boundary since ADR 0006; older snapshots that still carry one parse and ignore it), journey passages (M3e; access notes removed by ADR 0005). `fragment`: tier, is_ending, title, teaser, location, visibility, radius, marker hash (never the code), story order, status, prerequisite groups and members, thread ids, character links (prominence, introduces). `character`: public name, card description (`public_intro`), portrait, home grove (M3e); `has_card`, leitmotif and its description, highlights (M8, CHRONICLES_SPEC). `image`: sha, ext, alt text. Sound entities (`ambience_profile` with its layers and assets, `ambience_zone`, `music_zone`, `music_cue` with its stems, `ui_cue`): their publishable fields, so M4's sound tools publish through releases too. Revisions don't need snapshots: a published revision is immutable. Story Notes fields (`notes`, Indigeny notes, thread titles) are never snapshotted.
 
 ---
 
@@ -560,6 +572,13 @@ Removed in v3: `fn_asset_is_playable` (rights), `fn_site_ok`, `fn_date_unexpired
 | `NO_ALT_TEXT` | error | Every image in the release has alt text |
 | `NO_PORTRAIT` | error | Every character in the release has a portrait image (ADR 0005 §2) |
 | `NO_HOME_GROVE` | error | Every character in the release has a home grove |
+| `NO_CARD_DESCRIPTION` | error | Every carded character (`has_card`) has a card description (`public_intro`) (CHRONICLES_SPEC) |
+| `CARD_DESCRIPTION_LONG` | error | A carded character's card description is at most 240 characters in every language |
+| `HIGHLIGHT_NOT_FEATURED` | error | Every highlight fragment has a `fragment_characters` row for its character |
+| `NO_HIGHLIGHT_TITLE` | error | Every highlight has a title |
+| `NOT_MEETABLE` | warning | A carded character that no published, non-retired fragment introduces; it stays off the Chronicles grid |
+| `NO_LEITMOTIF` | warning | A carded character has no leitmotif |
+| `FEW_HIGHLIGHTS` | warning | A carded character has fewer than three highlights |
 | `NO_CHANGE_TEASER` | error | Every contingency revision after revision 1 has a change teaser (ADR 0005 §3) |
 | `NO_TIME_HINT` | error | When a revision has both Day and Night versions, each version has an other-time hint (ADR 0005 §4) |
 | `NO_ROOT` | error | Every grove has at least one root fragment, so it has an opening for Embark |
@@ -593,11 +612,11 @@ Removed in v3: `NARRATION_RIGHTS`, `CONSENT_APP`, `SITE_APPROVAL`, `PROTECTED_NO
   characters: [{ id, publicName, publicIntro /* back story */, portraitSha, portraitAlt, homeGroveId }],   // characters linked to this grove's fragments
   fragments: [{ id, tier, isEnding, requires: string[][],   // AND of OR groups; ids may be in other groves
                 title, teaser, visibility: 'standard'|'physical', storyOrder,
-                retired,                                     // snapshot status 'retired': hidden from the map, kept for the Chronicle
+                retired,                                     // snapshot status 'retired': hidden from the map, kept for replay
                 lat, lng, radiusM?,                          // radiusM omitted for physical
                 markerHash?,                                 // sha256(marker_code) for physical; never the code
                 threadIds,                                   // ids only (for music conditions)
-                characters: [{ characterId, prominence, introduces, cardLine }] }],
+                characters: [{ characterId, prominence, introduces }] }],   // cardLine dropped in M8 (CHRONICLES_SPEC)
   externalPrerequisites: [{ fragmentId, groveId, contingencyRevisionNo }],   // prerequisite members in OTHER groves,
                                                     // so devices can evaluate unlocks without that grove's pack installed
   crossGroveLinks: [{ fragmentId, otherFragmentId, otherGroveId, direction: 'requires'|'unlocks',
@@ -622,6 +641,8 @@ Fragments also optionally carry `beaconAssetSha?`, `resolveAssetSha?`, `teaserLo
 
 ### 12.2 Region pack
 `public-media/packs/region/{region_id}/{version}.json`, zod `RegionPack` (`schema: 2`): `timezone`, `sunReference: {lat, lng}`, `ambienceProfiles` with their layers (each with `timeWindow`) and asset shas — A5 optionally carries layer `months`, nesting months, gain/pan/pitch ranges, intervals, `noRepeatLast`, `crossfadeMs`, asset weights, and profile `density` — `landcover: {gridSha, h3Resolution, classes} | null`, region-wide `ambienceZones` and `musicZones`/cues not tied to a grove, `uiCues`, `assets`. Profile and layer names are plain strings (staff-facing), as in SQL.
+
+**Schema 3 (M8, CHRONICLES_SPEC):** adds `chronicles: { characters: [{ id, publicName, cardDescription, portraitSha, portraitAlt, homeGroveId, leitmotifSha?, leitmotifDescription, highlights: [{ slot, fragmentId, groveId, title, teaser, retired }] }] }`, listing every carded character that is published and introduced by at least one published, non-retired fragment, in story order of its first introduction. Highlights whose fragment is neither published nor retired are left out. Portrait and leitmotif assets join the pack's `assets`. A change to a character, a highlight or an introducing fragment rebuilds the region pack. Grove packs drop `cardLine` from character links.
 
 ### 12.3 Index
 `get_pack_index()` (granted to `anon`) returns `[{scope, id, version, manifestPath, manifestSha256, bytesTotal, name, bbox, opening?}]` from the latest **live** `pack_builds` row per scope. Groves appear only when their snapshot status is `published` (including groves with zero playable revisions, so devices can drop removed content). Regions appear when a live build exists. For grove rows, `opening: {lat, lng}` is the published opening root's point (M3e), so the phone can find the nearest grove for Embark without downloading every grove pack. **Storage:** `pack_builds` carries nullable `opening_lat` / `opening_lng` (both null or both set). `build-pack` writes them from the opening root after assembling a grove pack; the index reads them. Region rows and builds without an opening omit the field. **Grove bbox:** read from `pack_builds.bbox`, which `build-pack` writes from the derived boundary, so the index and the pack always agree. A grove build without a bbox isn't listed.
@@ -682,11 +703,11 @@ Removed in v3: `private-docs` (no approval or consent documents) and the PII col
 |---|---|
 | `packs (scope, id, version, manifest_json, installed_at)` | Installed manifests |
 | `assets (sha, ext, bytes, local_uri, last_used_at)` | Content-addressed audio and image cache |
-| `completions (fragment_id, revision_no, time_window, completed_at, on_site, trigger, session_id)` | Unlock state and Chronicle replay. A row exists only when playback reached the end on site. |
+| `completions (fragment_id, revision_no, time_window, completed_at, on_site, trigger, session_id)` | Unlock state and replay. A row exists only when playback reached the end on site. |
 | `unlocks (fragment_id, unlocked_at)` | Fragments this device has unlocked. Written the first time a fragment's prerequisites are satisfied, and never removed, so an unlocked fragment stays unlocked after a later Story Contingency on one of its prerequisites (ADR 0004 §13). |
 | `progress (fragment_id, revision_no, time_window, max_progress_ms, updated_at)` | Partly played ("started") fragments, display only |
 | `visits (session_id, grove_id, started_at, ended_at, fragments_completed, time_window)` | Visit history |
-| `met_characters (character_id, met_at, fragment_id)` | Chronicle character cards |
+| `met_characters (character_id, met_at, fragment_id, revealed_at)` | Chronicles cards. `revealed_at` is empty while a new card pulses and is set when the listener turns it over |
 | `my_entries (client_entry_id, grove_id, anchor_fragment_id, kind, body, voice_uri, status, links_json, submitted_at, synced)` | Your Journal entries and their lineage |
 | `preview (release_id, manifest_json, fetched_at)` | Staff preview content, cleared on sign-out |
 | `event_queue`, `checkin_queue`, `kv` | |

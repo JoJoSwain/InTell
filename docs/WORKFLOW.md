@@ -119,9 +119,9 @@ Lane B (mobile) is the long pole. Lane A stays one step ahead of it, delivering 
 4. ▶ **M6, narration / session / proximity** (PR #36).
 5. **M5c, Embark** on the phone (card, three modes, route drawing, beta notice) — still open; waits on worksheet rows and A3 (A3 server is done).
 6. **M5d, first run** — still open; waits on worksheet rows 6.x and 1.6.
-7. **M7** (surroundings, soundtrack, Hush; bed streaming), **M8** (after CHRONICLE_SPEC), **M9 mobile** (after Journal spec and counsel), **M12** mobile and field tests.
+7. **M7** (surroundings, soundtrack, Hush; bed streaming), **M8** (after CHRONICLES_SPEC, written 2026-11-30), **M9 mobile** (after Journal spec and counsel), **M12** mobile and field tests.
 
-**Docs Claude must have ready ahead of Lane B:** ✅ the home-screen standards before M5b (the remaining worksheet rows before the screens that need them), CHRONICLE_SPEC before M8, and the Journal spec (with counsel on children's privacy) before M9.
+**Docs Claude must have ready ahead of Lane B:** ✅ the home-screen standards before M5b (the remaining worksheet rows before the screens that need them), ✅ CHRONICLES_SPEC before M8 (written 2026-11-30), and the Journal spec (with counsel on children's privacy) before M9.
 
 ---
 
