@@ -40,7 +40,7 @@
 Reduce Motion: positive logo fade-in 0.6 s, hold, fade-out at 2.0 s (~2.6 s). `BRAND_INTRO_MS = 4500`, `BRAND_INTRO_REDUCED_MS = 2600`.
 
 ### Splash
-- `app.json` expo-splash-screen: `backgroundColor: #FFFFFF`; omit image if config allows (plain white). Note Android 12+ splash behavior in the report.
+- `app.json` expo-splash-screen: `backgroundColor: #FFFFFF`; image `splash-white.png` at **288×288** (1×1 breaks Android prebuild). Note Android 12+ splash behavior in the report.
 
 ---
 
