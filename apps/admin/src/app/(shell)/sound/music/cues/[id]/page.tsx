@@ -42,10 +42,15 @@ export default async function MusicCuePage({ params }: Props) {
     .eq("cue_id", id)
     .order("created_at");
 
-  const { data: assets } = await supabase
-    .from("audio_assets")
-    .select("id, title, kind, loop_start_ms, loop_end_ms, duration_ms")
-    .order("title");
+  const [{ data: assets }, { data: musicZones }, { data: allGroves }] =
+    await Promise.all([
+      supabase
+        .from("audio_assets")
+        .select("id, title, kind, loop_start_ms, loop_end_ms, duration_ms")
+        .order("title"),
+      supabase.from("music_zones").select("id, name").order("name"),
+      supabase.from("groves").select("id, slug").order("slug"),
+    ]);
 
   const stemAssets = ((assets ?? []) as { id: string; title: string; kind: string }[]).filter(
     (a) => a.kind === "music_stem",
@@ -118,7 +123,60 @@ export default async function MusicCuePage({ params }: Props) {
               className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
             />
           </label>
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 gap-4">
+            <label className="block text-sm">
+              <span className="text-textMuted">Music zone</span>
+              <select
+                name="music_zone_id"
+                defaultValue={(cue.music_zone_id as string | null) ?? ""}
+                aria-label="Cue music zone"
+                className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
+              >
+                <option value="">—</option>
+                {((musicZones ?? []) as { id: string; name: string }[]).map(
+                  (z) => (
+                    <option key={z.id} value={z.id}>
+                      {z.name}
+                    </option>
+                  ),
+                )}
+              </select>
+            </label>
+            <label className="block text-sm">
+              <span className="text-textMuted">Grove</span>
+              <select
+                name="grove_id"
+                defaultValue={(cue.grove_id as string | null) ?? ""}
+                aria-label="Cue grove"
+                className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
+              >
+                <option value="">—</option>
+                {((allGroves ?? []) as { id: string; slug: string }[]).map(
+                  (g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.slug}
+                    </option>
+                  ),
+                )}
+              </select>
+            </label>
+          </div>
+          <p className="text-xs text-textMuted">
+            Exactly one of music zone or grove must be set.
+          </p>
+          <div className="grid grid-cols-4 gap-4">
+            <label className="block text-sm">
+              <span className="text-textMuted">Time window</span>
+              <select
+                name="time_window"
+                defaultValue={cue.time_window as string}
+                aria-label="Cue time window"
+                className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
+              >
+                <option value="day">day</option>
+                <option value="night">night</option>
+              </select>
+            </label>
             <label className="block text-sm">
               <span className="text-textMuted">Priority</span>
               <input
