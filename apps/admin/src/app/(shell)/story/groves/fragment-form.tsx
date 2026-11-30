@@ -49,7 +49,6 @@ type CharLink = {
   character_id: string;
   prominence: string;
   introduces: boolean;
-  card_line_en: string;
 };
 
 export function FragmentForm({
@@ -499,19 +498,6 @@ export function FragmentForm({
                 />
                 Introduces
               </label>
-              <input
-                aria-label={`Card line ${i + 1}`}
-                value={l.card_line_en}
-                onChange={(e) =>
-                  setLinks((prev) =>
-                    prev.map((x, j) =>
-                      j === i ? { ...x, card_line_en: e.target.value } : x,
-                    ),
-                  )
-                }
-                placeholder="Card line (en)"
-                className="rounded-md border border-input bg-background px-2 py-1 text-sm"
-              />
               <Button
                 type="button"
                 variant="ghost"
@@ -534,7 +520,6 @@ export function FragmentForm({
                   character_id: characters[0]?.id ?? "",
                   prominence: "minor",
                   introduces: false,
-                  card_line_en: "",
                 },
               ])
             }

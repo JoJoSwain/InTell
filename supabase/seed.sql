@@ -595,12 +595,10 @@ begin
      10.67, 2, '{"en":"Second fragment in the nearby test grove."}'::jsonb, 'draft');
 
   insert into public.fragment_characters (
-    fragment_id, character_id, introduces, prominence, card_line
+    fragment_id, character_id, introduces, prominence
   ) values
-    (c_frag1_id, c_char_a_id, true, 'major',
-     '{"en":"River welcomes you to the refuge."}'::jsonb),
-    (c_frag2_id, c_char_b_id, true, 'minor',
-     '{"en":"Keeper watches from the buildings."}'::jsonb);
+    (c_frag1_id, c_char_a_id, true, 'major'),
+    (c_frag2_id, c_char_b_id, true, 'minor');
 
   ---------------------------------------------------------------------------
   -- Prerequisites

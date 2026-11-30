@@ -193,7 +193,35 @@ function regionFixture(): RegionPack {
       },
     ],
     uiCues: [{ key: "hush", language: "en", assetSha: sha(10) }],
-    assets: [{ sha: sha(11), ext: "m4a", bytes: 80, kind: "sfx_bed" }],
+    chronicles: {
+      characters: [
+        {
+          id: "aaaaaaaa-bbbb-4ccc-8ddd-000000000020",
+          publicName: { en: "Mara" },
+          cardDescription: { en: "A guide by the reeds." },
+          portraitSha: sha(12),
+          portraitAlt: { en: "Portrait of Mara" },
+          homeGroveId,
+          leitmotifSha: sha(13),
+          leitmotifDescription: { en: "a warm horn call" },
+          highlights: [
+            {
+              slot: 1,
+              fragmentId: fragId,
+              groveId: homeGroveId,
+              title: { en: "Meeting" },
+              teaser: { en: "By the reeds." },
+              retired: false,
+            },
+          ],
+        },
+      ],
+    },
+    assets: [
+      { sha: sha(11), ext: "m4a", bytes: 80, kind: "sfx_bed" },
+      { sha: sha(12), ext: "webp", bytes: 40, kind: "image" },
+      { sha: sha(13), ext: "m4a", bytes: 40, kind: "music_moment" },
+    ],
   });
 }
 
