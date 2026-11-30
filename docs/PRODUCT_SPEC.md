@@ -9,7 +9,8 @@ v3 incorporates ADR 0004 (product realignment, 2026-11-20) and ADR 0005 (listene
 |---|---|
 | `PRODUCT_SPEC.md` (this file) | Purpose, principles, scope, home map, flows, requirements |
 | `AUDIO_SPEC.md` | The three audio layers, the engine, mixing, Hush moments |
-| `JOURNAL_SPEC.md` | *(superseded; to be rewritten before M8 as the Chronicle spec)* |
+| `CHRONICLES_SPEC.md` | Chronicles: character cards, leitmotifs, highlights (M8) |
+| `JOURNAL_SPEC.md` | *(superseded by `CHRONICLES_SPEC.md`; background only)* |
 | `PARTICIPATION_SPEC.md` | *(superseded; to be rewritten before M9 as the Journal spec)* |
 | `DATA_MODEL.md` | Database, content packs, device storage |
 | `TECH_SPEC.md` | Architecture, mobile and admin implementation, APIs, sync, testing |
@@ -46,7 +47,7 @@ InTell augments a place rather than replacing it. You walk, the place speaks, an
 | **Surroundings** | Randomly arranged sound effects and beds that match where you are, by geofenced zone |
 | **Soundtrack** | Music tied to geofenced zones and story state |
 | **Hush** | A moment when all synthetic sound fades and a whispered "Listen." invites you to hear what's really there |
-| **Chronicle** | Your record of the story you've encountered, navigated by character, with replay of fragments you've completed |
+| **Chronicles** | Your deck of character cards: every primary character in the story, earned by meeting them, with their melody and highlight replays (CHRONICLES_SPEC) |
 | **Journal** | Where you share thoughts (plot, characters, what you noticed) that Replaceplace's writers draw on |
 | **Release** | A batch of content published together (staff-side only) |
 
@@ -57,9 +58,9 @@ Taking part (visits, fragments completed) · depth (share reaching branches and 
 
 ## 2. Principles (these break ties)
 1. **The place comes first.** Every feature serves the on-site encounter. Nothing lets a first listen happen off site.
-2. **The environment is the interface.** A map, the Chronicle, **Embark** and Journal buttons, Settings, and a dark playing overlay. No feeds, search, lists of nearby content, streaks, badges, percentages or push notifications.
+2. **The environment is the interface.** A map, Chronicles, **Embark** and Journal buttons, Settings, and a dark playing overlay. No feeds, search, lists of nearby content, streaks, badges, percentages or push notifications.
 2a. **Hands-free.** The story starts itself when you arrive. There's never a Play button for a first listen, so the phone can stay in a pocket. **One story fragment plays at a time**, layered over the surroundings and soundtrack; two fragments never overlap.
-3. **In situ first.** New fragments play only on site. A fragment enters the Chronicle only after it has been completed on site.
+3. **In situ first.** New fragments play only on site. A fragment can be replayed only after it has been completed on site.
 4. **Sound accompanies reality.** Surroundings are mixed low, with Hush moments; wildlife calls never play on the speaker (AUDIO_SPEC §1).
 5. **Replaceplace makes everything that plays.** Writing, narration, music and sound effects are produced by Replaceplace staff, for creative control and quality. No AI-generated text, narration, music or sound. Listeners' Journal entries inform the writers; they're never played, shown or credited.
 6. **Show where the story leads, not what it says.** Locked fragments are visible on the map; only their teaser is shown until they're completed.
@@ -82,7 +83,7 @@ Taking part (visits, fragments completed) · depth (share reaching branches and 
 | Surroundings | Generative ambience from zones or land cover; Day/Night and month aware; wildlife-safe |
 | Soundtrack | Zone- and grove-based cues with story-state conditions and stems, Day/Night; crossfades |
 | Hush | Periodic silence with a "Listen." cue (setting, default on) |
-| Chronicle | Character cards (portrait, back story, home grove; other details in the Chronicle spec); other-time hints for unheard Day/Night versions; completed fragments with replay per completed time version; related locked fragments with their teasers (spec rewritten before M8) |
+| Chronicles | A grid of character cards, three across: met primary characters face up, the rest face down; each card has the character's art, name, home grove, melody button, a short description and up to three highlights (CHRONICLES_SPEC) |
 | Journal | Write or record thoughts about the story, private to Replaceplace staff; see what your ideas grew into; optional check-in (spec rewritten before M9) |
 | Settings | Text size; audio mixer (Story, Music, Surroundings); Hush on/off; arrival chime; playback speed; headphones tip; accessibility (accessible trigger, reduced motion, high-contrast markers); downloads; privacy (what we collect, where progress lives and that it travels with the phone's backup, Delete my data, Reset device ID); staff sign-in (preview mode); about |
 | Downloads | Grove packs (manifest, narration, music, images) and the region pack (ambience library, landcover grid) are downloaded before a walk so playback is smooth with the screen locked. The base map is online only. |
@@ -116,7 +117,7 @@ AI generation of any kind; listener accounts or social features; public display 
 - **Marker states:** playable now (100% opacity, tier color); locked or outside its time window (35%, tier color); in range (pulsing halo, static with reduced motion); a fragment whose newest Story Contingency the listener hasn't heard **pulses slowly** (about once a second; a still ring with reduced motion) and tapping it shows the writers' **change teaser** (ADR 0005 §3); other completed states are designed before M5; retired (hidden). Physical markers use a distinct glyph.
 - **Never drawn:** sound or music zones. Sound is felt, not mapped.
 - **Tapping a locked or out-of-window marker** opens a small text pop-up with its teaser only: no title, transcript or audio.
-- **Tapping a playable marker** opens the marker sheet: tier, title, distance in feet, and "Walk here to listen" (or "Scan the marker to listen" for a physical marker); for completed fragments, "Open in Chronicle". There's no Play button: narration starts by itself on arrival.
+- **Tapping a playable marker** opens the marker sheet: tier, title, distance in feet, and "Walk here to listen" (or "Scan the marker to listen" for a physical marker); for completed fragments, "Replay". There's no Play button: narration starts by itself on arrival.
 - **Grove sheet:** name, premise, website link, download size, and the same Embark choices (on foot, by bike, by transit) for that grove.
 
 ---
@@ -131,8 +132,8 @@ AI generation of any kind; listener accounts or social features; public display 
 5. **One at a time:** only one story fragment ever plays. If another triggers (or is scanned) while one is playing, it waits in a queue of one and plays after the afterglow if the listener is still in its range (a scanned one always plays). It never interrupts or overlaps. When several trigger at once: Root > Branch > Leaf, then nearest.
 6. **End:** 15 minutes after leaving all groves, after 3 hours, or by tapping Stop.
 
-### 5.2 Chronicle (spec rewritten before M8)
-Character cards are the front door: a portrait, the back story and one **home grove** chosen by the writers (ADR 0005 §2); other card details (card lines, related fragments) are settled in the Chronicle spec. When a fragment has Day and Night versions and the listener has heard only one, the Chronicle shows the writers' **other-time hint** for the unheard one (ADR 0005 §4). Completed fragments replay anywhere, narration only off site, for each time version completed on site. Related locked fragments show their teaser. After a Story Contingency, the superseded version leaves the Chronicle until the new one is completed on site.
+### 5.2 Chronicles (`CHRONICLES_SPEC.md`)
+Chronicles is a grid of character cards, three across, showing every primary character who currently exists and can be met: met characters face up, the rest face down with the InTell logo. Completing a character's introducing fragment on site earns the card; the afterglow says "A new character card is available" and the card pulses until the listener turns it over. The front shows the character's art, name, home grove, a melody button (the home grove soundtrack's melody), the writers' one- or two-sentence description and up to three highlight buttons, shown even before they're heard; unheard ones show only their title, grove and teaser text. Heard highlights replay anywhere, narration only off site, for each time version completed on site, with the writers' **other-time hint** for an unheard Day/Night version (ADR 0005 §4). Other completed fragments replay from their map marker. After a Story Contingency, the superseded version leaves replay until the new one is completed on site. Details: `CHRONICLES_SPEC.md`.
 
 ### 5.3 Journal (spec rewritten before M9)
 Listeners write or record thoughts about the story. Replaceplace's writers read them and author new content informed by them (Journal-informed authoring). Entries are private to staff. Listeners can see when an idea of theirs grew into the story.
@@ -160,7 +161,7 @@ Tapping any grove on the map offers the same choices for that grove. There is no
 | FR-9 | Wildlife calls never on the speaker; muted in nesting months. A grove's wildlife-speaker setting (off by default) silences all surroundings on the phone speaker inside that grove unless it's turned on. |
 | FR-10 | Playback works with the screen locked from downloaded packs. The base map, Journal submission and sync need signal. |
 | FR-11 | Sync deletes any local asset not in the current manifests |
-| FR-12 | The Chronicle replays only versions completed on site; off site it plays narration only |
+| FR-12 | Chronicles and map replay play only versions completed on site; off site they play narration only |
 | FR-13 | Location is sent to the server only for an Embark route the listener asks for, and is never stored or logged; Journal entries send anchor ids only |
 | FR-14 | Anonymous `device_id` (UUID v4, secure storage, resettable); age gate stored per device |
 | FR-15 | Events per TECH_SPEC §8; no coordinates or free text in telemetry |
