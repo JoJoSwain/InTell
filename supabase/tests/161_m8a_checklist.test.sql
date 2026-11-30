@@ -1,6 +1,6 @@
 -- M8-A: Chronicles checklist codes on fn_check_character_local / publish_check.
 begin;
-select plan(10);
+select plan(12);
 
 select set_config('request.jwt.claim.role', 'service_role', true);
 
@@ -229,10 +229,33 @@ values (
   '{"en":"Among the reeds"}'::jsonb
 );
 
--- NOT_MEETABLE: clear introduces
+-- NOT_MEETABLE: draft intro outside release → warning; same-release intro → clear;
+-- published intro → clear.
 update public.fragment_characters
    set introduces = false
  where character_id = 'aaaaaaaa-bbbb-4ccc-8ddd-000000000020';
+
+-- Disposable draft introducing fragment (not in any release yet)
+insert into public.fragments (
+  id, grove_id, tier, title, location, visibility,
+  trigger_radius_m, story_order, status
+) values (
+  'aaaaaaaa-bbbb-4ccc-8ddd-ffff000008c1',
+  'aaaaaaaa-bbbb-4ccc-8ddd-000000000010',
+  'leaf',
+  '{"en":"draft intro"}'::jsonb,
+  extensions.ST_SetSRID(extensions.ST_MakePoint(-111.928, 40.961), 4326)::extensions.geography,
+  'standard', 10.67, 991, 'draft'
+);
+
+insert into public.fragment_characters (
+  fragment_id, character_id, introduces, prominence
+) values (
+  'aaaaaaaa-bbbb-4ccc-8ddd-ffff000008c1',
+  'aaaaaaaa-bbbb-4ccc-8ddd-000000000020',
+  true,
+  'minor'
+);
 
 select ok(
   exists (
@@ -245,13 +268,76 @@ select ok(
     ) f
     where f->>'code' = 'NOT_MEETABLE' and f->>'severity' = 'warning'
   ),
-  'NOT_MEETABLE warning fires'
+  'NOT_MEETABLE: draft intro outside release warns'
 );
+
+-- Same draft intro in a disposable release → no warning
+insert into public.releases (id, name, status)
+values (
+  'aaaaaaaa-bbbb-4ccc-8ddd-ffff000008c2',
+  'M8 NOT_MEETABLE release',
+  'draft'
+);
+
+insert into public.release_items (release_id, entity, entity_id)
+values
+  ('aaaaaaaa-bbbb-4ccc-8ddd-ffff000008c2', 'character',
+   'aaaaaaaa-bbbb-4ccc-8ddd-000000000020'),
+  ('aaaaaaaa-bbbb-4ccc-8ddd-ffff000008c2', 'fragment',
+   'aaaaaaaa-bbbb-4ccc-8ddd-ffff000008c1');
+
+select ok(
+  not exists (
+    select 1
+    from jsonb_array_elements(
+      public.fn_check_character_local(
+        (select c from public.characters c
+          where id = 'aaaaaaaa-bbbb-4ccc-8ddd-000000000020'),
+        'aaaaaaaa-bbbb-4ccc-8ddd-ffff000008c2'
+      )
+    ) f
+    where f->>'code' = 'NOT_MEETABLE'
+  ),
+  'NOT_MEETABLE: intro in the same release does not warn'
+);
+
+-- Published intro → no warning (null release)
+delete from public.fragment_characters
+ where fragment_id = 'aaaaaaaa-bbbb-4ccc-8ddd-ffff000008c1';
 
 update public.fragment_characters
    set introduces = true
  where character_id = 'aaaaaaaa-bbbb-4ccc-8ddd-000000000020'
    and fragment_id = 'aaaaaaaa-bbbb-4ccc-8ddd-000000000030';
+
+update public.fragments
+   set status = 'published'
+ where id = 'aaaaaaaa-bbbb-4ccc-8ddd-000000000030';
+
+insert into public.published_snapshots (entity, entity_id, release_id, data, published_at)
+values (
+  'fragment',
+  'aaaaaaaa-bbbb-4ccc-8ddd-000000000030',
+  'aaaaaaaa-bbbb-4ccc-8ddd-0000000000e0',
+  jsonb_build_object('status', 'published'),
+  now()
+)
+on conflict (entity, entity_id) do update
+  set data = jsonb_set(coalesce(published_snapshots.data, '{}'::jsonb), '{status}', '"published"');
+
+select ok(
+  not exists (
+    select 1
+    from jsonb_array_elements(
+      public.fn_check_character_local(
+        (select c from public.characters c
+          where id = 'aaaaaaaa-bbbb-4ccc-8ddd-000000000020')
+      )
+    ) f
+    where f->>'code' = 'NOT_MEETABLE'
+  ),
+  'NOT_MEETABLE: published intro does not warn'
+);
 
 -- publish_check surfaces character_id context for a card error
 update public.characters

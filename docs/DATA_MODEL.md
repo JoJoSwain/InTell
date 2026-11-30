@@ -577,7 +577,7 @@ Removed in v3: `fn_asset_is_playable` (rights), `fn_site_ok`, `fn_date_unexpired
 | `HIGHLIGHT_NOT_FEATURED` | error | Every highlight fragment has a `fragment_characters` row for its character |
 | `NO_HIGHLIGHT_TITLE` | error | Every highlight has a title |
 | `LEITMOTIF_WRONG_KIND` | error | A carded character's leitmotif asset, when set, must be kind `music_moment` |
-| `NOT_MEETABLE` | warning | A carded character that no published, non-retired fragment introduces; it stays off the Chronicles grid |
+| `NOT_MEETABLE` | warning | A carded character with no introducing fragment that is published (non-retired) or included in the same release; draft / in_review / approved outside the release do not count; it stays off the Chronicles grid |
 | `NO_LEITMOTIF` | warning | A carded character has no leitmotif |
 | `FEW_HIGHLIGHTS` | warning | A carded character has fewer than three highlights |
 | `NO_CHANGE_TEASER` | error | Every contingency revision after revision 1 has a change teaser (ADR 0005 §3) |
