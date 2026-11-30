@@ -95,7 +95,9 @@ function makePackSchemas(mode: PackObjMode) {
             characterId: Uuid,
             prominence: z.enum(["major", "minor"]),
             introduces: z.boolean(),
-            cardLine: L10n,
+            // Device: optional so packs without cardLine still parse (M8).
+            // Strict builder still requires it until grove builders stop emitting it.
+            cardLine: mode === "device" ? L10n.optional() : L10n,
           },
           mode,
         ),
@@ -322,9 +324,47 @@ function makePackSchemas(mode: PackObjMode) {
     mode,
   );
 
+  const ChroniclesHighlight = packObj(
+    {
+      slot: z.number().int().min(1).max(3),
+      fragmentId: Uuid,
+      groveId: Uuid,
+      title: L10n,
+      teaser: L10n,
+      retired: z.boolean(),
+    },
+    mode,
+  );
+
+  const ChroniclesCharacter = packObj(
+    {
+      id: Uuid,
+      publicName: L10n,
+      cardDescription: L10n,
+      portraitSha: Sha256,
+      portraitAlt: L10n,
+      homeGroveId: Uuid,
+      leitmotifSha: Sha256.optional(),
+      leitmotifDescription: L10n,
+      highlights: z.array(ChroniclesHighlight),
+    },
+    mode,
+  );
+
+  const ChroniclesBlock = packObj(
+    {
+      characters: z.array(ChroniclesCharacter),
+    },
+    mode,
+  );
+
   const RegionPack = packObj(
     {
-      schema: z.literal(2),
+      // Device accepts 2|3 before builders emit schema 3 (M8 compatibility).
+      schema:
+        mode === "device"
+          ? z.union([z.literal(2), z.literal(3)])
+          : z.literal(2),
       regionId: Uuid,
       packVersion: z.number().int().nonnegative(),
       builtAt: z.string().min(1),
@@ -428,6 +468,8 @@ function makePackSchemas(mode: PackObjMode) {
         ),
       ),
       assets: z.array(PackAsset),
+      // Optional until builders flip to schema 3 (strict stays on literal 2).
+      chronicles: ChroniclesBlock.optional(),
     },
     mode,
   );
