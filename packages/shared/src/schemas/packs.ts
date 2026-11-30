@@ -95,9 +95,9 @@ function makePackSchemas(mode: PackObjMode) {
             characterId: Uuid,
             prominence: z.enum(["major", "minor"]),
             introduces: z.boolean(),
-            // Device: optional so packs without cardLine still parse (M8).
-            // Strict builder still requires it until grove builders stop emitting it.
-            cardLine: mode === "device" ? L10n.optional() : L10n,
+            // Optional: M8 drops card_line from DB/projection; builders stop emitting it.
+            // Kept optional (not forbidden) so legacy packs with cardLine still parse.
+            cardLine: L10n.optional(),
           },
           mode,
         ),

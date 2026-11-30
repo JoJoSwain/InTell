@@ -105,7 +105,7 @@ describe("M8 device pack widen (compatibility)", () => {
     expect(device.chronicles?.characters[0]?.highlights[0]?.retired).toBe(true);
   });
 
-  it("GrovePackDevice accepts fragment character links without cardLine; strict still requires it", () => {
+  it("GrovePack and GrovePackDevice accept fragment character links without cardLine", () => {
     const grove = {
       schema: 4 as const,
       groveId,
@@ -186,7 +186,7 @@ describe("M8 device pack widen (compatibility)", () => {
       gatherings: [],
       assets: [{ sha, ext: "m4a", bytes: 100, kind: "narration" as const }],
     };
-    expect(() => GrovePack.parse(grove)).toThrow();
+    expect(GrovePack.parse(grove).fragments[0]?.characters[0]?.cardLine).toBeUndefined();
     const device = GrovePackDevice.parse(grove);
     expect(device.fragments[0]?.characters[0]?.cardLine).toBeUndefined();
   });
