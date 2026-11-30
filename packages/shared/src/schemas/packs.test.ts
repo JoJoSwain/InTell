@@ -384,7 +384,7 @@ describe("RegionPack schema 3", () => {
     const parsed = RegionPack.parse(pack);
     expect(parsed.schema).toBe(3);
     expect(parsed.timezone).toBe("America/Denver");
-    expect(parsed.chronicles.characters).toEqual([]);
+    expect(parsed.chronicles?.characters).toEqual([]);
   });
 
   it("allows null landcover", () => {
