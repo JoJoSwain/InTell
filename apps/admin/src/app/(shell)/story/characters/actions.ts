@@ -11,7 +11,7 @@ import {
   saveHref,
   serverActionError,
 } from "@/lib/server-action-result";
-import { codePointLength } from "@/components/card-description-counter";
+import { codePointLength } from "@/lib/code-point-length";
 
 async function requireCharacterWriter(): Promise<
   ActionAuthResult<{ supabase: Awaited<ReturnType<typeof createClient>> }>
