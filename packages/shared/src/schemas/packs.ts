@@ -360,11 +360,11 @@ function makePackSchemas(mode: PackObjMode) {
 
   const RegionPack = packObj(
     {
-      // Device accepts 2|3 before builders emit schema 3 (M8 compatibility).
+      // Strict builders emit schema 3; device still accepts legacy 2.
       schema:
         mode === "device"
           ? z.union([z.literal(2), z.literal(3)])
-          : z.literal(2),
+          : z.literal(3),
       regionId: Uuid,
       packVersion: z.number().int().nonnegative(),
       builtAt: z.string().min(1),
@@ -468,8 +468,9 @@ function makePackSchemas(mode: PackObjMode) {
         ),
       ),
       assets: z.array(PackAsset),
-      // Optional until builders flip to schema 3 (strict stays on literal 2).
-      chronicles: ChroniclesBlock.optional(),
+      // Strict requires chronicles; device keeps optional for schema-2 packs.
+      chronicles:
+        mode === "device" ? ChroniclesBlock.optional() : ChroniclesBlock,
     },
     mode,
   );

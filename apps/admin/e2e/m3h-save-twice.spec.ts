@@ -306,26 +306,26 @@ test.describe("M3h save twice (no doubled text)", () => {
 
     await signIn(page, writer.email, writer.password);
     await page.goto(`/story/characters/${CHAR_RIVER}`);
-    await expect(page.getByLabel("Back story")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByLabel("Card description")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByLabel("Character notes")).toHaveValue("");
-    await expect(page.getByLabel("Back story")).not.toHaveValue("");
+    await expect(page.getByLabel("Card description")).not.toHaveValue("");
 
     const internal = stamp("char-internal");
     const intro = stamp("char-intro");
     const notes = stamp("char-notes");
 
     await fillExact(page, "Internal name", internal);
-    await fillExact(page, "Back story", intro);
+    await fillExact(page, "Card description", intro);
     await fillExact(page, "Character notes", notes);
 
     await saveTwice(page, "Save character");
     await expectExact(page, "Internal name", internal);
-    await expectExact(page, "Back story", intro);
+    await expectExact(page, "Card description", intro);
     await expectExact(page, "Character notes", notes);
 
     await page.reload();
     await expectExact(page, "Internal name", internal);
-    await expectExact(page, "Back story", intro);
+    await expectExact(page, "Card description", intro);
     await expectExact(page, "Character notes", notes);
 
     const rows = await restSelect<{

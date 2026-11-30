@@ -18,6 +18,8 @@ describe("EVENT_NAMES", () => {
     expect(EVENT_NAMES).toContain("fragment_unlocked");
     expect(EVENT_NAMES).toContain("teaser_opened");
     expect(EVENT_NAMES).toContain("chronicle_opened");
+    expect(EVENT_NAMES).toContain("chronicles_card_revealed");
+    expect(EVENT_NAMES).toContain("chronicles_highlight_played");
     expect(EVENT_NAMES).toContain("entry_submitted");
     expect(EVENT_NAMES).not.toContain("fragment_heard");
     expect(EVENT_NAMES).not.toContain("seed_planted");
@@ -26,6 +28,31 @@ describe("EVENT_NAMES", () => {
 });
 
 describe("parseTelemetryEvent", () => {
+  it("accepts chronicles_card_revealed and chronicles_highlight_played", () => {
+    expect(
+      parseTelemetryEvent({
+        v: 1,
+        clientEventId: id,
+        name: "chronicles_card_revealed",
+        occurredAt,
+        props: { character_id: id },
+      }).ok,
+    ).toBe(true);
+    expect(
+      parseTelemetryEvent({
+        v: 1,
+        clientEventId: id,
+        name: "chronicles_highlight_played",
+        occurredAt,
+        props: {
+          character_id: id,
+          fragment_id: id,
+          time_window: "day",
+        },
+      }).ok,
+    ).toBe(true);
+  });
+
   it("accepts a valid fragment_completed", () => {
     const result = parseTelemetryEvent({
       v: EVENT_SCHEMA_VERSION,

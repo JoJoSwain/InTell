@@ -148,7 +148,7 @@ function groveFixture(): GrovePack {
 
 function regionFixture(): RegionPack {
   return RegionPack.parse({
-    schema: 2,
+    schema: 3,
     regionId: "aaaaaaaa-bbbb-4ccc-8ddd-000000000001",
     packVersion: 1,
     builtAt: "2026-06-15T17:00:00.000Z",

@@ -45,12 +45,12 @@ describe("M8 device pack widen (compatibility)", () => {
       uiCues: [],
       assets: [],
     };
-    expect(RegionPack.parse(pack).schema).toBe(2);
+    expect(() => RegionPack.parse(pack)).toThrow();
     expect(RegionPackDevice.parse(pack).schema).toBe(2);
     expect(RegionPackDevice.parse(pack).chronicles).toBeUndefined();
   });
 
-  it("RegionPackDevice accepts schema 3 with chronicles; strict RegionPack still requires 2", () => {
+  it("RegionPack strict and device accept schema 3 with chronicles", () => {
     const pack = {
       schema: 3 as const,
       regionId,
@@ -98,7 +98,7 @@ describe("M8 device pack widen (compatibility)", () => {
         ],
       },
     };
-    expect(() => RegionPack.parse(pack)).toThrow();
+    expect(RegionPack.parse(pack).schema).toBe(3);
     const device = RegionPackDevice.parse(pack);
     expect(device.schema).toBe(3);
     expect(device.chronicles?.characters).toHaveLength(1);

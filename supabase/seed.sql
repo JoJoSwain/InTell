@@ -476,16 +476,21 @@ begin
      'Internal notes: placeholder story thread for M3a seed tests.');
 
   insert into public.characters (
-    id, name, notes, public_name, public_intro, portrait_image_id, status
+    id, name, notes, public_name, public_intro, portrait_image_id, status,
+    has_card, leitmotif_asset_id, leitmotif_description
   ) values
     (c_char_a_id, 'River', 'Internal notes: demo character A',
      '{"en":"River"}'::jsonb,
-     '{"en":"A demo character for tests."}'::jsonb,
-     c_portrait_a_id, 'draft'),
+     '{"en":"River welcomes you to the refuge."}'::jsonb,
+     c_portrait_a_id, 'draft',
+     true, c_asset_motif_day_id,
+     '{"en":"a rising three-note horn call, warm and hopeful"}'::jsonb),
     (c_char_b_id, 'Keeper', 'Internal notes: demo character B',
      '{"en":"Keeper"}'::jsonb,
-     '{"en":"Another demo character for tests."}'::jsonb,
-     c_portrait_b_id, 'draft');
+     '{"en":"Keeper watches from the buildings."}'::jsonb,
+     c_portrait_b_id, 'draft',
+     true, c_asset_motif_night_id,
+     '{"en":"a low reed motif under evening light"}'::jsonb);
 
   ---------------------------------------------------------------------------
   -- Groves (working status draft until publish commit)
@@ -598,7 +603,22 @@ begin
     fragment_id, character_id, introduces, prominence
   ) values
     (c_frag1_id, c_char_a_id, true, 'major'),
-    (c_frag2_id, c_char_b_id, true, 'minor');
+    (c_frag2_id, c_char_b_id, true, 'minor'),
+    (c_frag3_id, c_char_a_id, false, 'minor'),
+    (c_frag4_id, c_char_a_id, false, 'minor'),
+    (c_frag5_id, c_char_b_id, false, 'minor'),
+    (c_frag6_id, c_char_b_id, false, 'minor');
+
+  -- Three highlights each (unique character_id + fragment_id).
+  insert into public.character_highlights (
+    character_id, slot, fragment_id, title
+  ) values
+    (c_char_a_id, 1, c_frag1_id, '{"en":"At the gate"}'::jsonb),
+    (c_char_a_id, 2, c_frag3_id, '{"en":"Along the path"}'::jsonb),
+    (c_char_a_id, 3, c_frag4_id, '{"en":"Among the reeds"}'::jsonb),
+    (c_char_b_id, 1, c_frag2_id, '{"en":"From the buildings"}'::jsonb),
+    (c_char_b_id, 2, c_frag5_id, '{"en":"Keeper waits"}'::jsonb),
+    (c_char_b_id, 3, c_frag6_id, '{"en":"At the ending"}'::jsonb);
 
   ---------------------------------------------------------------------------
   -- Prerequisites

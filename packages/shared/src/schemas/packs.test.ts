@@ -344,10 +344,12 @@ describe("PreviewManifest", () => {
   });
 });
 
-describe("RegionPack schema 2", () => {
-  it("requires timezone, sunReference, and layer timeWindow", () => {
+describe("RegionPack schema 3", () => {
+  const chronicles = { characters: [] as const };
+
+  it("requires timezone, sunReference, chronicles, and layer timeWindow", () => {
     const pack = {
-      schema: 2 as const,
+      schema: 3 as const,
       regionId: "aaaaaaaa-bbbb-4ccc-8ddd-000000000001",
       packVersion: 0,
       builtAt: "2026-06-15T17:00:00.000Z",
@@ -376,16 +378,18 @@ describe("RegionPack schema 2", () => {
       musicZones: [],
       musicCues: [],
       uiCues: [],
+      chronicles,
       assets: [],
     };
     const parsed = RegionPack.parse(pack);
-    expect(parsed.schema).toBe(2);
+    expect(parsed.schema).toBe(3);
     expect(parsed.timezone).toBe("America/Denver");
+    expect(parsed.chronicles.characters).toEqual([]);
   });
 
   it("allows null landcover", () => {
     const pack = {
-      schema: 2 as const,
+      schema: 3 as const,
       regionId: "aaaaaaaa-bbbb-4ccc-8ddd-000000000001",
       packVersion: 0,
       builtAt: "2026-06-15T17:00:00.000Z",
@@ -397,6 +401,7 @@ describe("RegionPack schema 2", () => {
       musicZones: [],
       musicCues: [],
       uiCues: [],
+      chronicles,
       assets: [],
     };
     expect(RegionPack.parse(pack).landcover).toBeNull();
