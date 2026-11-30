@@ -5,6 +5,7 @@
 
 import { z } from "zod";
 import { pushAudioBreadcrumb } from "../session/audioBreadcrumbs";
+import { readLocalTextFile } from "./readLocalText";
 import { ensureTextDecoderUtf16le } from "./textDecoderUtf16le";
 
 /** Matches shared LandcoverGrid — kept local so we never statically import the subpath. */
@@ -68,7 +69,7 @@ export function parseLandcoverGridJson(raw: unknown): LandcoverGrid {
 }
 
 /**
- * Fetch + parse a local landcover JSON asset, then return the 7-cell neighbourhood.
+ * Read + parse a local landcover JSON asset, then return the 7-cell neighbourhood.
  */
 export async function loadLandcoverCellsNear(args: {
   uri: string;
@@ -77,13 +78,9 @@ export async function loadLandcoverCellsNear(args: {
 }): Promise<{ grid: LandcoverGrid; cells: (string | null)[] }> {
   let text: string;
   try {
-    const res = await fetch(args.uri);
-    if (!res.ok) {
-      throw new Error(`landcover fetch ${res.status}`);
-    }
-    text = await res.text();
+    text = await readLocalTextFile(args.uri);
   } catch (err) {
-    pushAudioBreadcrumb("landcover fetch-failed");
+    pushAudioBreadcrumb("landcover read-failed");
     throw err;
   }
 

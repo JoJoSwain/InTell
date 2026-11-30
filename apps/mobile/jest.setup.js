@@ -43,6 +43,16 @@ jest.mock("expo-haptics", () => ({
   ImpactFeedbackStyle: { Light: "light" },
 }));
 
+jest.mock("expo-file-system/legacy", () => ({
+  EncodingType: { UTF8: "utf8" },
+  readAsStringAsync: jest.fn(async () => {
+    throw new Error("expo-file-system mock: no file");
+  }),
+  getInfoAsync: jest.fn(async () => ({ exists: false })),
+  writeAsStringAsync: jest.fn(async () => undefined),
+  documentDirectory: "file:///mock-docs/",
+}));
+
 jest.mock("expo-crypto", () => ({
   CryptoDigestAlgorithm: { SHA256: "SHA-256" },
   digestStringAsync: jest.fn(async (_alg, value) => {

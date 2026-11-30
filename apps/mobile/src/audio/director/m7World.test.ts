@@ -227,6 +227,7 @@ function packedFrom(g: GrovePack, r: RegionPack): PackedSession {
     assetUris: {},
     grovePacks: { [g.groveId]: g as PackedSession["grovePacks"][string] },
     regionPacks: { [r.regionId]: r as PackedSession["regionPacks"][string] },
+    hasChimeCue: false,
   };
 }
 

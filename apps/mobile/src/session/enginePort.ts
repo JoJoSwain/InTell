@@ -52,6 +52,11 @@ export type ExploringEngine = Omit<AudioEngine, "onRemoteCommand"> & {
   getOutputLevelDb?: () => number | null;
   /** MOB-7: true once the AudioContext has been created. */
   isContextStarted?: () => boolean;
-  /** Live AudioContext.sampleRate for decode / engineCaps (C1). */
+  /** Create AudioContext if needed (exploring / world build). */
+  ensureAudioContext?: () => void;
+  /**
+   * Live AudioContext.sampleRate for decode / engineCaps (C1 / R1).
+   * Must not invent a hard-coded 48000 — ensure the context first.
+   */
   getContextSampleRate?: () => number;
 };

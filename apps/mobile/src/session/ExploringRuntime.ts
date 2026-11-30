@@ -17,6 +17,7 @@ import {
   resumePointMs,
   type AudioRoute,
   type DirectorSessionEffect,
+  type DirectorSettings,
   type DirectorState,
   type SessionEvent,
   type SessionState,
@@ -37,6 +38,7 @@ import type { LocationService } from "../location/LocationService";
 import { applyDirectorCommands } from "../audio/director/applyDirectorCommands";
 import {
   M7WorldCache,
+  buildNarrationFallbackWorld,
   m7DirectorSettings,
   type M7WorldRequest,
 } from "../audio/director/m7World";
@@ -57,9 +59,14 @@ import { stepSession, withSessionId } from "./sessionShell";
 import {
   ACCESSIBLE_TRIGGER_KEY,
   BEACONS_ENABLED_KEY,
+  CHIME_ON_KEY,
   DEFAULT_EXPLORING_SETTINGS,
+  HUSH_ON_KEY,
   LOCATION_AVAILABLE_KEY,
+  MUSIC_GAIN_DB_KEY,
+  SURROUNDINGS_GAIN_DB_KEY,
   parseBoolKv,
+  parseGainDbKv,
   type ExploringSettings,
 } from "./settingsKeys";
 import { buildPackedSession, type PackedSession } from "./sessionWorld";
@@ -161,6 +168,8 @@ export class ExploringRuntime {
   private audioClockRunCount = 0;
   /** Cached pack→DirectorWorld (rebuild / landcover patch). */
   private readonly m7World = new M7WorldCache();
+  /** Last live context rate — used if a later ensure fails (never invent 48000). */
+  private lastContextSampleRate: number | null = null;
 
   constructor(private readonly deps: ExploringRuntimeDeps) {
     this.director = initialDirectorState({
@@ -172,23 +181,60 @@ export class ExploringRuntime {
   }
 
   /**
-   * Live AudioContext.sampleRate for engineCaps + decode (C1 — never hard-code 48000).
+   * Ensure AudioContext, then read its sampleRate. Never throws into a director
+   * step; never invents 48000 (C1 / R1). Returns null only if both ensure and
+   * a prior successful rate are unavailable.
    */
-  private contextSampleRate(): number {
-    const engine = this.deps.engine as ExploringEngine & {
-      getContextSampleRate?: () => number;
-    };
-    const rate = engine.getContextSampleRate?.();
-    if (rate == null || !(rate > 0)) {
-      throw new Error("AudioContext sampleRate unavailable");
+  private resolveContextSampleRate(): number | null {
+    try {
+      this.deps.engine.ensureAudioContext?.();
+    } catch {
+      pushAudioBreadcrumb("ensure-audio-context-failed");
     }
-    return rate;
+    try {
+      const rate = this.deps.engine.getContextSampleRate?.();
+      if (rate != null && rate > 0) {
+        this.lastContextSampleRate = rate;
+        return rate;
+      }
+    } catch {
+      pushAudioBreadcrumb("context-sample-rate-failed");
+    }
+    if (this.lastContextSampleRate != null && this.lastContextSampleRate > 0) {
+      return this.lastContextSampleRate;
+    }
+    pushAudioBreadcrumb("director-world-no-sample-rate");
+    return null;
   }
 
   private async directorWorld(groveId: string) {
     if (!this.packed) {
-      throw new Error("directorWorld without packed session");
+      pushAudioBreadcrumb("director-world-no-packed");
+      // Keep the session alive (R1: never throw here).
+      return {
+        groveId,
+        timeZone: "UTC",
+        allowsSpeakerWildlife: false,
+        hushIntervalMin: 7,
+        depthBloomTextureM: 15,
+        fragments: [],
+        musicCues: [],
+        ambienceZones: [],
+        ambienceProfiles: [],
+        classToProfile: new Map(),
+        landcoverCells: [null, null, null, null, null, null, null],
+        motifDaySha: null,
+        motifNightSha: null,
+        groveBeaconByTier: {},
+        hushListenSha: null,
+        engineCaps: {
+          canStreamBeds: false,
+          narrationDecodeHz: this.lastContextSampleRate ?? 0,
+        },
+      };
     }
+    const rate = this.resolveContextSampleRate();
+    const narrationDecodeHz = rate ?? this.lastContextSampleRate ?? 0;
     const regionId = this.packed.grovePacks[groveId]?.regionId;
     const region = regionId ? this.packed.regionPacks[regionId] : undefined;
     const gridSha = region?.landcover?.gridSha ?? null;
@@ -203,11 +249,21 @@ export class ExploringRuntime {
       groveId,
       timeWindow: this.lastWindow ?? this.packed.world.timeWindow,
       settings: this.director.settings,
-      narrationDecodeHz: this.contextSampleRate(),
+      narrationDecodeHz,
       listener,
       landcoverUri,
     };
-    return this.m7World.getWorld(req);
+    try {
+      return await this.m7World.getWorld(req);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "failed";
+      pushAudioBreadcrumb(`director-world-failed ${message}`);
+      return buildNarrationFallbackWorld(
+        this.packed,
+        groveId,
+        narrationDecodeHz,
+      );
+    }
   }
 
   getSession(): SessionState {
@@ -221,6 +277,16 @@ export class ExploringRuntime {
   /** Engine held by this runtime (tests: singleton remount). */
   getEngine(): ExploringEngine {
     return this.deps.engine;
+  }
+
+  /** Settings UI: show Chime only when a region pack carries a chime/arrival cue. */
+  hasChimeCueForSettings(): boolean {
+    return this.packed?.hasChimeCue === true;
+  }
+
+  /** Tests: current director settings after kv reload. */
+  getDirectorSettingsForTest(): DirectorSettings {
+    return this.director.settings;
   }
 
   /** Who owns the current pause (`null` when not paused by ownership). Tests. */
@@ -280,7 +346,7 @@ export class ExploringRuntime {
       wallAtMs: Date.now(),
       dayKey: localDayKey(new Date(), this.packed?.timeZone ?? "UTC"),
     });
-    const settings = m7DirectorSettings(this.director.settings.route);
+    const settings = this.directorSettingsFromKv(this.director.settings.route);
     // F1: engine is empty after a real process restart — reset emitted mix so
     // the next step re-emits playNarration; clear suspended so loads aren't blocked.
     this.director = {
@@ -329,7 +395,11 @@ export class ExploringRuntime {
 
     // C1: resume while exploring — restart the session clock
     if (this.session.phase === "exploring") {
-      this.deps.engine.startSessionClock();
+      try {
+        this.deps.engine.startSessionClock();
+      } catch {
+        pushAudioBreadcrumb("start-session-clock-failed");
+      }
     }
 
     if (this.session.phase === "idle") {
@@ -439,7 +509,10 @@ export class ExploringRuntime {
       wallAtMs: Date.now(),
       dayKey: localDayKey(new Date(), this.packed?.timeZone ?? "UTC"),
     });
-    this.director = { ...this.director, settings: m7DirectorSettings() };
+    this.director = {
+      ...this.director,
+      settings: this.directorSettingsFromKv(),
+    };
     this.m7World.clear();
     this.narrationVoiceId = null;
     this.pauseOwner = null;
@@ -565,6 +638,27 @@ export class ExploringRuntime {
     await this.serial(() => this.reloadSettingsNow());
   }
 
+  /** kv exploring + audio → DirectorSettings (route preserved). */
+  private directorSettingsFromKv(
+    route: DirectorSettings["route"] = this.director.settings.route,
+  ): DirectorSettings {
+    const base = m7DirectorSettings(route);
+    return {
+      ...base,
+      hushOn: this.settings.hushOn,
+      beaconsEnabled: this.settings.beaconsEnabled,
+      chimeOn: this.settings.chimeOn,
+      busGainDb: {
+        ...base.busGainDb,
+        music: this.settings.musicGainDb,
+        surroundings: this.settings.surroundingsGainDb,
+      },
+      // §9.6: no battery/thermal signal in B1 — stay false (propose expo-battery).
+      batterySaver: false,
+      thermal: false,
+    };
+  }
+
   private async reloadSettingsNow(): Promise<void> {
     const accessible = parseBoolKv(
       await getKv(this.deps.db, ACCESSIBLE_TRIGGER_KEY),
@@ -580,13 +674,37 @@ export class ExploringRuntime {
     const locationAvailable = userWantsLocation && permitted;
     const beaconsEnabled = parseBoolKv(
       await getKv(this.deps.db, BEACONS_ENABLED_KEY),
-      false,
+      DEFAULT_EXPLORING_SETTINGS.beaconsEnabled,
+    );
+    const hushOn = parseBoolKv(
+      await getKv(this.deps.db, HUSH_ON_KEY),
+      DEFAULT_EXPLORING_SETTINGS.hushOn,
+    );
+    const chimeOn = parseBoolKv(
+      await getKv(this.deps.db, CHIME_ON_KEY),
+      DEFAULT_EXPLORING_SETTINGS.chimeOn,
+    );
+    const musicGainDb = parseGainDbKv(
+      await getKv(this.deps.db, MUSIC_GAIN_DB_KEY),
+      DEFAULT_EXPLORING_SETTINGS.musicGainDb,
+    );
+    const surroundingsGainDb = parseGainDbKv(
+      await getKv(this.deps.db, SURROUNDINGS_GAIN_DB_KEY),
+      DEFAULT_EXPLORING_SETTINGS.surroundingsGainDb,
     );
     this.settings = {
       ...DEFAULT_EXPLORING_SETTINGS,
       accessibleTrigger: accessible,
       locationAvailable,
       beaconsEnabled,
+      hushOn,
+      chimeOn,
+      musicGainDb,
+      surroundingsGainDb,
+    };
+    this.director = {
+      ...this.director,
+      settings: this.directorSettingsFromKv(this.director.settings.route),
     };
     if (this.packed) {
       this.packed = {
@@ -960,7 +1078,11 @@ export class ExploringRuntime {
 
     // C1: start silent session clock when we become exploring
     if (this.session.phase === "exploring" && !wasExploring) {
-      this.deps.engine.startSessionClock();
+      try {
+        this.deps.engine.startSessionClock();
+      } catch {
+        pushAudioBreadcrumb("start-session-clock-failed");
+      }
     }
 
     await applySessionEffects(result.effects, {
@@ -1645,7 +1767,7 @@ export class ExploringRuntime {
       this.director,
       {
         type: "settings",
-        settings: { route },
+        settings: { ...this.directorSettingsFromKv(route), route },
         audioSec: this.safeAudioSec(),
         wallAtMs: Date.now(),
       },

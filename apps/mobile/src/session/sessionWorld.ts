@@ -15,7 +15,7 @@ import {
   type UnlockRow,
 } from "@intell/shared";
 import type { PackRow } from "../db/repos";
-import type { ExploringSettings } from "./settingsKeys";
+import { regionHasChimeCue, type ExploringSettings } from "./settingsKeys";
 
 export type NarrationAsset = {
   sha: string;
@@ -55,6 +55,8 @@ export type PackedSession = {
   grovePacks: Record<string, GrovePackParsed>;
   /** Installed region packs by region id. */
   regionPacks: Record<string, RegionPackParsed>;
+  /** True when any installed region has an arrival/chime uiCue. */
+  hasChimeCue: boolean;
 };
 
 function currentRevision(fragmentId: string, revisions: GrovePackParsed["revisions"]) {
@@ -213,5 +215,8 @@ export function buildPackedSession(args: {
     assetUris: args.assetUris ?? {},
     grovePacks,
     regionPacks,
+    hasChimeCue: Object.values(regionPacks).some((r) =>
+      regionHasChimeCue(r.uiCues),
+    ),
   };
 }

@@ -48,8 +48,16 @@ export type CommandApplyDeps = {
 
 type VoiceMap = Map<string, VoiceHandle | LoopGroupHandle>;
 
+/** Tracks bed buffer shas by director voice id for post-crossfade unload. */
+const bedShaByVoiceId = new Map<string, string>();
+
 function sha8(sha: string | undefined): string {
   return sha && sha.length > 0 ? sha.slice(0, 8) : "";
+}
+
+/** Test helper — clear bed-sha tracking between suites. */
+export function resetBedShaTrackingForTests(): void {
+  bedShaByVoiceId.clear();
 }
 
 function breadcrumbApplied(command: DirectorCommand): void {
@@ -238,6 +246,9 @@ export async function applyDirectorCommands(
           const from = command.fromId
             ? (next.get(command.fromId) as VoiceHandle | undefined) ?? null
             : null;
+          const fromSha = command.fromId
+            ? bedShaByVoiceId.get(command.fromId)
+            : undefined;
           const voice = deps.engine.crossfadeBed(command.bus, from, handle, {
             gainDb: command.gainDb,
             fadeMs: command.fadeMs,
@@ -245,6 +256,16 @@ export async function applyDirectorCommands(
             loopEndMs: command.loopEndMs,
           });
           next.set(command.id, voice);
+          bedShaByVoiceId.set(command.id, command.toSha);
+          // B1: unload the previous bed PCM after the crossfade settles.
+          if (fromSha && fromSha !== command.toSha) {
+            const unloadAfterMs = Math.max(50, command.fadeMs + 50);
+            const shaToUnload = fromSha;
+            setTimeout(() => {
+              deps.engine.invalidateBuffer?.(shaToUnload);
+              pushAudioBreadcrumb(`bed-unload ${sha8(shaToUnload)}`);
+            }, unloadAfterMs);
+          }
           breadcrumbApplied(command);
           break;
         }

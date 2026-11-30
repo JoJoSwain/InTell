@@ -13,8 +13,10 @@ import {
 } from "@intell/shared";
 import {
   getLandcoverApi,
+  parseLandcoverGridJson,
   type LandcoverGrid,
 } from "../landcover/loadLandcoverCells";
+import { readLocalTextFile } from "../landcover/readLocalText";
 import { pushAudioBreadcrumb } from "../session/audioBreadcrumbs";
 import type {
   FragmentPackMeta,
@@ -163,9 +165,12 @@ type CacheEntry = {
  */
 export class M7WorldCache {
   private entry: CacheEntry | null = null;
+  /** N2: failed grid loads — try once per session per sha, then zone-only. */
+  private failedGridShas = new Set<string>();
 
   clear(): void {
     this.entry = null;
+    this.failedGridShas.clear();
   }
 
   async getWorld(req: M7WorldRequest): Promise<DirectorWorld> {
@@ -201,20 +206,21 @@ export class M7WorldCache {
     const api = await getLandcoverApi();
 
     let grid = req.landcoverGrid ?? this.entry?.grid ?? null;
+    const gridSha = region.landcover?.gridSha ?? null;
     if (
       !grid &&
-      region.landcover?.gridSha &&
-      req.landcoverUri
+      gridSha &&
+      req.landcoverUri &&
+      !this.failedGridShas.has(gridSha)
     ) {
       try {
-        const res = await fetch(req.landcoverUri);
-        if (!res.ok) throw new Error(`status ${res.status}`);
-        const { parseLandcoverGridJson } = await import(
-          "../landcover/loadLandcoverCells"
-        );
-        grid = parseLandcoverGridJson(JSON.parse(await res.text()) as unknown);
+        const text = await readLocalTextFile(req.landcoverUri);
+        grid = parseLandcoverGridJson(JSON.parse(text) as unknown);
       } catch {
-        pushAudioBreadcrumb("landcover grid-load-failed");
+        this.failedGridShas.add(gridSha);
+        pushAudioBreadcrumb(
+          `landcover grid-load-failed ${gridSha.slice(0, 8)}`,
+        );
         grid = null;
       }
     }

@@ -249,9 +249,9 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
 
   /**
    * Create (once) and return the AudioContext. Called from exploring session
-   * start and narration play — never from app launch `init`.
+   * start, world build, and narration play — never from app launch `init`.
    */
-  private ensureAudioContext(): AudioContext {
+  ensureAudioContext(): AudioContext {
     if (this.disposed) throw new Error("AudioEngine disposed");
     if (this.context) return this.context;
 
@@ -588,9 +588,12 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     this.inflightLoads.delete(sha);
   }
 
-  /** AudioContext.sampleRate (typically 48000). Unstarted → 48000 guess. */
+  /**
+   * Live AudioContext.sampleRate. Ensures the context exists first — never a
+   * hard-coded 48000 fallback (C1 / R1).
+   */
   getContextSampleRate(): number {
-    return this.context?.sampleRate ?? 48_000;
+    return this.ensureAudioContext().sampleRate;
   }
 
   /** Decoded buffer sampleRate for a sha, if still cached. */
@@ -1640,8 +1643,11 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
       this.heartbeatIds.delete(voiceId);
     }
 
-    const sampleRate = this.context?.sampleRate ?? 48_000;
-    const quantumMs = Math.max(5, Math.ceil((1000 * 128) / sampleRate));
+    const sampleRate = this.context?.sampleRate;
+    const quantumMs =
+      sampleRate != null && sampleRate > 0
+        ? Math.max(5, Math.ceil((1000 * 128) / sampleRate))
+        : 10;
     const delayMs = reason === "ended" ? 0 : quantumMs;
     const disconnect = () => {
       try {
