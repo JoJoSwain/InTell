@@ -166,13 +166,27 @@ function LogoStack({
     >
       <Image
         source={blueShape}
-        style={[StyleSheet.absoluteFill, { tintColor: shapeTint }]}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: box.width,
+          height: box.height,
+          tintColor: shapeTint,
+        }}
         resizeMode="stretch"
         accessibilityIgnoresInvertColors
       />
       <Image
         source={lettersSource}
-        style={[StyleSheet.absoluteFill, { tintColor: lettersTint }]}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: box.width,
+          height: box.height,
+          tintColor: lettersTint,
+        }}
         resizeMode="stretch"
         accessibilityIgnoresInvertColors
       />
@@ -193,13 +207,27 @@ function ReducedLogo({ box }: { box: ReturnType<typeof logoBoxLayout> }) {
     >
       <Image
         source={blueShape}
-        style={[StyleSheet.absoluteFill, { tintColor: DEEP_BLUE }]}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: box.width,
+          height: box.height,
+          tintColor: DEEP_BLUE,
+        }}
         resizeMode="stretch"
         accessibilityIgnoresInvertColors
       />
       <Image
         source={letters}
-        style={[StyleSheet.absoluteFill, { tintColor: "#FFFFFF" }]}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: box.width,
+          height: box.height,
+          tintColor: "#FFFFFF",
+        }}
         resizeMode="stretch"
         accessibilityIgnoresInvertColors
       />
