@@ -35,10 +35,27 @@ export const strings = {
   devData: "Data layer",
   devAudio: "Audio spike",
   devWordmark: "dev",
+  /** Interim welcome (M5d); Ashley replaces art in worksheet 6.3. */
+  welcomeBrand: "InTell",
+  welcomeSkip: "Skip",
+  welcomeCard1: "Stories live in places. Walk to them to hear them.",
+  welcomeCard2: "Free, no account, and it works offline.",
+  welcomeContinue: "Continue",
+  welcomeDone: "Begin",
   /** Interim, until worksheet 6.4 replaces this explainer. */
   locationExplainer:
     "This app uses your location while it is open, so a story can start when you arrive. Your location stays on this phone.",
   locationContinue: "Continue",
+  locationRetry:
+    "Location is off. Stories start when you arrive — you can allow location to try again.",
+  locationRetryAction: "Allow location",
+  emptyStateTitle: "Find a place in story",
+  emptyStateBody: "Install a grove to see its stories on the map, then walk there to hear them.",
+  emptyStateLoading: "Loading places…",
+  emptyStateNoIndex: "No groves are available to install yet.",
+  emptyStateRefresh: "Try again",
+  emptyStateInstall: "Install",
+  emptyStateInstallFailed: "Couldn't install that grove. Try again.",
   recenter: "Recenter on your location",
   settingsButton: "Settings",
   groveChip: "Grove",
