@@ -40,6 +40,10 @@ function addRegion(pack: RegionPack, out: Set<string>): void {
     for (const stem of cue.stems) add(out, stem.assetSha);
   }
   for (const cue of pack.uiCues) add(out, cue.assetSha);
+  for (const character of pack.chronicles?.characters ?? []) {
+    add(out, character.portraitSha);
+    add(out, character.leitmotifSha);
+  }
   for (const asset of pack.assets) add(out, asset.sha);
 }
 
@@ -48,7 +52,8 @@ function isPreview(pack: PackManifest): pack is PreviewManifest {
 }
 
 function isRegion(pack: PackManifest): pack is RegionPack {
-  return pack.schema === 2;
+  // Schema 2 today; device parsers already accept 3 (M8) before builders flip.
+  return pack.schema === 2 || pack.schema === 3;
 }
 
 /** Every asset sha this pack references, unique and sorted. */

@@ -101,7 +101,7 @@ test.describe("M3e story fields", () => {
 
     // Character page
     await page.goto(`/story/characters/${CHAR_RIVER}`);
-    await expect(page.getByLabel("Back story")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByLabel("Card description")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(/Portrait \(required to release\)/)).toBeVisible();
     await expect(page.getByLabel("Home grove")).toBeVisible();
     const home = page.getByLabel("Home grove");

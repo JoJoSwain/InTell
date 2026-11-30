@@ -144,14 +144,14 @@ isOneToOne: false
                   ]
                 },"characters": {
                   Row: {
-                    "created_at": string,"home_grove_id": string | null,"id": string,"name": string,"notes": string | null,"portrait_image_id": string | null,"public_intro": NonNullable<Json>,"public_name": NonNullable<Json>,"status": Database["public"]['Enums']["publish_status"],"updated_at": string,"fn_check_character_local": Json | null
+                    "created_at": string,"has_card": boolean,"home_grove_id": string | null,"id": string,"leitmotif_asset_id": string | null,"leitmotif_description": NonNullable<Json>,"name": string,"notes": string | null,"portrait_image_id": string | null,"public_intro": NonNullable<Json>,"public_name": NonNullable<Json>,"status": Database["public"]['Enums']["publish_status"],"updated_at": string,"fn_check_character_local": Json | null
                   }
                   ComputedFields: "fn_check_character_local"
                   Insert: {
-                    "created_at"?: string,"home_grove_id"?: string | null,"id"?: string,"name": string,"notes"?: string | null,"portrait_image_id"?: string | null,"public_intro"?: NonNullable<Json>,"public_name"?: NonNullable<Json>,"status"?: Database["public"]['Enums']["publish_status"],"updated_at"?: string
+                    "created_at"?: string,"has_card"?: boolean,"home_grove_id"?: string | null,"id"?: string,"leitmotif_asset_id"?: string | null,"leitmotif_description"?: NonNullable<Json>,"name": string,"notes"?: string | null,"portrait_image_id"?: string | null,"public_intro"?: NonNullable<Json>,"public_name"?: NonNullable<Json>,"status"?: Database["public"]['Enums']["publish_status"],"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"home_grove_id"?: string | null,"id"?: string,"name"?: string,"notes"?: string | null,"portrait_image_id"?: string | null,"public_intro"?: NonNullable<Json>,"public_name"?: NonNullable<Json>,"status"?: Database["public"]['Enums']["publish_status"],"updated_at"?: string
+                    "created_at"?: string,"has_card"?: boolean,"home_grove_id"?: string | null,"id"?: string,"leitmotif_asset_id"?: string | null,"leitmotif_description"?: NonNullable<Json>,"name"?: string,"notes"?: string | null,"portrait_image_id"?: string | null,"public_intro"?: NonNullable<Json>,"public_name"?: NonNullable<Json>,"status"?: Database["public"]['Enums']["publish_status"],"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -159,6 +159,12 @@ isOneToOne: false
       columns: ["home_grove_id"]
 isOneToOne: false
       referencedRelation: "groves"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "characters_leitmotif_asset_id_fkey"
+      columns: ["leitmotif_asset_id"]
+isOneToOne: false
+      referencedRelation: "audio_assets"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "characters_portrait_image_id_fkey"
@@ -274,16 +280,42 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"fragment_characters": {
+                },"character_highlights": {
                   Row: {
-                    "card_line": NonNullable<Json>,"character_id": string,"fragment_id": string,"introduces": boolean,"prominence": Database["public"]['Enums']["character_prominence"]
+                    "character_id": string,"fragment_id": string,"slot": number,"title": NonNullable<Json>
                   }
                   ComputedFields: never
                   Insert: {
-                    "card_line"?: NonNullable<Json>,"character_id": string,"fragment_id": string,"introduces"?: boolean,"prominence"?: Database["public"]['Enums']["character_prominence"]
+                    "character_id": string,"fragment_id": string,"slot": number,"title"?: NonNullable<Json>
                   }
                   Update: {
-                    "card_line"?: NonNullable<Json>,"character_id"?: string,"fragment_id"?: string,"introduces"?: boolean,"prominence"?: Database["public"]['Enums']["character_prominence"]
+                    "character_id"?: string,"fragment_id"?: string,"slot"?: number,"title"?: NonNullable<Json>
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "character_highlights_character_id_fkey"
+      columns: ["character_id"]
+isOneToOne: false
+      referencedRelation: "characters"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "character_highlights_fragment_id_fkey"
+      columns: ["fragment_id"]
+isOneToOne: false
+      referencedRelation: "fragments"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"fragment_characters": {
+                  Row: {
+                    "character_id": string,"fragment_id": string,"introduces": boolean,"prominence": Database["public"]['Enums']["character_prominence"]
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "character_id": string,"fragment_id": string,"introduces"?: boolean,"prominence"?: Database["public"]['Enums']["character_prominence"]
+                  }
+                  Update: {
+                    "character_id"?: string,"fragment_id"?: string,"introduces"?: boolean,"prominence"?: Database["public"]['Enums']["character_prominence"]
                   }
                   Relationships: [
                     {
@@ -1145,6 +1177,9 @@ isOneToOne: false
                            },
 "fn_revision_is_playable":
 { Args: { "p_revision_id": string }; Returns: boolean
+                           },
+"fn_set_character_highlights":
+{ Args: { "p_character_id": string,"p_highlights": Json }; Returns: undefined
                            },
 "fn_set_fragment_characters":
 { Args: { "p_fragment_id": string,"p_links": Json }; Returns: undefined

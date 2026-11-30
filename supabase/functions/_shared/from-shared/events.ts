@@ -64,6 +64,14 @@ export const eventPropsSchemas = {
   route_changed: z.object({ route: AudioRoute }).strict(),
   chronicle_opened: emptyProps,
   character_opened: z.object({ character_id: Uuid }).strict(),
+  chronicles_card_revealed: z.object({ character_id: Uuid }).strict(),
+  chronicles_highlight_played: z
+    .object({
+      character_id: Uuid,
+      fragment_id: Uuid,
+      time_window: TimeWindow,
+    })
+    .strict(),
   replay_played: z
     .object({
       scope: z.literal("fragment"),

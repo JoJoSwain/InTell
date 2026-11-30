@@ -328,10 +328,11 @@ describe.sequential("M3a pack integration", () => {
     }
   });
 
-  it("region pack validates (schema 2, seed landcover present)", async () => {
+  it("region pack validates (schema 3, seed landcover present)", async () => {
     const { pack } = await fetchLiveRegionPack();
     const parsed = RegionPack.parse(pack);
-    expect(parsed.schema).toBe(2);
+    expect(parsed.schema).toBe(3);
+    expect(parsed.chronicles.characters.length).toBeGreaterThan(0);
     // M7-A1 seeds a synthetic local landcover grid (not NLCD / not Replaceplace).
     expect(parsed.landcover?.gridSha).toBe(
       "9d2c2a358bcd4e6dfd0dfb40f56c692ba1ee6ed9d134dc91722c6cdc42ef00e8",
@@ -341,6 +342,178 @@ describe.sequential("M3a pack integration", () => {
       true,
     );
   });
+
+  it("M8 chronicles: meetable carded characters, intro order, retired kept, draft omitted", async () => {
+    const rebuild = await invoke("build-pack", {
+      region_id: DEMO.regionId,
+      reason: "m8-chronicles",
+    });
+    expect(rebuild.ok).toBe(true);
+    await drainJobs();
+
+    const { pack } = await fetchLiveRegionPack();
+    const parsed = RegionPack.parse(pack);
+    expect(parsed.schema).toBe(3);
+    const chars = parsed.chronicles.characters;
+    expect(chars.map((c) => c.id)).toContain(DEMO.charRiverId);
+    const river = chars.find((c) => c.id === DEMO.charRiverId)!;
+    expect(river.cardDescription.en).toBeTruthy();
+    expect(river.highlights.length).toBeGreaterThan(0);
+    expect(river.portraitSha).toBeTruthy();
+    const riverIdx = chars.findIndex((c) => c.id === DEMO.charRiverId);
+    const keeperIdx = chars.findIndex(
+      (c) => c.id === "aaaaaaaa-bbbb-4ccc-8ddd-000000000021",
+    );
+    if (keeperIdx >= 0) expect(riverIdx).toBeLessThan(keeperIdx);
+
+    // C1: mark a highlight fragment retired in its published snapshot; omit a draft one.
+    const { data: frag4Snap } = await svc
+      .from("published_snapshots")
+      .select("data")
+      .eq("entity", "fragment")
+      .eq("entity_id", DEMO.frag4Id)
+      .single();
+    const frag4Data = frag4Snap!.data as Record<string, unknown>;
+    await svc.from("published_snapshots").upsert(
+      {
+        entity: "fragment",
+        entity_id: DEMO.frag4Id,
+        release_id: DEMO.publishedReleaseId,
+        data: { ...frag4Data, status: "retired" },
+        published_at: new Date().toISOString(),
+      },
+      { onConflict: "entity,entity_id" },
+    );
+
+    const draftFragId = "aaaaaaaa-bbbb-4ccc-8ddd-ffff000008a1";
+    const { data: charSnap } = await svc
+      .from("published_snapshots")
+      .select("data")
+      .eq("entity", "character")
+      .eq("entity_id", DEMO.charRiverId)
+      .single();
+    const charData = charSnap!.data as {
+      highlights?: { slot: number; fragmentId: string; title: { en: string } }[];
+    };
+    await svc.from("published_snapshots").upsert(
+      {
+        entity: "character",
+        entity_id: DEMO.charRiverId,
+        release_id: DEMO.publishedReleaseId,
+        data: {
+          ...charData,
+          highlights: [
+            {
+              slot: 1,
+              fragmentId: DEMO.frag1Id,
+              title: { en: "At the gate" },
+            },
+            {
+              slot: 2,
+              fragmentId: DEMO.frag4Id,
+              title: { en: "Among the reeds" },
+            },
+            {
+              slot: 3,
+              fragmentId: draftFragId,
+              title: { en: "Draft only" },
+            },
+          ],
+        },
+        published_at: new Date().toISOString(),
+      },
+      { onConflict: "entity,entity_id" },
+    );
+    // Draft fragment snapshot (status draft) so builder can see it and omit it.
+    await svc.from("published_snapshots").upsert(
+      {
+        entity: "fragment",
+        entity_id: draftFragId,
+        release_id: DEMO.publishedReleaseId,
+        data: {
+          id: draftFragId,
+          groveId: DEMO.groveId,
+          tier: "leaf",
+          isEnding: false,
+          title: { en: "draft" },
+          teaser: { en: "draft teaser" },
+          location: { type: "Point", coordinates: [-111.928, 40.961] },
+          visibility: "standard",
+          storyOrder: 990,
+          status: "draft",
+          requires: [],
+          threadIds: [],
+          characters: [],
+        },
+        published_at: new Date().toISOString(),
+      },
+      { onConflict: "entity,entity_id" },
+    );
+
+    const rebuild2 = await invoke("build-pack", {
+      region_id: DEMO.regionId,
+      reason: "m8-chronicles-c1",
+    });
+    expect(rebuild2.ok).toBe(true);
+    await drainJobs();
+
+    const after = RegionPack.parse((await fetchLiveRegionPack()).pack);
+    const riverAfter = after.chronicles.characters.find(
+      (c) => c.id === DEMO.charRiverId,
+    )!;
+    expect(
+      riverAfter.highlights.find((h) => h.fragmentId === DEMO.frag4Id)?.retired,
+    ).toBe(true);
+    expect(
+      riverAfter.highlights.some((h) => h.fragmentId === draftFragId),
+    ).toBe(false);
+
+    // Restore snapshots for later tests
+    await svc.from("published_snapshots").upsert(
+      {
+        entity: "fragment",
+        entity_id: DEMO.frag4Id,
+        release_id: DEMO.publishedReleaseId,
+        data: { ...frag4Data, status: "published" },
+        published_at: new Date().toISOString(),
+      },
+      { onConflict: "entity,entity_id" },
+    );
+    await svc
+      .from("published_snapshots")
+      .delete()
+      .eq("entity", "fragment")
+      .eq("entity_id", draftFragId);
+  }, 180_000);
+
+  it("M8 C2: publishing a carded character enqueues region rebuild_pack", async () => {
+    const releaseId = "aaaaaaaa-bbbb-4ccc-8ddd-ffff000008b1";
+    await svc.from("releases").upsert({
+      id: releaseId,
+      name: "M8 C2 region rebuild",
+      status: "draft",
+    });
+    await svc.from("release_items").delete().eq("release_id", releaseId);
+    await svc.from("release_items").insert({
+      release_id: releaseId,
+      entity: "character",
+      entity_id: DEMO.charRiverId,
+    });
+
+    const { data: commit, error } = await svc.rpc("fn_publish_commit", {
+      p_release_id: releaseId,
+    });
+    expect(error).toBeNull();
+    expect((commit as { ok?: boolean })?.ok).toBe(true);
+
+    const { data: jobs } = await svc
+      .from("jobs")
+      .select("id, payload")
+      .eq("kind", "rebuild_pack")
+      .contains("payload", { region_id: DEMO.regionId, release_id: releaseId });
+    expect((jobs ?? []).length).toBeGreaterThan(0);
+    await drainJobs();
+  }, 120_000);
 
   it("region pack carries landcover.gridSha after sha upload + rebuild", async () => {
     const gridJson = JSON.stringify({

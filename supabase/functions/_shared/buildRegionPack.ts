@@ -274,10 +274,156 @@ export async function assembleRegionPackObject(
     }
   }
 
+  // M8 Chronicles: meetable carded characters whose home grove is in this region.
+  const { data: regionGroves } = await client
+    .from("groves")
+    .select("id")
+    .eq("region_id", regionId);
+  const groveIdsInRegion = new Set((regionGroves ?? []).map((g) => String(g.id)));
+
+  const { data: fragSnapRows } = await client
+    .from("published_snapshots")
+    .select("data, published_at")
+    .eq("entity", "fragment");
+  type FragInfo = {
+    id: string;
+    groveId: string;
+    storyOrder: number;
+    status: string;
+    teaser: Record<string, string>;
+    characters: { characterId: string; introduces: boolean }[];
+  };
+  const fragById = new Map<string, FragInfo>();
+  for (const row of fragSnapRows ?? []) {
+    const f = parseSnapshot("fragment", row.data);
+    watermarks.push(row.published_at);
+    fragById.set(f.id, {
+      id: f.id,
+      groveId: f.groveId,
+      storyOrder: f.storyOrder,
+      status: f.status,
+      teaser: f.teaser as Record<string, string>,
+      characters: f.characters.map((c) => ({
+        characterId: c.characterId,
+        introduces: c.introduces,
+      })),
+    });
+  }
+
+  const { data: charSnapRows } = await client
+    .from("published_snapshots")
+    .select("data, published_at")
+    .eq("entity", "character");
+
+  type ChronicleCandidate = {
+    sortStoryOrder: number;
+    sortFragId: string;
+    entry: Record<string, unknown>;
+  };
+  const chronicleCandidates: ChronicleCandidate[] = [];
+
+  for (const row of charSnapRows ?? []) {
+    const c = parseSnapshot("character", row.data);
+    if (c.status !== "published") continue;
+    if (!c.hasCard) continue;
+    if (!c.homeGroveId || !groveIdsInRegion.has(c.homeGroveId)) continue;
+
+    const introFrags = [...fragById.values()]
+      .filter(
+        (f) =>
+          f.status === "published" &&
+          f.characters.some(
+            (link) => link.characterId === c.id && link.introduces,
+          ),
+      )
+      .sort(
+        (a, b) =>
+          a.storyOrder - b.storyOrder || a.id.localeCompare(b.id),
+      );
+    const firstIntro = introFrags[0];
+    if (!firstIntro) continue;
+
+    watermarks.push(row.published_at);
+
+    if (!c.portraitImageId) continue;
+    const { data: imgRow } = await client
+      .from("published_snapshots")
+      .select("data")
+      .eq("entity", "image")
+      .eq("entity_id", c.portraitImageId)
+      .maybeSingle();
+    if (!imgRow) continue;
+    const img = parseSnapshot("image", imgRow.data);
+    assetMap.set(img.sha256, {
+      sha: img.sha256,
+      ext: img.ext,
+      bytes: img.bytes,
+      kind: "image",
+    });
+
+    let leitmotifSha: string | undefined;
+    if (c.leitmotifAssetId) {
+      const { data: audio } = await client
+        .from("audio_assets")
+        .select("sha256, ext, bytes, kind")
+        .eq("id", c.leitmotifAssetId)
+        .maybeSingle();
+      if (audio) {
+        leitmotifSha = audio.sha256;
+        assetMap.set(audio.sha256, {
+          sha: audio.sha256,
+          ext: audio.ext,
+          bytes: audio.bytes,
+          kind: audio.kind,
+        });
+      }
+    }
+
+    const highlights = [];
+    for (const h of [...(c.highlights ?? [])].sort((a, b) => a.slot - b.slot)) {
+      const frag = fragById.get(h.fragmentId);
+      if (!frag) continue;
+      if (frag.status !== "published" && frag.status !== "retired") continue;
+      highlights.push({
+        slot: h.slot,
+        fragmentId: h.fragmentId,
+        groveId: frag.groveId,
+        title: h.title,
+        teaser: frag.teaser,
+        retired: frag.status === "retired",
+      });
+    }
+
+    const entry: Record<string, unknown> = {
+      id: c.id,
+      publicName: c.publicName,
+      cardDescription: c.publicIntro,
+      portraitSha: img.sha256,
+      portraitAlt: img.altText,
+      homeGroveId: c.homeGroveId,
+      leitmotifDescription: c.leitmotifDescription ?? {},
+      highlights,
+    };
+    if (leitmotifSha) entry.leitmotifSha = leitmotifSha;
+
+    chronicleCandidates.push({
+      sortStoryOrder: firstIntro.storyOrder,
+      sortFragId: firstIntro.id,
+      entry,
+    });
+  }
+
+  chronicleCandidates.sort(
+    (a, b) =>
+      a.sortStoryOrder - b.sortStoryOrder ||
+      a.sortFragId.localeCompare(b.sortFragId) ||
+      String(a.entry.id).localeCompare(String(b.entry.id)),
+  );
+
   const assets = [...assetMap.values()].sort((a, b) => a.sha.localeCompare(b.sha));
 
   const pack: Record<string, unknown> = {
-    schema: 2,
+    schema: 3,
     regionId,
     packVersion: 0,
     builtAt: maxTs(watermarks),
@@ -291,6 +437,9 @@ export async function assembleRegionPackObject(
     musicZones: musicZones.sort((a, b) => String(a.id).localeCompare(String(b.id))),
     musicCues: musicCues.sort((a, b) => String(a.id).localeCompare(String(b.id))),
     uiCues: uiCues.sort((a, b) => a.key.localeCompare(b.key) || a.language.localeCompare(b.language)),
+    chronicles: {
+      characters: chronicleCandidates.map((c) => c.entry),
+    },
     assets: assets.map((a) => ({
       sha: a.sha,
       ext: a.ext,

@@ -107,8 +107,7 @@ select lives_ok(
       '[{
         "character_id":"aaaaaaaa-bbbb-4ccc-8ddd-000000000020",
         "prominence":"minor",
-        "introduces":false,
-        "card_line":{"en":"h3 writer card"}
+        "introduces":false
       }]'::jsonb
     )$$,
   'writer can set fragment characters'
