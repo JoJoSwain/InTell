@@ -76,7 +76,7 @@ Taking part (visits, fragments completed) · depth (share reaching branches and 
 ### 3.1 Mobile app (iOS and Android, native, Expo)
 | Area | v1 |
 |---|---|
-| Launch | Static splash → branded Replaceplace animation (≤ 2.5 s, skippable; full only on cold start) → first-launch welcome (2 cards + location explainer) |
+| Launch | Static splash → branded Replaceplace intro, a positive/negative swap (about 4.5 s, skippable by tap; every cold start; see `docs/briefs/M5e-brand-intro.md`) → first-launch welcome (2 cards + location explainer) |
 | Home: Map | Google base map (online): a plan drawing by day and a blueprint by night (ADR 0006); user puck; each grove's outline, derived from its fragments; root, branch and leaf ring markers sized by tier (unexplored ones pulse; locked and out-of-window ones are faded); dashed lines for the story's prerequisite links; a recenter button; the grove's name at top center while you're inside it; **Chronicle** (bottom left), **Embark** (center), **Journal** (bottom right); **Settings** (top right) |
 | Embark | Routes to the nearest grove's opening (its first root) **on foot, by bike or by transit**, drawn on InTell's own map (Google Routes API through the `embark` relay); optional journey passage per mode; no driving, no spoken turn-by-turn (§5.4, ADR 0005 §5) |
 | Story playback | Automatic proximity triggering with tier priority, one fragment at a time; QR scan for physical markers (plays automatically on a successful scan); the accessible trigger; Day/Night version selection; replay after a Story Contingency; the dark playing overlay with pause; lock-screen controls |
@@ -202,7 +202,7 @@ Tapping any grove on the map offers the same choices for that grove. There is no
 
 ## 9. Open questions (product owner decides; Cursor should not guess)
 1. Store name and bundle ID (placeholders: "InTell by Replaceplace", `org.replaceplace.intell`). Link domain: `LINK_DOMAIN` on replaceplace.com (proposed `intell.replaceplace.com`).
-2. The brand animation file (Lottie or Rive), its length and its palette.
+2. ~~The brand animation file (Lottie or Rive), its length and its palette.~~ → built in code from layered PNGs (positive/negative swap, ~4.5 s / Reduce Motion ~2.6 s; M5e, Jordan 2026-11-30).
 3. ~~The center home-screen button~~ → **Embark** (ADR 0005).
 4. ~~Character card groves~~ → one writer-chosen home grove (ADR 0005).
 5. How completed markers look (DESIGN, before M5); the changed-since-heard **behavior** is decided (pulse + change teaser, ADR 0005).

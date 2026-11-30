@@ -1,31 +1,43 @@
 import { useEffect, useState } from "react";
 import { Redirect } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
+import { BrandIntro } from "../src/brandIntro/BrandIntro";
+import {
+  shouldPlayBrandIntroThisProcess,
+} from "../src/brandIntro/coldStart";
+import { afterBrandIntro, type LaunchGate } from "../src/brandIntro/launchGate";
 import { HomeScreen } from "../src/map/HomeScreen";
 import { isWelcomeDone } from "../src/onboarding/firstRun";
 import { dataLayer } from "../src/runtime/dataLayer";
+import { useReduceMotion } from "../src/ui/reduceMotion";
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
+type Gate = "loading" | LaunchGate;
+
 /**
- * First-run gate (M5d): welcome once → home (explainer lives on HomeScreen).
+ * Launch gate (M5e): splash → brand intro (cold start) → welcome | home.
  */
 export default function Home() {
-  const [gate, setGate] = useState<"loading" | "welcome" | "home">("loading");
+  const reduceMotion = useReduceMotion();
+  const [gate, setGate] = useState<Gate>("loading");
+  const [welcomeDone, setWelcomeDone] = useState(false);
 
   useEffect(() => {
     let alive = true;
     void (async () => {
+      let done = false;
       try {
         const { db } = await dataLayer();
-        const done = await isWelcomeDone(db);
-        if (!alive) return;
-        setGate(done ? "home" : "welcome");
+        done = await isWelcomeDone(db);
       } catch {
-        if (alive) setGate("home");
-      } finally {
-        await SplashScreen.hideAsync().catch(() => undefined);
+        done = true;
       }
+      if (!alive) return;
+      setWelcomeDone(done);
+      const playBrand = shouldPlayBrandIntroThisProcess();
+      setGate(playBrand ? "brand" : afterBrandIntro(done));
+      await SplashScreen.hideAsync().catch(() => undefined);
     })();
     return () => {
       alive = false;
@@ -33,6 +45,16 @@ export default function Home() {
   }, []);
 
   if (gate === "loading") return null;
+
+  if (gate === "brand") {
+    return (
+      <BrandIntro
+        reduceMotion={reduceMotion}
+        onDone={() => setGate(afterBrandIntro(welcomeDone))}
+      />
+    );
+  }
+
   if (gate === "welcome") return <Redirect href="/welcome" />;
   return <HomeScreen />;
 }
