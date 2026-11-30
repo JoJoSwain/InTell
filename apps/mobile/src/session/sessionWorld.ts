@@ -2,6 +2,7 @@
  * Build SessionWorld + play enrichment from installed Device packs.
  */
 import {
+  DEFAULT_DEPTH_BLOOM_TEXTURE_M,
   GrovePackDevice,
   RegionPackDevice,
   currentTimeWindow,
@@ -36,6 +37,9 @@ export type FragmentPackMeta = {
   beaconSha?: string;
 };
 
+export type GrovePackParsed = ReturnType<typeof GrovePackDevice.parse>;
+export type RegionPackParsed = ReturnType<typeof RegionPackDevice.parse>;
+
 export type PackedSession = {
   world: SessionWorld;
   meta: Record<string, FragmentPackMeta>;
@@ -47,9 +51,11 @@ export type PackedSession = {
   timeZone: string | null;
   sunReference: { lat: number; lng: number } | null;
   assetUris: Record<string, string>;
+  /** Installed grove packs by grove id (for packToDirectorWorld). */
+  grovePacks: Record<string, GrovePackParsed>;
+  /** Installed region packs by region id. */
+  regionPacks: Record<string, RegionPackParsed>;
 };
-
-type GrovePackParsed = ReturnType<typeof GrovePackDevice.parse>;
 
 function currentRevision(fragmentId: string, revisions: GrovePackParsed["revisions"]) {
   const forFrag = revisions.filter((r) => r.fragmentId === fragmentId);
@@ -105,7 +111,9 @@ export function buildPackedSession(args: {
   let motifDaySha: string | null = null;
   let motifNightSha: string | null = null;
   let allowsSpeakerWildlife = false;
-  let depthBloomTextureM = 10;
+  let depthBloomTextureM = DEFAULT_DEPTH_BLOOM_TEXTURE_M;
+  const grovePacks: Record<string, GrovePackParsed> = {};
+  const regionPacks: Record<string, RegionPackParsed> = {};
 
   for (const row of args.packs) {
     if (row.scope === "region") {
@@ -113,15 +121,18 @@ export function buildPackedSession(args: {
       if (!region.success) continue;
       sunReference ??= region.data.sunReference;
       timeZone ??= region.data.timezone;
+      regionPacks[region.data.regionId] = region.data;
       continue;
     }
     if (row.scope !== "grove") continue;
     const parsed = GrovePackDevice.safeParse(JSON.parse(row.manifest_json));
     if (!parsed.success) continue;
     const pack = parsed.data;
+    grovePacks[pack.groveId] = pack;
     groves.push({ id: pack.groveId, boundary: pack.grove.boundary });
     allowsSpeakerWildlife = pack.grove.allowsSpeakerWildlifeSounds;
-    depthBloomTextureM = pack.grove.depthBloomTextureM ?? depthBloomTextureM;
+    depthBloomTextureM =
+      pack.grove.depthBloomTextureM ?? DEFAULT_DEPTH_BLOOM_TEXTURE_M;
     for (const link of pack.externalPrerequisites) {
       external.push(link);
     }
@@ -200,5 +211,7 @@ export function buildPackedSession(args: {
     timeZone,
     sunReference,
     assetUris: args.assetUris ?? {},
+    grovePacks,
+    regionPacks,
   };
 }

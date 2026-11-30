@@ -21,6 +21,7 @@ import {
   type AnalyserNode,
   type AudioBuffer,
   type AudioBufferSourceNode,
+  type BiquadFilterNode,
   type GainNode,
   type StereoPannerNode,
 } from "react-native-audio-api";
@@ -41,7 +42,13 @@ export { ENGINE_BUS_IDS } from "./engineBuses";
 
 type Unsubscribe = () => void;
 
-type VoiceKind = "narration" | "oneshot" | "bed" | "stem" | "heartbeat";
+type VoiceKind =
+  | "narration"
+  | "oneshot"
+  | "bed"
+  | "stem"
+  | "heartbeat"
+  | "beacon";
 
 interface InternalBuffer extends BufferHandle {
   buffer: AudioBuffer;
@@ -54,6 +61,7 @@ interface VoiceState {
   source: AudioBufferSourceNode;
   gain: GainNode;
   panner?: StereoPannerNode;
+  filter?: BiquadFilterNode;
   startedAtContextTime: number;
   offsetSec: number;
   durationMs: number;
@@ -1040,6 +1048,101 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
 
     this.tick();
     return { id: voiceId };
+  }
+
+  /**
+   * Beacon loop on surroundings with pan + lowpass (M7). Not on shared
+   * AudioEngine yet — admin WebAudioEngine has the same surface.
+   */
+  startBeacon(
+    h: BufferHandle,
+    p: { id?: string; gainDb: number; pan: number; lowpassHz: number },
+  ): VoiceHandle {
+    const ctx = this.requireContext();
+    const bus = this.buses.surroundings;
+    if (!bus) throw new Error("Unknown bus surroundings");
+    const internal = this.requireBuffer(h.sha);
+
+    const gain = ctx.createGain();
+    gain.gain.value = dbToGain(p.gainDb);
+    const panner = ctx.createStereoPanner();
+    panner.pan.value = Math.max(-1, Math.min(1, p.pan));
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = Math.max(200, p.lowpassHz);
+
+    gain.connect(panner);
+    panner.connect(filter);
+    filter.connect(bus);
+
+    const source = ctx.createBufferSource();
+    source.buffer = internal.buffer;
+    source.loop = true;
+    source.connect(gain);
+
+    const when = ctx.currentTime;
+    source.start(when);
+
+    const voiceId = p.id ?? id("beacon");
+    const voice: VoiceState = {
+      id: voiceId,
+      kind: "beacon",
+      bus: "surroundings",
+      source,
+      gain,
+      panner,
+      filter,
+      startedAtContextTime: when,
+      offsetSec: 0,
+      durationMs: internal.durationMs,
+      paused: false,
+      pauseOffsetSec: 0,
+      buffer: internal.buffer,
+      loopStartSec: 0,
+      loopEndSec: internal.buffer.duration,
+      looping: true,
+      playbackRate: 1,
+    };
+    this.voices.set(voiceId, voice);
+    // Shared VoiceLedger has no "beacon" kind yet — book as looping oneshot.
+    this.ledger.create(voiceId, "oneshot", null);
+    this.ledger.markStarted(voiceId, when);
+
+    source.onended = () => {
+      const reason = voice.pendingReleaseReason ?? "ended";
+      this.releaseVoice(voiceId, reason, { missedSweep: false });
+      this.tick();
+    };
+
+    this.tick();
+    return { id: voiceId };
+  }
+
+  updateBeacon(
+    beaconId: string,
+    p: { gainDb: number; pan: number; lowpassHz: number },
+  ): void {
+    const ctx = this.context;
+    const voice = this.voices.get(beaconId);
+    if (!ctx || !voice || voice.kind !== "beacon") return;
+    rampGainHeld(voice.gain.gain, ctx.currentTime, dbToGain(p.gainDb), 200);
+    if (voice.panner) {
+      voice.panner.pan.setValueAtTime(
+        Math.max(-1, Math.min(1, p.pan)),
+        ctx.currentTime,
+      );
+    }
+    if (voice.filter) {
+      voice.filter.frequency.setTargetAtTime(
+        Math.max(200, p.lowpassHz),
+        ctx.currentTime,
+        0.05,
+      );
+    }
+  }
+
+  stopBeacon(beaconId: string, fadeMs: number): void {
+    this.stop({ id: beaconId }, fadeMs);
   }
 
   setGain(

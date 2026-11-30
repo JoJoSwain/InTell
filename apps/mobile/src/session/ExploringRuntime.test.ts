@@ -311,13 +311,15 @@ function buildPacked(overrides?: {
     motifDaySha: null,
     motifNightSha: null,
     allowsSpeakerWildlife: false,
-    depthBloomTextureM: 10,
+    depthBloomTextureM: 15,
     timeZone: null,
     sunReference: null,
     assetUris: {
       [SHA1]: "file:///tmp/a.m4a",
       [SHA2]: "file:///tmp/b.m4a",
     },
+    grovePacks: {},
+    regionPacks: {},
   };
 }
 
@@ -607,6 +609,7 @@ describe("ExploringRuntime session clock (C1)", () => {
       await twoFixes(runtime, t0 + 2_000, LAT + 0.00005, LNG);
 
       await engine.emitVoiceEnded({ kind: "narration", reason: "ended" });
+      await idle(runtime);
       expect(runtime.getSession().afterglowEndsAt).not.toBeNull();
       const endsAt = runtime.getSession().afterglowEndsAt!;
 

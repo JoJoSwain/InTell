@@ -1,16 +1,29 @@
 /**
- * Apply DirectorCommand list to RNAudioApiEngine (M6 subset).
+ * Apply DirectorCommand list to the exploring engine (M7: all sound layers).
  * RC7: per-command try/catch so one failure cannot abort playNarration.
  */
 import {
   BACK_SKIP_MS,
+  BED_DURATION_WARN_MS,
   type AudioEngine,
   type BufferHandle,
   type DirectorCommand,
+  type LoopGroupHandle,
   type VoiceHandle,
 } from "@intell/shared";
 import { pushAudioBreadcrumb } from "../session/audioBreadcrumbs";
-import { isM6BlockedCommand } from "./m6World";
+
+export type BeaconEngine = {
+  startBeacon: (
+    h: BufferHandle,
+    p: { id: string; gainDb: number; pan: number; lowpassHz: number },
+  ) => VoiceHandle;
+  updateBeacon: (
+    id: string,
+    p: { gainDb: number; pan: number; lowpassHz: number },
+  ) => void;
+  stopBeacon: (id: string, fadeMs: number) => void;
+};
 
 export type CommandApplyDeps = {
   engine: AudioEngine & {
@@ -19,11 +32,11 @@ export type CommandApplyDeps = {
     getNarrationPositionMs?: () => number;
     /** Drop a cached decode so the next load re-decodes (mismatch guards). */
     invalidateBuffer?: (sha: string) => void;
-    /** AudioContext.sampleRate (typically 48000). */
+    /** Live AudioContext.sampleRate — required for decode (C1). */
     getContextSampleRate?: () => number;
     /** Decoded AudioBuffer.sampleRate for a cached sha, if known. */
     getBufferSampleRate?: (sha: string) => number | undefined;
-  };
+  } & Partial<BeaconEngine>;
   resolveUri: (sha: string) => string | null;
   /** Pack asset durationMs for the decode-duration-mismatch guard. */
   resolveDurationMs?: (sha: string) => number | null;
@@ -33,7 +46,7 @@ export type CommandApplyDeps = {
   onAssetFailed?: (sha: string) => void | Promise<void>;
 };
 
-type VoiceMap = Map<string, VoiceHandle>;
+type VoiceMap = Map<string, VoiceHandle | LoopGroupHandle>;
 
 function sha8(sha: string | undefined): string {
   return sha && sha.length > 0 ? sha.slice(0, 8) : "";
@@ -46,6 +59,15 @@ function breadcrumbApplied(command: DirectorCommand): void {
       break;
     case "playNarration":
       pushAudioBreadcrumb(`cmd playNarration ${sha8(command.sha)}`);
+      break;
+    case "crossfadeBed":
+      pushAudioBreadcrumb(`cmd crossfadeBed ${sha8(command.toSha)}`);
+      break;
+    case "startLoopGroup":
+      pushAudioBreadcrumb(`cmd startLoopGroup ${command.id.slice(0, 8)}`);
+      break;
+    case "startBeacon":
+      pushAudioBreadcrumb(`cmd startBeacon ${sha8(command.sha)}`);
       break;
     case "stop":
       pushAudioBreadcrumb(`cmd stop ${command.id.slice(0, 8)}`);
@@ -66,25 +88,30 @@ function commandSha(command: DirectorCommand): string | undefined {
     command.type === "playNarration" ||
     command.type === "playMoment" ||
     command.type === "playOneShot" ||
-    command.type === "unload"
+    command.type === "unload" ||
+    command.type === "startBeacon"
   ) {
     return "sha" in command ? command.sha : undefined;
   }
+  if (command.type === "crossfadeBed") return command.toSha;
   return undefined;
 }
 
 /**
  * Decode at the AudioContext's own rate (pass context.sampleRate explicitly).
- * AAC at 44.1 kHz decoded without a rate kept 44.1 and played ~9% fast on a
- * 48 kHz context. If the buffer's sampleRate still differs, invalidate and
- * decode again. Duration drift >2% vs the pack also forces a re-decode.
+ * Never fall back to a hard-coded 48000 (C1). AAC at 44.1 kHz decoded without
+ * a rate kept 44.1 and played ~9% fast on a 48 kHz context.
  */
 export async function loadAtContextRate(
   deps: CommandApplyDeps,
   sha: string,
   uri: string,
 ): Promise<BufferHandle> {
-  const ctxRate = deps.engine.getContextSampleRate?.() ?? 48_000;
+  const ctxRate = deps.engine.getContextSampleRate?.();
+  if (ctxRate == null || !(ctxRate > 0)) {
+    pushAudioBreadcrumb(`decode-skip-no-context-rate ${sha8(sha)}`);
+    throw new Error("AudioContext sampleRate unavailable");
+  }
   let handle = await deps.engine.load(sha, uri, ctxRate);
 
   const bufRate = deps.engine.getBufferSampleRate?.(sha);
@@ -119,13 +146,9 @@ export async function applyDirectorCommands(
   const next = new Map(voices);
 
   for (const command of commands) {
-    if (isM6BlockedCommand(command)) continue;
-
     try {
       switch (command.type) {
         case "load": {
-          // Prefetch: start decode without awaiting so the runtime serial queue
-          // stays free for pause/stop. Always decode at context.sampleRate.
           const uri = deps.resolveUri(command.sha);
           if (!uri) {
             pushAudioBreadcrumb(`no-uri load ${sha8(command.sha)}`);
@@ -184,7 +207,6 @@ export async function applyDirectorCommands(
           break;
         }
         case "playOneShot": {
-          if (command.bus === "surroundings") break;
           const uri = deps.resolveUri(command.sha);
           if (!uri) {
             pushAudioBreadcrumb(`no-uri playOneShot ${sha8(command.sha)}`);
@@ -199,6 +221,104 @@ export async function applyDirectorCommands(
             whenSec: command.whenSec,
           });
           next.set(command.id, voice);
+          break;
+        }
+        case "crossfadeBed": {
+          const uri = deps.resolveUri(command.toSha);
+          if (!uri) {
+            pushAudioBreadcrumb(`no-uri crossfadeBed ${sha8(command.toSha)}`);
+            break;
+          }
+          const handle = await loadAtContextRate(deps, command.toSha, uri);
+          if (handle.durationMs > BED_DURATION_WARN_MS) {
+            pushAudioBreadcrumb(
+              `long-bed ${sha8(command.toSha)} durationMs=${Math.round(handle.durationMs)}`,
+            );
+          }
+          const from = command.fromId
+            ? (next.get(command.fromId) as VoiceHandle | undefined) ?? null
+            : null;
+          const voice = deps.engine.crossfadeBed(command.bus, from, handle, {
+            gainDb: command.gainDb,
+            fadeMs: command.fadeMs,
+            loopStartMs: command.loopStartMs,
+            loopEndMs: command.loopEndMs,
+          });
+          next.set(command.id, voice);
+          breadcrumbApplied(command);
+          break;
+        }
+        case "startLoopGroup": {
+          const stems: {
+            h: BufferHandle;
+            gainDb: number;
+            loopStartMs: number;
+            loopEndMs: number;
+          }[] = [];
+          for (const stem of command.stems) {
+            const uri = deps.resolveUri(stem.sha);
+            if (!uri) {
+              pushAudioBreadcrumb(`no-uri stem ${sha8(stem.sha)}`);
+              continue;
+            }
+            const h = await loadAtContextRate(deps, stem.sha, uri);
+            stems.push({
+              h,
+              gainDb: stem.gainDb,
+              loopStartMs: stem.loopStartMs,
+              loopEndMs: stem.loopEndMs,
+            });
+          }
+          if (stems.length === 0) break;
+          const group = deps.engine.startLoopGroup(command.bus, stems);
+          next.set(command.id, group);
+          breadcrumbApplied(command);
+          break;
+        }
+        case "setStemGain": {
+          const group = next.get(command.groupId) as LoopGroupHandle | undefined;
+          if (!group || !("stemCount" in group)) break;
+          deps.engine.setStemGain(
+            group,
+            command.index,
+            command.gainDb,
+            command.rampMs,
+          );
+          break;
+        }
+        case "startBeacon": {
+          const startBeacon = deps.engine.startBeacon;
+          if (!startBeacon) {
+            pushAudioBreadcrumb(`beacon-unsupported ${sha8(command.sha)}`);
+            break;
+          }
+          const uri = deps.resolveUri(command.sha);
+          if (!uri) {
+            pushAudioBreadcrumb(`no-uri startBeacon ${sha8(command.sha)}`);
+            break;
+          }
+          const handle = await loadAtContextRate(deps, command.sha, uri);
+          const voice = startBeacon.call(deps.engine, handle, {
+            id: command.id,
+            gainDb: command.gainDb,
+            pan: command.pan,
+            lowpassHz: command.lowpassHz,
+          });
+          next.set(command.id, voice);
+          breadcrumbApplied(command);
+          break;
+        }
+        case "updateBeacon": {
+          deps.engine.updateBeacon?.(command.id, {
+            gainDb: command.gainDb,
+            pan: command.pan,
+            lowpassHz: command.lowpassHz,
+          });
+          break;
+        }
+        case "stopBeacon": {
+          deps.engine.stopBeacon?.(command.id, command.fadeMs);
+          next.delete(command.id);
           break;
         }
         case "stop": {

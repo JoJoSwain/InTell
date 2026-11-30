@@ -52,4 +52,6 @@ export type ExploringEngine = Omit<AudioEngine, "onRemoteCommand"> & {
   getOutputLevelDb?: () => number | null;
   /** MOB-7: true once the AudioContext has been created. */
   isContextStarted?: () => boolean;
+  /** Live AudioContext.sampleRate for decode / engineCaps (C1). */
+  getContextSampleRate?: () => number;
 };

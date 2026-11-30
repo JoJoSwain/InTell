@@ -221,3 +221,138 @@ describe("applyDirectorCommands (RC7)", () => {
     expect(engine.playedNarration.length).toBe(1);
   });
 });
+
+describe("applyDirectorCommands (M7 layers)", () => {
+  beforeEach(() => {
+    clearAudioBreadcrumbs();
+  });
+
+  it("applies crossfadeBed, surroundings oneshot, startLoopGroup, and beacon", async () => {
+    const engine = new FakeExploringEngine();
+    engine.contextSampleRate = 48_000;
+    const bedSha = "d".repeat(64);
+    const oneshotSha = "e".repeat(64);
+    const stemSha = "f".repeat(64);
+    const beaconSha = "1".repeat(64);
+    const uris: Record<string, string> = {
+      [bedSha]: "file:///tmp/bed.m4a",
+      [oneshotSha]: "file:///tmp/accent.m4a",
+      [stemSha]: "file:///tmp/stem.m4a",
+      [beaconSha]: "file:///tmp/beacon.m4a",
+    };
+
+    await applyDirectorCommands(
+      [
+        {
+          type: "crossfadeBed",
+          id: "bed1",
+          bus: "surroundings",
+          fromId: null,
+          toSha: bedSha,
+          gainDb: 0,
+          fadeMs: 500,
+          loopStartMs: 0,
+          loopEndMs: 4000,
+        },
+        {
+          type: "playOneShot",
+          id: "acc1",
+          sha: oneshotSha,
+          bus: "surroundings",
+          gainDb: -6,
+          pan: 0.2,
+          rate: 1,
+          whenSec: 0,
+        },
+        {
+          type: "startLoopGroup",
+          id: "music1",
+          bus: "music",
+          stems: [
+            {
+              sha: stemSha,
+              gainDb: 0,
+              loopStartMs: 0,
+              loopEndMs: 8000,
+            },
+          ],
+        },
+        {
+          type: "startBeacon",
+          id: "be1",
+          sha: beaconSha,
+          gainDb: -12,
+          pan: -0.5,
+          lowpassHz: 800,
+        },
+      ],
+      {
+        engine: engine as never,
+        resolveUri: (sha) => uris[sha] ?? null,
+      },
+    );
+
+    expect(engine.bedCrossfades).toEqual([
+      { toSha: bedSha, bus: "surroundings" },
+    ]);
+    expect(engine.oneshots.some((o) => o.bus === "surroundings")).toBe(true);
+    expect(engine.loopStarts).toEqual([{ bus: "music", stemCount: 1 }]);
+    expect(engine.beacons).toEqual([{ id: "be1", sha: beaconSha }]);
+    expect(engine.loadCalls.every((c) => c.sampleRate === 48_000)).toBe(true);
+  });
+
+  it("breadcrumbs long beds above 120s", async () => {
+    const engine = new FakeExploringEngine();
+    engine.contextSampleRate = 48_000;
+    engine.defaultLoadDurationMs = 130_000;
+    const bedSha = "2".repeat(64);
+    await applyDirectorCommands(
+      [
+        {
+          type: "crossfadeBed",
+          id: "bed-long",
+          bus: "surroundings",
+          fromId: null,
+          toSha: bedSha,
+          gainDb: 0,
+          fadeMs: 100,
+          loopStartMs: 0,
+          loopEndMs: 130_000,
+        },
+      ],
+      {
+        engine: engine as never,
+        resolveUri: () => "file:///tmp/long.m4a",
+      },
+    );
+    const crumbs = getAudioBreadcrumbs().map((c) => c.message);
+    expect(crumbs.some((m) => m.startsWith(`long-bed ${bedSha.slice(0, 8)}`))).toBe(
+      true,
+    );
+  });
+
+  it("refuses decode when context sampleRate is unavailable (C1)", async () => {
+    const engine = new FakeExploringEngine();
+    engine.getContextSampleRate = () => undefined as unknown as number;
+    await expect(
+      applyDirectorCommands(
+        [
+          {
+            type: "playNarration",
+            id: "n",
+            sha: SHA,
+            meta: META,
+          },
+        ],
+        {
+          engine: engine as never,
+          resolveUri: () => "file:///tmp/a.m4a",
+        },
+      ),
+    ).resolves.toBeInstanceOf(Map);
+    const crumbs = getAudioBreadcrumbs().map((c) => c.message);
+    expect(
+      crumbs.some((m) => m.includes("decode-skip-no-context-rate")),
+    ).toBe(true);
+  });
+});
