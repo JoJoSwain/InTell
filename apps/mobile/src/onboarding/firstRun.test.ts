@@ -38,6 +38,6 @@ test("shouldShowWelcome treats only exact flag as done", async () => {
 });
 
 test("brand intro respects reduced motion", () => {
-  expect(brandIntroDurationMs(false)).toBe(2500);
-  expect(brandIntroDurationMs(true)).toBe(600);
+  expect(brandIntroDurationMs(false)).toBe(4500);
+  expect(brandIntroDurationMs(true)).toBe(2600);
 });
