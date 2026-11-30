@@ -468,14 +468,22 @@ function makePackSchemas(mode: PackObjMode) {
         ),
       ),
       assets: z.array(PackAsset),
-      // Strict requires chronicles; device keeps optional for schema-2 packs.
-      chronicles:
-        mode === "device" ? ChroniclesBlock.optional() : ChroniclesBlock,
     },
     mode,
   );
 
-  return { GrovePackFragment, GrovePack, PreviewManifest, RegionPack };
+  // Separate spreads so strict RegionPack.chronicles is required (not optional).
+  const RegionPackWithChronicles =
+    mode === "device"
+      ? RegionPack.extend({ chronicles: ChroniclesBlock.optional() })
+      : RegionPack.extend({ chronicles: ChroniclesBlock });
+
+  return {
+    GrovePackFragment,
+    GrovePack,
+    PreviewManifest,
+    RegionPack: RegionPackWithChronicles,
+  };
 }
 
 const strictPacks = makePackSchemas("strict");
