@@ -232,6 +232,19 @@ describe("camera pitch", () => {
     expect(next.center).toEqual({ latitude: 40.7, longitude: -111.9 });
     expect(next.heading).toBe(0);
   });
+
+  it("accepts an optional compass heading without changing center or zoom", () => {
+    const next = cameraPitchOnly({
+      latitude: 40.7,
+      longitude: -111.9,
+      zoom: 17,
+      heading: 90,
+    });
+    expect(next.heading).toBe(90);
+    expect(next.center).toEqual({ latitude: 40.7, longitude: -111.9 });
+    expect(next.zoom).toBe(17);
+    expect(next.pitch).toBe(DEFAULT_MAP_PITCH);
+  });
 });
 
 describe("story web helpers (unlock geometry only; not drawn)", () => {
