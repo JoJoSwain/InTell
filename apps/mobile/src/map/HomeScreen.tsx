@@ -33,7 +33,7 @@ import {
 import { useExploringRuntime } from "../session/ExploringProvider";
 import { useSessionStore } from "../session/SessionStore";
 import { pointInGrove } from "./groves";
-import { HomeMap, fallbackCamera } from "./HomeMap";
+import { HomeMap, animateHomeCamera, fallbackCamera, DEFAULT_MAP_ZOOM } from "./HomeMap";
 import { modelsFromPacks, storyTimeWindow, type HomeModel } from "./homeModel";
 import { PlayingOverlay } from "./PlayingOverlay";
 import { TeaserSheet } from "./TeaserSheet";
@@ -47,11 +47,12 @@ import { tokens, type MapThemeName } from "../ui/tokens";
 const EMPTY: HomeModel = {
   groves: [],
   markers: [],
-  links: [],
-  crossLinks: [],
   sunReference: null,
   timeZone: null,
 };
+
+/** §2.2 top row sits ~56–58 pt below the status bar. */
+const TOP_CHROME_OFFSET = 12;
 
 export function HomeScreen() {
   const router = useRouter();
@@ -159,23 +160,19 @@ export function HomeScreen() {
         const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
         const next = { latitude: position.coords.latitude, longitude: position.coords.longitude };
         setUser(next);
-        map.animateToRegion({ ...next, latitudeDelta: 0.01, longitudeDelta: 0.01 }, 0);
+        animateHomeCamera(map, next, DEFAULT_MAP_ZOOM);
         return;
       }
       const grove = model.groves.find((item) => item.centroid);
       if (grove?.centroid) {
-        map.animateToRegion({ ...grove.centroid, latitudeDelta: 0.02, longitudeDelta: 0.02 }, 0);
+        animateHomeCamera(map, grove.centroid, 15.5);
         return;
       }
       if (model.sunReference) {
-        map.animateToRegion(
-          {
-            latitude: model.sunReference.lat,
-            longitude: model.sunReference.lng,
-            latitudeDelta: 0.2,
-            longitudeDelta: 0.2,
-          },
-          0,
+        animateHomeCamera(
+          map,
+          { latitude: model.sunReference.lat, longitude: model.sunReference.lng },
+          12,
         );
       }
     })();
@@ -281,21 +278,27 @@ export function HomeScreen() {
       points.push({ latitude: opening.lat, longitude: opening.lng });
       if (routeCoords && routeCoords.length > 1) points.push(...routeCoords);
       if (points.length < 2) {
-        map.animateToRegion(
-          {
-            latitude: opening.lat,
-            longitude: opening.lng,
-            latitudeDelta: 0.04,
-            longitudeDelta: 0.04,
-          },
-          300,
-        );
+        animateHomeCamera(map, { latitude: opening.lat, longitude: opening.lng }, 14);
         return;
       }
       map.fitToCoordinates(points, {
         edgePadding: { top: 80, right: 48, bottom: 220, left: 48 },
         animated: !reduceMotion,
       });
+      // Restore 45° pitch without changing the fitted center/zoom (spike bug fix).
+      const restore = () => {
+        void map.getCamera().then((cam) => {
+          if (cam.center == null) return;
+          map.setCamera({
+            center: cam.center,
+            zoom: cam.zoom ?? DEFAULT_MAP_ZOOM,
+            pitch: 45,
+            heading: 0,
+          });
+        });
+      };
+      if (reduceMotion) restore();
+      else setTimeout(restore, 320);
     },
     [reduceMotion, user],
   );
@@ -482,8 +485,6 @@ export function HomeScreen() {
         theme={theme}
         groves={model.groves}
         markers={model.markers}
-        links={model.links}
-        crossLinks={model.crossLinks}
         showUser={permission === "granted"}
         reduceMotion={reduceMotion}
         initialTarget={fallbackCamera}
@@ -502,21 +503,30 @@ export function HomeScreen() {
         onUserLocation={onUserLocation}
       />
       {__DEV__ ? (
-        <Text style={[styles.devMark, { top: insets.top + 16, color: palette.textMuted }]} accessibilityElementsHidden>
+        <Text
+          style={[
+            styles.devMark,
+            {
+              top: insets.top + TOP_CHROME_OFFSET + 4,
+              color: theme === "night" ? "#FFFFFF" : "#295E7C",
+            },
+          ]}
+          accessibilityElementsHidden
+        >
           {strings.devWordmark}
         </Text>
       ) : (
-        <View style={[styles.devMark, { top: insets.top + 16 }]} />
+        <View style={[styles.devMark, { top: insets.top + TOP_CHROME_OFFSET + 4 }]} />
       )}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={strings.settingsButton}
         onPress={() => router.push("/settings")}
-        style={[styles.settings, { top: insets.top + 12, borderColor: palette.chipBorder, backgroundColor: palette.chip }]}
+        style={[styles.settings, { top: insets.top + TOP_CHROME_OFFSET }, chrome(theme)]}
       >
-        <View style={[styles.settingsLine, { backgroundColor: palette.text }]} />
-        <View style={[styles.settingsLine, { backgroundColor: palette.text }]} />
-        <View style={[styles.settingsLine, { backgroundColor: palette.text }]} />
+        <View style={[styles.settingsLine, { backgroundColor: "#1B2A33" }]} />
+        <View style={[styles.settingsLine, { backgroundColor: "#1B2A33" }]} />
+        <View style={[styles.settingsLine, { backgroundColor: "#1B2A33" }]} />
       </Pressable>
       {inside ? (
         <Pressable
@@ -526,13 +536,13 @@ export function HomeScreen() {
             setSheetGroveId(inside.id);
             setSelectedId(null);
           }}
-          style={[styles.chipWrap, { top: insets.top + 70 }]}
+          style={[styles.chipWrap, { top: insets.top + TOP_CHROME_OFFSET + 58 }]}
         >
           <View style={[styles.chip, chrome(theme)]}>
-            <Text maxFontSizeMultiplier={2} numberOfLines={1} style={[styles.chipText, { color: palette.text }]}>
+            <Text maxFontSizeMultiplier={2} numberOfLines={1} style={[styles.chipText, { color: "#1B2A33" }]}>
               {inside.name}
             </Text>
-            <Text style={{ color: palette.text }}>⌄</Text>
+            <Text style={{ color: "#1B2A33" }}>⌄</Text>
           </View>
         </Pressable>
       ) : null}
@@ -663,12 +673,12 @@ export function HomeScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={strings.recenter}
-          onPress={() =>
-            mapRef.current?.animateToRegion({ ...user, latitudeDelta: 0.01, longitudeDelta: 0.01 }, 250)
-          }
+          onPress={() => {
+            if (mapRef.current) animateHomeCamera(mapRef.current, user, DEFAULT_MAP_ZOOM);
+          }}
           style={[styles.recenter, chrome(theme), { bottom: insets.bottom + 112 }]}
         >
-          <Text style={{ color: palette.text }}>◎</Text>
+          <Text style={{ color: "#1B2A33" }}>◎</Text>
         </Pressable>
       ) : null}
       {__DEV__ && model.groves.some((grove) => grove.centroid) ? (
@@ -679,18 +689,11 @@ export function HomeScreen() {
             const stress = model.groves.find((grove) => grove.name.includes("Stress"));
             const target = (stress ?? model.groves[0])?.centroid;
             if (!target || !mapRef.current) return;
-            mapRef.current.animateToRegion(
-              {
-                ...target,
-                latitudeDelta: stress ? 0.02 : 0.012,
-                longitudeDelta: stress ? 0.02 : 0.012,
-              },
-              250,
-            );
+            animateHomeCamera(mapRef.current, target, stress ? 15.5 : DEFAULT_MAP_ZOOM);
           }}
-          style={[styles.flyGrove, chrome(theme), { top: insets.top + 70 }]}
+          style={[styles.flyGrove, chrome(theme), { top: insets.top + TOP_CHROME_OFFSET + 58 }]}
         >
-          <Text maxFontSizeMultiplier={2} style={[styles.pillText, { color: palette.text, fontSize: 14 }]}>
+          <Text maxFontSizeMultiplier={2} style={[styles.pillText, { color: "#1B2A33", fontSize: 14 }]}>
             Grove
           </Text>
         </Pressable>
@@ -724,6 +727,8 @@ function Pill({
 }) {
   const router = useRouter();
   const palette = tokens[theme];
+  const embarkBg = theme === "night" ? "#F7F0E5" : palette.primary;
+  const embarkFg = theme === "night" ? "#295E7C" : palette.onPrimary;
   return (
     <Pressable
       accessibilityRole="button"
@@ -737,7 +742,7 @@ function Pill({
       }}
       style={[
         embark ? styles.embark : styles.pill,
-        embark ? { backgroundColor: palette.primary } : chrome(theme),
+        embark ? { backgroundColor: embarkBg } : chrome(theme),
       ]}
     >
       <Text
@@ -745,7 +750,7 @@ function Pill({
         numberOfLines={1}
         style={[
           embark ? styles.embarkText : styles.pillText,
-          { color: embark ? palette.onPrimary : palette.text },
+          { color: embark ? embarkFg : "#1B2A33" },
         ]}
       >
         {label}
@@ -754,20 +759,16 @@ function Pill({
   );
 }
 
+/** §2.2: day and night chips/pills are white with soft shadow; night Embark is separate. */
 function chrome(theme: MapThemeName) {
-  const palette = tokens[theme];
-  if (theme === "night") {
-    return { backgroundColor: palette.chip, borderColor: palette.chipBorder, borderWidth: 1 };
-  }
   return {
-    backgroundColor: palette.chip,
-    borderColor: palette.chipBorder,
-    borderWidth: 1,
-    shadowColor: palette.shadow,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 0,
+    shadowColor: "#163447",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.18,
-    shadowRadius: 0,
-    elevation: 2,
+    shadowRadius: 6,
+    elevation: 3,
   };
 }
 

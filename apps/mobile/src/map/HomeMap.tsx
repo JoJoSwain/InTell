@@ -1,18 +1,21 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Platform, StyleSheet } from "react-native";
-import MapView, { Marker, Polygon, Polyline, PROVIDER_GOOGLE, type Region } from "react-native-maps";
-import { closeRing, type MapPoint } from "./groves";
-import type { HomeCrossLink, HomeGrove, HomeLink, HomeMarker } from "./homeModel";
+import { StyleSheet } from "react-native";
+import MapView, { Circle, Marker, Polygon, Polyline, PROVIDER_GOOGLE, type Region } from "react-native-maps";
+import { GROVE_BUFFER_M } from "@intell/shared";
+import type { HomeGrove, HomeMarker } from "./homeModel";
+import { MAX_PULSING_ON_SCREEN, PULSE_FRAMES } from "./markerArt";
 import {
-  MAX_PULSING_ON_SCREEN,
-  PULSE_FRAMES,
-  markerImageName,
-  outlineOpacity,
-} from "./markerArt";
-import { markerImages } from "./markerImages";
+  DEFAULT_MAP_PITCH,
+  beaconFrameIndex,
+  beaconImageName,
+  cameraPitchOnly,
+  poolBreathOpacity,
+  type BeaconKind,
+} from "./beaconArt";
+import { beaconImages } from "./beaconImages";
 import { isOnScreen } from "./markers";
 import { usePulseFrame } from "./usePulseFrame";
-import { dashPattern, linkCoordinates, metersPerPoint, zoomFromLatitudeDelta } from "./web";
+import { zoomFromLatitudeDelta } from "./web";
 import dayStyle from "./styles/day.json";
 import nightStyle from "./styles/night.json";
 import { tokens, type MapThemeName } from "../ui/tokens";
@@ -23,12 +26,9 @@ type Props = {
   theme: MapThemeName;
   groves: HomeGrove[];
   markers: HomeMarker[];
-  links: HomeLink[];
-  crossLinks: HomeCrossLink[];
   showUser: boolean;
   reduceMotion: boolean;
   initialTarget: CameraTarget;
-  /** Embark route overview (decoded polyline). */
   routeCoordinates?: { latitude: number; longitude: number }[];
   onReady: (map: MapView) => void;
   onSelectMarker: (id: string) => void;
@@ -39,22 +39,14 @@ type Props = {
 };
 
 const WORLD: CameraTarget = { latitude: 20, longitude: 0, latitudeDelta: 80, longitudeDelta: 80 };
-
-type DrawnLink = {
-  id: string;
-  coordinates: MapPoint[];
-  color: string;
-  weight: number;
-  dash: [number, number];
-};
+/** Default listener zoom so a Root grove circle is ~100–140 pt (§3.1). */
+export const DEFAULT_MAP_ZOOM = 17;
 
 export function HomeMap(props: Props) {
   const {
     theme: themeName,
     groves,
     markers,
-    links,
-    crossLinks,
     showUser,
     reduceMotion,
     initialTarget,
@@ -72,6 +64,7 @@ export function HomeMap(props: Props) {
   const spiked = useRef(false);
   const lastUserEmit = useRef(0);
   const theme = tokens[themeName];
+  const zoomRef = useRef(DEFAULT_MAP_ZOOM);
 
   const selectMarker = useCallback(
     (id: string) => {
@@ -80,64 +73,6 @@ export function HomeMap(props: Props) {
     },
     [onSelectMarker],
   );
-
-  const zoom = zoomFromLatitudeDelta(region.latitudeDelta);
-  const meters = metersPerPoint(region.latitude, zoom);
-  const platform = Platform.OS === "ios" ? "ios" : "android";
-  const outlineDash = useMemo(() => dashPattern([8, 5], meters, platform), [meters, platform]);
-  const webDash = useMemo(() => dashPattern([4, 3], meters, platform), [meters, platform]);
-
-  const outlineRings = useMemo(
-    () =>
-      groves.flatMap((grove) =>
-        grove.pieces.flatMap((piece, index) =>
-          [piece.outer, ...piece.holes].map((ring, ringIndex) => ({
-            key: `${grove.id}-line-${index}-${ringIndex}`,
-            coordinates: closeRing(ring),
-          })),
-        ),
-      ),
-    [groves],
-  );
-
-  const drawnLinks = useMemo(() => {
-    const rows: DrawnLink[] = [];
-    for (const link of links) {
-      const trimmed = linkCoordinates(link.a, link.b, link.tierA, link.tierB, meters);
-      if (!trimmed) continue;
-      rows.push({
-        id: link.id,
-        coordinates: [
-          { latitude: trimmed[0].lat, longitude: trimmed[0].lng },
-          { latitude: trimmed[1].lat, longitude: trimmed[1].lng },
-        ],
-        color: withAlpha(theme.web, link.strength),
-        weight: link.weight,
-        dash: webDash,
-      });
-    }
-    for (const link of crossLinks) {
-      rows.push({
-        id: link.id,
-        coordinates: [
-          { latitude: link.from.lat, longitude: link.from.lng },
-          { latitude: link.tip.lat, longitude: link.tip.lng },
-        ],
-        color: withAlpha(theme.web, link.strength),
-        weight: 1.5,
-        dash: webDash,
-      });
-    }
-    return rows;
-  }, [crossLinks, links, meters, theme.web, webDash]);
-
-  const chevrons = useMemo(() => {
-    return crossLinks.map((link) => ({
-      id: `${link.id}-chevron`,
-      coordinates: chevronPoints(link.from, link.tip, 8 * meters),
-      color: withAlpha(theme.web, link.strength),
-    }));
-  }, [crossLinks, meters, theme.web]);
 
   const pulsingOnScreen = useMemo(
     () =>
@@ -174,6 +109,8 @@ export function HomeMap(props: Props) {
     return () => clearInterval(id);
   }, [pulsingOnScreen, pulsesCapped, reduceMotion]);
 
+  const poolBase = themeName === "night" ? "#5C97B8" : "#F7F0E5";
+
   return (
     <MapView
       ref={mapRef}
@@ -184,14 +121,25 @@ export function HomeMap(props: Props) {
       initialRegion={initialTarget ?? WORLD}
       showsUserLocation={showUser}
       showsMyLocationButton={false}
-      showsBuildings={false}
+      showsBuildings
       toolbarEnabled={false}
       showsCompass={false}
       zoomControlEnabled={false}
       rotateEnabled={false}
       pitchEnabled={false}
       onMapReady={() => {
-        if (mapRef.current) onReady(mapRef.current);
+        if (!mapRef.current) return;
+        const zoom = zoomFromLatitudeDelta(initialTarget.latitudeDelta);
+        zoomRef.current = Number.isFinite(zoom) ? zoom : DEFAULT_MAP_ZOOM;
+        mapRef.current.setCamera(
+          cameraPitchOnly({
+            latitude: initialTarget.latitude,
+            longitude: initialTarget.longitude,
+            zoom: zoomRef.current,
+            pitch: DEFAULT_MAP_PITCH,
+          }),
+        );
+        onReady(mapRef.current);
       }}
       onUserLocationChange={(event) => {
         const coordinate = event.nativeEvent.coordinate;
@@ -206,6 +154,7 @@ export function HomeMap(props: Props) {
       }}
       onRegionChangeComplete={(next) => {
         setRegion(next);
+        zoomRef.current = zoomFromLatitudeDelta(next.latitudeDelta);
         if (!user) {
           onUserMoved(false);
           return;
@@ -223,46 +172,13 @@ export function HomeMap(props: Props) {
         onPressMap();
       }}
     >
-      {groves.flatMap((grove) =>
-        grove.pieces.map((piece, index) => (
-          <Polygon
-            key={`${grove.id}-fill-${themeName}-${index}`}
-            coordinates={piece.outer}
-            holes={piece.holes}
-            fillColor={theme.groveFill}
-            strokeWidth={0}
-            strokeColor={theme.groveFill}
-            tappable={false}
-          />
-        )),
-      )}
-      {drawnLinks.map((link) => (
-        <Polyline
-          key={link.id}
-          coordinates={link.coordinates}
-          strokeColor={link.color}
-          strokeWidth={link.weight}
-          lineDashPattern={link.dash}
-          lineCap="butt"
-          zIndex={1}
-        />
-      ))}
-      {chevrons.map((chevron) => (
-        <Polyline
-          key={chevron.id}
-          coordinates={chevron.coordinates}
-          strokeColor={chevron.color}
-          strokeWidth={1.5}
-          lineCap="butt"
-          lineJoin="miter"
-          zIndex={1}
-        />
-      ))}
-      <OutlineLayer
-        rings={outlineRings}
-        color={theme.outline}
-        dash={outlineDash}
+      <PoolLayer groves={groves} themeName={themeName} reduceMotion={reduceMotion} poolBase={poolBase} />
+      <RippleLayer
+        markers={markers}
+        region={region}
         reduceMotion={reduceMotion}
+        pulsesCapped={pulsesCapped}
+        themeName={themeName}
       />
       {routeCoordinates.length > 1 ? (
         <Polyline
@@ -275,7 +191,7 @@ export function HomeMap(props: Props) {
         />
       ) : null}
       {markers.map((marker) => (
-        <Pin
+        <BeaconPin
           key={marker.id}
           marker={marker}
           theme={themeName}
@@ -289,39 +205,134 @@ export function HomeMap(props: Props) {
   );
 }
 
-const OutlineLayer = memo(function OutlineLayer({
-  rings,
-  color,
-  dash,
+const PoolLayer = memo(function PoolLayer({
+  groves,
+  themeName,
   reduceMotion,
+  poolBase,
 }: {
-  rings: { key: string; coordinates: MapPoint[] }[];
-  color: string;
-  dash: [number, number];
+  groves: HomeGrove[];
+  themeName: MapThemeName;
   reduceMotion: boolean;
+  poolBase: string;
 }) {
-  const frame = usePulseFrame(rings.length > 0 && !reduceMotion);
-  const opacity = outlineOpacity(frame, reduceMotion);
-  const stroke = withAlpha(color, opacity);
+  const frame = usePulseFrame(!reduceMotion && groves.length > 0);
+  const breath = poolBreathOpacity(frame, PULSE_FRAMES, reduceMotion);
   return (
     <>
-      {rings.map((ring) => (
-        <Polyline
-          key={ring.key}
-          coordinates={ring.coordinates}
-          strokeColor={stroke}
-          strokeWidth={2.25}
-          lineDashPattern={dash}
-          lineCap="butt"
-          lineJoin="miter"
-          zIndex={2}
-        />
-      ))}
+      {groves.flatMap((grove) =>
+        grove.pieces.map((piece, index) => (
+          <Polygon
+            key={`${grove.id}-pool-${themeName}-${index}`}
+            coordinates={piece.outer}
+            holes={piece.holes}
+            fillColor={withAlpha(poolBase, breath)}
+            strokeWidth={0}
+            strokeColor={withAlpha(poolBase, breath)}
+            tappable={false}
+            zIndex={0}
+          />
+        )),
+      )}
     </>
   );
 });
 
-const Pin = memo(function Pin({
+const RippleLayer = memo(function RippleLayer({
+  markers,
+  region,
+  reduceMotion,
+  pulsesCapped,
+  themeName,
+}: {
+  markers: HomeMarker[];
+  region: Region;
+  reduceMotion: boolean;
+  pulsesCapped: boolean;
+  themeName: MapThemeName;
+}) {
+  const frame = usePulseFrame(!reduceMotion);
+  const onScreen = markers.filter(
+    (m) =>
+      !m.locked &&
+      m.pulse !== "none" &&
+      isOnScreen(m.coordinate, region) &&
+      !(pulsesCapped && !reduceMotion),
+  );
+
+  if (reduceMotion) {
+    return (
+      <>
+        {onScreen.map((m) => {
+          const radius = GROVE_BUFFER_M[m.tier];
+          const stroke =
+            m.pulse === "changed"
+              ? themeName === "night"
+                ? "rgba(143,174,145,0.35)"
+                : "rgba(77,101,78,0.35)"
+              : "rgba(255,255,255,0.35)";
+          return (
+            <Circle
+              key={`${m.id}-still`}
+              center={m.coordinate}
+              radius={radius}
+              strokeColor={stroke}
+              strokeWidth={1.5}
+              fillColor="transparent"
+              zIndex={2}
+            />
+          );
+        })}
+      </>
+    );
+  }
+
+  const t = frame / Math.max(1, PULSE_FRAMES - 1);
+  const growth = 0.15 + 0.85 * t;
+  const alpha = 0.95 * (1 - t);
+
+  return (
+    <>
+      {onScreen.map((m) => {
+        const radius = GROVE_BUFFER_M[m.tier] * growth;
+        const stroke =
+          m.pulse === "changed"
+            ? withAlpha(themeName === "night" ? "#8FAE91" : "#4D654E", alpha)
+            : `rgba(255,255,255,${alpha})`;
+        const fill = `rgba(255,255,255,${0.22 * (1 - t)})`;
+        return (
+          <Circle
+            key={`${m.id}-rip`}
+            center={m.coordinate}
+            radius={radius}
+            strokeColor={stroke}
+            strokeWidth={1.5}
+            fillColor={fill}
+            zIndex={2}
+          />
+        );
+      })}
+      {themeName === "day"
+        ? onScreen.map((m) => {
+            const radius = GROVE_BUFFER_M[m.tier] * growth + 0.8;
+            return (
+              <Circle
+                key={`${m.id}-rip-edge`}
+                center={m.coordinate}
+                radius={radius}
+                strokeColor={`rgba(41,94,124,${0.7 * alpha})`}
+                strokeWidth={0.8}
+                fillColor="transparent"
+                zIndex={1}
+              />
+            );
+          })
+        : null}
+    </>
+  );
+});
+
+const BeaconPin = memo(function BeaconPin({
   marker,
   theme,
   region,
@@ -337,20 +348,27 @@ const Pin = memo(function Pin({
   onSelect: (id: string) => void;
 }) {
   const onScreen = isOnScreen(marker.coordinate, region);
+  const kind: BeaconKind = marker.locked
+    ? "locked"
+    : marker.pulse === "none"
+      ? "completed"
+      : marker.pulse === "changed"
+        ? "changed"
+        : "pulse";
   const pulsing =
-    onScreen && !reduceMotion && !pulsesCapped && !marker.locked && marker.pulse !== "none";
-  const frame = usePulseFrame(pulsing);
-  const name = markerImageName(marker.tier, theme, marker.pulse, frame, {
+    onScreen && !reduceMotion && !pulsesCapped && (kind === "pulse" || kind === "changed");
+  const pulseFrame = usePulseFrame(pulsing);
+  const frame = beaconFrameIndex(pulseFrame, PULSE_FRAMES);
+  const name = beaconImageName(marker.tier, theme, kind, frame, {
     reduceMotion,
-    locked: marker.locked,
-    pulsesCapped: pulsesCapped && marker.pulse !== "none" && !marker.locked,
+    pulsesCapped: pulsesCapped && (kind === "pulse" || kind === "changed"),
   });
-  const image = markerImages[name];
+  const image = beaconImages[name];
   if (!image) return null;
   return (
     <Marker
       coordinate={marker.coordinate}
-      anchor={{ x: 0.5, y: 0.5 }}
+      anchor={{ x: 0.5, y: 0.92 }}
       image={image}
       opacity={1}
       tracksViewChanges={false}
@@ -360,36 +378,6 @@ const Pin = memo(function Pin({
     />
   );
 });
-
-function chevronPoints(
-  from: { lat: number; lng: number },
-  tip: { lat: number; lng: number },
-  widthM: number,
-): MapPoint[] {
-  const dx = tip.lng - from.lng;
-  const dy = tip.lat - from.lat;
-  const length = Math.hypot(dx, dy) || 1;
-  const ux = dx / length;
-  const uy = dy / length;
-  const metersLat = 111_320;
-  const metersLng = 111_320 * Math.cos((tip.lat * Math.PI) / 180);
-  const backLat = tip.lat - (uy * widthM) / metersLat;
-  const backLng = tip.lng - (ux * widthM) / metersLng;
-  const px = -uy;
-  const py = ux;
-  const half = widthM / 2;
-  return [
-    {
-      latitude: backLat + (py * half) / metersLat,
-      longitude: backLng + (px * half) / metersLng,
-    },
-    { latitude: tip.lat, longitude: tip.lng },
-    {
-      latitude: backLat - (py * half) / metersLat,
-      longitude: backLng - (px * half) / metersLng,
-    },
-  ];
-}
 
 function withAlpha(color: string, alpha: number): string {
   if (color.startsWith("rgba")) {
@@ -406,3 +394,20 @@ function withAlpha(color: string, alpha: number): string {
 }
 
 export const fallbackCamera = WORLD;
+
+/** Recenter / fly: restore default pitch; caller supplies center and zoom. */
+export function animateHomeCamera(
+  map: MapView,
+  center: { latitude: number; longitude: number },
+  zoom = DEFAULT_MAP_ZOOM,
+): void {
+  map.animateCamera(
+    cameraPitchOnly({
+      latitude: center.latitude,
+      longitude: center.longitude,
+      zoom,
+      pitch: DEFAULT_MAP_PITCH,
+    }),
+    { duration: 250 },
+  );
+}

@@ -91,9 +91,9 @@ Everything else is transient:
 The plan-drawing and blueprint styles (and the aerial option) are retired. The map steps back so the stories lead: flat brand-blue blocks, soft streets with no casing, and Google's simple 3D buildings.
 
 ### 3.1 Camera
-- **Tilted:** default pitch **45°**. The M5f spike tunes it between 40° and 55°.
-- Listeners can't change the pitch in v1 (`pitchEnabled` off). Recenter restores the default view.
-- **3D buildings appear at zoom 17 and closer** (Google's rule). The default listener zoom is close enough that a Root's grove circle spans roughly 100–140 pt.
+- **Tilted:** default pitch **45°** (M5f spike confirmed; changing pitch must keep the current center and zoom).
+- Listeners can't change the pitch in v1 (`pitchEnabled` off). Recenter restores the default view (pitch 45° with the current center and zoom intent).
+- **3D buildings appear at zoom 17 and closer** (Google's rule). The default listener zoom is close enough that a Root's grove circle spans roughly 100–140 pt. JSON `customMapStyle` is enough — **no Map ID**.
 
 ### 3.2 Colors (Google map styling)
 
@@ -102,20 +102,19 @@ The plan-drawing and blueprint styles (and the aerial option) are retired. The m
 | Land (the blocks between streets) | `#9DBDCF` (a light tint of the Deep blue) | **Deep blue `#295E7C`** |
 | Streets, all classes | `#EBF2F5`, **no casing** | `#6E90A4` (the light grey `#D6DCE0` at 40% on the blue), **no casing** |
 | Major streets | Same colors, wider (Google's road widths) | Same |
-| Water | `#C9DDE8` *(default; check on the phone)* | `#1E4A63` *(default)* |
-| Parks and natural areas | `#A9C6D4` *(default)* | `#2D6483` *(default)* |
+| Water | `#86B4CF` | `#173F58` |
+| Parks and natural areas | `#A9CBB4` (soft brand-green tint) | `#2E6158` |
 | 3D buildings (zoom 17+) | Fill `#C6DAE5` | Fill `#3B7597` |
 | Labels | Text `#4A5258`, halo `#FFFFFF` | Text `#DCE6EC`, halo `#23506A` |
-| Hidden | All POIs and businesses, parking, gas stations, transit icons (the no-cars rule) | Same |
+| Shown | Transit stations and lines; bike paths/lanes when the map style can show them | Same |
+| Hidden | Businesses, POIs, parking, gas stations, and anything car-related (the no-cars rule) | Same |
 
 - **Labels** use Google's label font (it can't be changed). Street names follow their streets, as in Google Maps.
-- **3D buildings:** Google allows a fill color only and shades the walls itself. Its building colors are set on the light style and also apply to the dark style (an experimental limit), so night buildings may need a check on the phone.
-- **Map ID:** if 3D buildings or this styling need a vector Map ID, the phone map is billed as Dynamic Maps (ADR 0002). The M5f spike confirms this first.
+- **3D buildings:** Google allows a fill color only and shades the walls itself. JSON styling is enough (no Map ID; confirmed on the Pixel in the M5f spike).
+- **Transit:** shown (Embark routes by walk, bike and transit). **Bike paths:** use JSON style where possible; Google's dedicated bicycling layer is not exposed by `react-native-maps` today.
 
 ### 3.3 Horizon haze
-A gradient over the top of the map (an app view, not map styling), so the far edge of the tilted map fades into the sky:
-- **Day:** `#EEF4F6` at the top, to 85% at 45% of the height, to clear at **230 pt**.
-- **Night:** `#143547`, the same stops.
+**None.** Removed after the phone look (2026-12-01); the tilted map has no sky fade overlay.
 
 ---
 
@@ -140,13 +139,13 @@ A gradient over the top of the map (an app view, not map styling), so the far ed
 - **Islands are allowed (decided):** a grove can be several separate pieces. They're still one grove: the grove's soundtrack, name and session cover every piece.
 - **Needs a write-up:** an ADR plus DATA_MODEL and pack changes, since the boundary becomes derived data (Lane A).
 
-### 4.2 Drawing the grove: a soft pool, no outline (changed 2026-11-30)
-- **No outline and no dashed line.** The grove is a soft-edged pool filling its shape, and the ground ripples (§5.3) trace its edge.
+### 4.2 Drawing the grove: a soft pool, no outline (changed 2026-11-30; edge hard after M5f spike)
+- **No outline and no dashed line.** The grove is a pool filling its shape, and the ground ripples (§5.3) trace its edge.
 
 | | Day | Night |
 |---|---|---|
 | Pool | Beige `#F7F0E5` | Light blue `#5C97B8` (drawn lightening the blue beneath) |
-| Edge | Soft, about 14 pt feather, if the spike finds a way; otherwise a plain edge | Same |
+| Edge | Hard (a single breathing polygon; no feather) | Same |
 
 ### 4.3 The pool breathes
 - Its opacity eases **75% → 45% → 75%** over **2 seconds** (every other beat of the shared clock, §7), ease-in-out.
@@ -162,11 +161,11 @@ A gradient over the top of the map (an app view, not map styling), so the far ed
 
   | Tier | Sphere diameter | Stem length | Stem width | Gap, stem to sphere |
   |---|---|---|---|---|
-  | Root | 22 pt | 18 pt | 8 pt | 6 pt |
-  | Branch | 16 pt | 13 pt | 6 pt | 5 pt |
-  | Leaf | 12 pt | 9 pt | 4 pt | 4 pt |
+  | Root | 26 pt | 18 pt | 10 pt | 6 pt |
+  | Branch | 19 pt | 13 pt | 8 pt | 5 pt |
+  | Leaf | 14 pt | 9 pt | 6 pt | 4 pt |
 
-- **The stem** fades from 95% at the ground to clear at its top.
+- **The stem** is fully solid at 100% opacity (no fade; bolder after the phone look, 2026-12-01).
 - **The sphere** is lit from the upper left: a radial gradient centered at 34% across and 30% down, with a soft inner shadow on its lower right (inset −2, −3 pt, 4 pt blur, dark at 35%).
 - **Bob:** the sphere rises **8 pt** and settles over **2 seconds**, ease-in-out.
 - **Tap target:** 48 pt, centered on the beacon.
@@ -258,11 +257,13 @@ Tapping any beacon makes the story "speak" in a comic-style bubble. It replaces 
 ## 8. Open items
 1. **Completed and locked beacons:** the looks in §5.2 are defaults. Confirm on the phone.
 2. **Locked vs out-of-window:** both look the same today (worksheet 3.3; for example, a small sun or moon badge).
-3. **Water and park colors** (§3.2) are defaults. Check on the phone.
-4. **Labels on a tilted map:** whether Google keeps them flat on the ground or facing the camera. The M5f spike shows us.
-5. **Pitch:** the final angle (§3.1), and whether listeners may change it later.
+3. **Water and park colors** (§3.2): tuned after the M5f spike; Jordan may still adjust on the phone.
+4. **Labels on a tilted map:** whether Google keeps them flat on the ground or facing the camera.
+5. **Pitch:** default is 45°; whether listeners may change it later is still open.
 6. **Story bubble defaults** (§5.4): the change teaser, the Replay button and the "Scan the code here" line.
-7. **Not reached yet:** Embark card and journey passage (4.2, 4.4), welcome cards and location explainer (6.3, 6.4), portrait style (5.6), app name and icon (1.6), and the remaining unstarred worksheet rows.
+7. **Map layers by zoom:** turn map layers on and off at zoom thresholds (Jordan, 2026-11-30; later, not M5f).
+8. **Bike paths:** if JSON styling isn't enough, decide whether to wait for a `react-native-maps` bicycling-layer API (no new dependency for M5f).
+9. **Not reached yet:** Embark card and journey passage (4.2, 4.4), welcome cards and location explainer (6.3, 6.4), portrait style (5.6), app name and icon (1.6), and the remaining unstarred worksheet rows.
 
 ## 9. Assets needed from Ashley
 - The **InTell wordmark**, SVG preferred.
