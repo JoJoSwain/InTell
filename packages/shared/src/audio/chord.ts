@@ -106,3 +106,8 @@ export function resolveChordSha(input: {
     null
   );
 }
+
+/** Voice id includes sha8 so Day/Night or revision sha changes crossfade. */
+export function chordVoiceId(fragmentId: string, sha: string): string {
+  return `chord:${fragmentId}:${sha.slice(0, 8)}`;
+}

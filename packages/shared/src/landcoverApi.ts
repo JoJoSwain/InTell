@@ -8,6 +8,7 @@ export {
   type LandcoverGrid,
 } from "./geo/landcover";
 export {
+  directorFragmentVisibility,
   packToDirectorWorld,
   type PackToDirectorWorldOptions,
 } from "./audio/packToDirectorWorld";

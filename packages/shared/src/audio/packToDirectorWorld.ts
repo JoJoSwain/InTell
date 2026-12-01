@@ -25,6 +25,11 @@ export type PackToDirectorWorldOptions = {
   timeZone?: string;
   hushIntervalMin?: number;
   engineCaps?: DirectorWorld["engineCaps"];
+  /**
+   * Session unlock set (SOUND-V2). Fragments not in the set are marked `locked`
+   * (including pack-physical). When omitted, pack physical|standard is kept.
+   */
+  unlockedIds?: ReadonlySet<string>;
 };
 
 function l10nEn(value: unknown): string {
@@ -160,7 +165,27 @@ function mapMusicCues(
   return cues;
 }
 
-function mapFragments(grove: GrovePack): DirectorFragment[] {
+function packVisibility(
+  visibility: "standard" | "physical",
+): "standard" | "physical" {
+  return visibility === "physical" ? "physical" : "standard";
+}
+
+/**
+ * Session unlock → director visibility. Not unlocked (including pack-physical)
+ * becomes `locked`.
+ */
+export function directorFragmentVisibility(
+  packVisibility: "standard" | "physical",
+  unlocked: boolean,
+): DirectorFragment["visibility"] {
+  return unlocked ? packVisibility : "locked";
+}
+
+function mapFragments(
+  grove: GrovePack,
+  unlockedIds?: ReadonlySet<string>,
+): DirectorFragment[] {
   const breathByFragment = new Map<string, number[]>();
   const narrationByFragment = new Map<
     string,
@@ -191,21 +216,25 @@ function mapFragments(grove: GrovePack): DirectorFragment[] {
     }
   }
 
-  return grove.fragments.map((f) => ({
-    id: f.id,
-    lat: f.lat,
-    lng: f.lng,
-    radiusM: f.radiusM ?? 10.67,
-    tier: f.tier,
-    visibility: f.visibility === "physical" ? "physical" : "standard",
-    title: l10nEn(f.title) || f.id.slice(0, 8),
-    beaconSha: f.beaconAssetSha ?? null,
-    chordShaByWindow: chordByFragment.get(f.id),
-    teaserLockedSha: f.teaserLockedAssetSha ?? null,
-    resolveSha: f.resolveAssetSha ?? null,
-    breathPointsMs: breathByFragment.get(f.id),
-    narrationShaByWindow: narrationByFragment.get(f.id),
-  }));
+  return grove.fragments.map((f) => {
+    const packVis = packVisibility(f.visibility);
+    const unlocked = unlockedIds ? unlockedIds.has(f.id) : true;
+    return {
+      id: f.id,
+      lat: f.lat,
+      lng: f.lng,
+      radiusM: f.radiusM ?? 10.67,
+      tier: f.tier,
+      visibility: directorFragmentVisibility(packVis, unlocked),
+      title: l10nEn(f.title) || f.id.slice(0, 8),
+      beaconSha: f.beaconAssetSha ?? null,
+      chordShaByWindow: chordByFragment.get(f.id),
+      teaserLockedSha: f.teaserLockedAssetSha ?? null,
+      resolveSha: f.resolveAssetSha ?? null,
+      breathPointsMs: breathByFragment.get(f.id),
+      narrationShaByWindow: narrationByFragment.get(f.id),
+    };
+  });
 }
 
 function groveBeaconByTier(
@@ -272,7 +301,7 @@ export function packToDirectorWorld(
     hushIntervalMin: options.hushIntervalMin ?? DEFAULT_HUSH_INTERVAL_MIN,
     depthBloomTextureM:
       grove.grove.depthBloomTextureM ?? DEFAULT_DEPTH_BLOOM_TEXTURE_M,
-    fragments: mapFragments(grove),
+    fragments: mapFragments(grove, options.unlockedIds),
     musicCues: mapMusicCues(grove, region),
     ambienceZones: mapZones(grove, region),
     ambienceProfiles: mapProfiles(region),

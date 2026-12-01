@@ -626,6 +626,7 @@ describe("6. chord lifecycle", () => {
     expect(s0.lastEmitted.chord?.fragmentId).toBe("frag-root");
     if (start && start.type === "startChord") {
       expect(start.fadeMs).toBe(CHORD_FADE_MS);
+      expect(start.id).toMatch(/^chord:frag-root:/);
     }
     const gain0 = s0.lastEmitted.chord!.gainDb;
     const p0 = s0.lastEmitted.chord!.p;
@@ -694,6 +695,143 @@ describe("6. chord lifecycle", () => {
     expect(state.lastEmitted.chord).toBeNull();
     const stop = commands.find((c) => c.type === "stopChord");
     expect(stop).toMatchObject({ type: "stopChord", fadeMs: CHORD_FADE_MS });
+  });
+
+  it("keeps a locked fragment's chord silent until unlock; then eligible mid-session", () => {
+    const lockedPoint = { lat: 40.962, lng: -111.928 };
+    const lockedWorld = world({
+      fragments: [
+        {
+          id: "frag-gated",
+          lat: lockedPoint.lat,
+          lng: lockedPoint.lng,
+          radiusM: 12,
+          tier: "branch",
+          visibility: "locked",
+          title: "Gated",
+          beaconSha: "beacon-gated-sha",
+          narrationShaByWindow: { day: "narr-gated-sha" },
+        },
+      ],
+      groveBeaconByTier: {},
+    });
+    const { state: lockedState } = boot({
+      point: lockedPoint,
+      world: lockedWorld,
+    });
+    expect(lockedState.lastEmitted.chord).toBeNull();
+    expect(lockedState.currentChordId).toBeNull();
+
+    const unlockedWorld: DirectorWorld = {
+      ...lockedWorld,
+      fragments: lockedWorld.fragments.map((f) =>
+        f.id === "frag-gated" ? { ...f, visibility: "standard" as const } : f,
+      ),
+    };
+    const { state: unlockedState, commands } = step(lockedState, unlockedWorld, {
+      type: "location",
+      point: lockedPoint,
+      courseDeg: 0,
+      depthM: 5,
+      month: 6,
+      timeWindow: "day",
+      insideGrove: true,
+      audioSec: 1,
+      wallAtMs: T0 + 1000,
+    });
+    expect(unlockedState.currentChordId).toBe("frag-gated");
+    expect(unlockedState.lastEmitted.chord?.fragmentId).toBe("frag-gated");
+    expect(unlockedState.lastEmitted.chord?.sha).toBe("beacon-gated-sha");
+    expect(
+      commands.some(
+        (c) => c.type === "startChord" && c.sha === "beacon-gated-sha",
+      ),
+    ).toBe(true);
+  });
+
+  it("Day→Night with different version chords stop+starts with 4000 ms fades", () => {
+    const point = { lat: 40.961, lng: -111.929 };
+    const dayNightWorld = world({
+      fragments: [
+        {
+          id: "frag-root",
+          lat: point.lat,
+          lng: point.lng,
+          radiusM: 12,
+          tier: "root",
+          visibility: "standard",
+          title: "Root",
+          beaconSha: "beacon-fallback",
+          chordShaByWindow: {
+            day: "chord-day-shaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            night: "chord-night-shaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          },
+          narrationShaByWindow: { day: "narr-root-sha", night: "narr-root-night" },
+        },
+      ],
+    });
+    const { state: dayState } = boot({ point, world: dayNightWorld });
+    expect(dayState.lastEmitted.chord?.sha).toContain("chord-day");
+    const dayId = dayState.lastEmitted.chord!.id;
+
+    const { state: nightState, commands } = step(dayState, dayNightWorld, {
+      type: "location",
+      point,
+      courseDeg: 0,
+      depthM: 12,
+      month: 6,
+      timeWindow: "night",
+      insideGrove: true,
+      audioSec: 1,
+      wallAtMs: T0 + 1000,
+    });
+    expect(nightState.lastEmitted.chord?.sha).toContain("chord-night");
+    expect(nightState.lastEmitted.chord?.id).not.toBe(dayId);
+    const stop = commands.find((c) => c.type === "stopChord");
+    const start = commands.find((c) => c.type === "startChord");
+    expect(stop).toMatchObject({ type: "stopChord", id: dayId, fadeMs: CHORD_FADE_MS });
+    expect(start).toMatchObject({
+      type: "startChord",
+      fadeMs: CHORD_FADE_MS,
+    });
+    if (start && start.type === "startChord") {
+      expect(start.sha).toContain("chord-night");
+      expect(start.id).not.toBe(dayId);
+    }
+  });
+
+  it("ignores a deeper chordless fragment so a sha-bearing neighbor can win", () => {
+    const point = { lat: 40.961, lng: -111.929 };
+    const w = world({
+      fragments: [
+        {
+          id: "frag-silent",
+          lat: point.lat,
+          lng: point.lng,
+          radiusM: 12,
+          tier: "root",
+          visibility: "standard",
+          title: "Silent",
+          narrationShaByWindow: { day: "narr-silent" },
+          // no beaconSha / chordShaByWindow
+        },
+        {
+          id: "frag-with-chord",
+          lat: point.lat + 0.00005,
+          lng: point.lng,
+          radiusM: 12,
+          tier: "branch",
+          visibility: "standard",
+          title: "Has chord",
+          beaconSha: "beacon-neighbor",
+          narrationShaByWindow: { day: "narr-neighbor" },
+        },
+      ],
+      groveBeaconByTier: {},
+    });
+    const { state } = boot({ point, world: w });
+    expect(state.currentChordId).toBe("frag-with-chord");
+    expect(state.lastEmitted.chord?.sha).toBe("beacon-neighbor");
   });
 });
 

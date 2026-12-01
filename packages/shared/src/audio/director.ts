@@ -18,7 +18,7 @@ import {
   type AmbienceLayerInput,
 } from "./ambience";
 import { accentAllowed, resumePointMs } from "./breath";
-import { chooseChord, chordMix, resolveChordSha } from "./chord";
+import { chooseChord, chordMix, chordVoiceId, resolveChordSha } from "./chord";
 import {
   AFTERGLOW_MS,
   computeDuckingLevels,
@@ -396,7 +396,7 @@ function buildTargetMix(state: DirectorState, world: DirectorWorld): TargetMix {
         });
         if (Number.isFinite(mix.gainDb)) {
           chord = {
-            id: `chord:${frag.id}`,
+            id: chordVoiceId(frag.id, sha),
             fragmentId: frag.id,
             sha,
             gainDb: mix.gainDb,
@@ -726,16 +726,21 @@ function evaluateContinuous(
     next.accentSeq = filled.accentSeq;
   }
 
-  // Chord: unlocked + playable in the current window + location (heard ok).
+  // Chord: unlocked + narratable in window + resolvable sha + location (heard ok).
   // No headphones / beaconsEnabled / narration gates.
   const eligibleChords = world.fragments
-    .filter(
-      (f) =>
-        f.visibility !== "locked" &&
-        Number.isFinite(f.lat) &&
-        Number.isFinite(f.lng) &&
-        f.narrationShaByWindow?.[next.timeWindow] != null,
-    )
+    .filter((f) => {
+      if (f.visibility === "locked") return false;
+      if (!Number.isFinite(f.lat) || !Number.isFinite(f.lng)) return false;
+      if (f.narrationShaByWindow?.[next.timeWindow] == null) return false;
+      return (
+        resolveChordSha({
+          versionChordSha: f.chordShaByWindow?.[next.timeWindow],
+          fragmentBeaconSha: f.beaconSha,
+          tierFallbackSha: world.groveBeaconByTier[f.tier],
+        }) != null
+      );
+    })
     .map((f) => ({
       id: f.id,
       tier: f.tier,

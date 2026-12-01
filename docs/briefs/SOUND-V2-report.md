@@ -4,25 +4,30 @@
 https://github.com/JoJoSwain/InTell/pull/73 (`b/sound-v2`)
 
 ## Tests (local)
-- `@intell/shared`: **384** passed
-- `@intell/mobile`: **235** passed
-- `@intell/admin`: **72** passed (Listening Simulator wired to chords for CI)
+- `@intell/shared`: **389** passed
+- `@intell/mobile`: **236** passed
+- `@intell/admin`: typecheck green (Listening Simulator wired to chords for CI)
+
+## Review fixes (pre-merge)
+1. **Locked silent:** `packToDirectorWorld` / `m7World` mark fragments not in `unlockedFragmentIds` as `locked` (pack-physical included). ExploringRuntime passes unlocks on every world build; cache key includes unlock set; `reloadPacksNow` + re-feed location after `writeUnlocks` / `recordCompletion` so chords unlock mid-session.
+2. **Version chord switch:** chord voice id is `chord:<fragmentId>:<sha8>` so Day/Night or revision sha changes emit stopChord + startChord at 4000 ms.
+3. **Chordless eligibility:** only fragments with a resolvable sha (version → fragment → tier) compete; a deeper chordless circle cannot win and leave silence.
 
 ## Edge fade investigation
-- **`musicEdgeGain` forced to 1:** introduced in A6 director land (`4261941`, 2026-11-24) as unfinished wiring — `cueResult.edgeGain` was computed but never stored/applied; state stayed at the initial `1`. Not a workaround for a known bug; no special case to preserve.
-- Part 1 now assigns `next.musicEdgeGain = cueResult.edgeGain` and multiplies the foundation stem by it.
-- **Pack / DB `edgeFadeM`:** music cues carry an explicit `edgeFadeM` from Postgres (`music_zones.edge_fade_m`, default **60** on create; ambience zones default **40**). Pack schemas already include `edgeFadeM`. Grove-boundary foundation uses `GROVE_MUSIC_EDGE_FADE_M` (**15**) when the cue has no fade of its own. Explicit zone `edgeFadeM` still overrides the new 15 m default. **No DB change in Part 1.**
+- **`musicEdgeGain` forced to 1:** unfinished A6 wiring (`4261941`) — not a workaround. Part 1 applies `cueResult.edgeGain`.
+- **Pack / DB `edgeFadeM`:** music zones default **60**; grove foundation uses **15** (`GROVE_MUSIC_EDGE_FADE_M`). Explicit cue `edgeFadeM` overrides. No DB change in Part 1.
 
 ## Foundation keep-alive
 Skipped Day/Night foundation keep-alive (per plan).
 
 ## §1.8 Phone test list
-1. Walk toward a fragment: chord silent at its circle’s edge (R), full at the trigger (r).
-2. Chord continues under narration and is ducked with the music bus.
-3. Two overlapping circles: deepest-in wins; switching crossfades ~4 s.
-4. A heard fragment still has its chord.
-5. Locked fragment: silent (no chord).
-6. Music slider controls chord level (music bus).
+1. Walk toward a fragment: chord silent at circle edge (R), full at trigger (r).
+2. Chord continues under narration, ducked on the music bus.
+3. Two overlapping circles: deepest wins, ~4 s crossfade.
+4. Heard fragment still has its chord.
+5. Locked fragment: silent; after prereq completes, chord starts without restarting the session.
+6. Day→Night with different version chords: ~4 s crossfade.
+7. Music slider controls chords.
 
 ## Region locked cue
 Runtime reads `uiCues.locked_cue` (next to `uiCues.hush_listen`). Part 2 writes that key.
