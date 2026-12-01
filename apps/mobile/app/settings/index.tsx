@@ -195,7 +195,8 @@ export default function SettingsHome() {
       </Text>
       {__DEV__ ||
       process.env.EXPO_PUBLIC_ALLOW_LOCAL_CLEARTEXT === "1" ||
-      process.env.EXPO_PUBLIC_ALLOW_LOCAL_CLEARTEXT === "true" ? (
+      process.env.EXPO_PUBLIC_ALLOW_LOCAL_CLEARTEXT === "true" ||
+      process.env.EXPO_PUBLIC_MAP_SPIKE === "1" ? (
         <View style={styles.dev}>
           <Link href="/dev/data" accessibilityLabel={strings.devData}>
             {strings.devData}

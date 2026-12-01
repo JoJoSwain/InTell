@@ -142,7 +142,7 @@ Stacked `View`s (no `expo-linear-gradient`), `pointerEvents="none"`, day `#EEF4F
 3. **Beacons:** keep generated `assets/beacons/*` + `beaconArt` / generator script; Remove Motion still frame; remove ring markers from the home map.  
 4. **Ripples + pool:** implement the spike winners; remove dashed outline; remove story-web polylines / cross-grove chevrons (stop reading `crossGroveLinks` on the phone; schema unchanged).  
 5. **Chrome + haze:** §2.2 restyle + horizon haze Views.  
-6. **Delete spike-only:** `src/map/spike/*`, HUD, `EXPO_PUBLIC_MAP_SPIKE`, theme override, legacy style toggle.  
+6. **Delete spike-only:** `src/map/spike/*`, HUD, `EXPO_PUBLIC_MAP_SPIKE`, theme override, legacy style toggle, and the `EXPO_PUBLIC_MAP_SPIKE === "1"` gates that open Settings → Dev Data / `/dev/data` (spike-only; restore cleartext/`__DEV__` only).  
 7. **Tests:** beacon state × theme; ripple radius per tier; Reduce Motion kills bob/ripple/breath; style assertions for no casing + POI hide.  
 8. **Out of scope still:** story bubble (§5.4 / M8-B).
 

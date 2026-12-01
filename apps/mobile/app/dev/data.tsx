@@ -20,11 +20,12 @@ import {
 import { useExploringRuntime } from "../../src/session/ExploringProvider";
 import { strings } from "../../src/ui/strings";
 
-/** Dev builds, or local USB walk release builds that bake cleartext to 127.0.0.1. */
+/** Dev builds, local USB walk cleartext releases, or M5f map-spike releases. */
 const allowDataScreen =
   __DEV__ ||
   process.env.EXPO_PUBLIC_ALLOW_LOCAL_CLEARTEXT === "1" ||
-  process.env.EXPO_PUBLIC_ALLOW_LOCAL_CLEARTEXT === "true";
+  process.env.EXPO_PUBLIC_ALLOW_LOCAL_CLEARTEXT === "true" ||
+  process.env.EXPO_PUBLIC_MAP_SPIKE === "1";
 
 const walkDeepLinks =
   process.env.EXPO_PUBLIC_ALLOW_LOCAL_CLEARTEXT === "1" ||
