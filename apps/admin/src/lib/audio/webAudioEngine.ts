@@ -11,6 +11,8 @@ import {
   type LoopGroupHandle,
   type NowPlayingMeta,
   type VoiceHandle,
+  CHORD_FADE_MS,
+  CHORD_GAIN_RAMP_MS,
   DECODE_CACHE_CAP_BYTES,
   DecodedBufferLruAccounting,
   DuckingPolicy,
@@ -28,12 +30,13 @@ interface InternalBuffer extends BufferHandle {
 
 interface VoiceState {
   id: string;
-  kind: "narration" | "oneshot" | "bed" | "beacon";
+  kind: "narration" | "oneshot" | "bed" | "beacon" | "chord";
   bus: BusId;
   source: AudioBufferSourceNode;
   gain: GainNode;
-  pan: StereoPannerNode;
-  /** Admin-only lowpass for beacons (A6 G11). */
+  /** Present for pan/LP voices; chords go source → gain → music. */
+  pan?: StereoPannerNode;
+  /** Admin-only lowpass for legacy beacons (A6 G11). */
   filter?: BiquadFilterNode;
   startedAtContextTime: number;
   offsetSec: number;
@@ -714,34 +717,34 @@ export class WebAudioEngine implements AudioEngine {
   }
 
   /**
-   * Admin-only beacon voice with a BiquadFilter lowpass (A6). Not on the
-   * shared AudioEngine interface — phone adds this in M7.
+   * Fragment chord loop on the music bus (SOUND-V2 / ADR 0008).
+   * Chain: source → gain → music (no panner / lowpass).
    */
-  startBeacon(
+  startChord(
     h: BufferHandle,
-    p: { gainDb: number; pan: number; lowpassHz: number; id?: string },
+    p: { gainDb: number; fadeMs?: number; id?: string },
   ): VoiceHandle {
     const ctx = this.requireContext();
+    const busGain = this.buses.music;
+    if (!busGain) throw new Error("unknown bus music");
     const buf = this.requireBuffer(h.sha);
-    const id = p.id ?? makeId("beacon");
-    const { source, gain, pan, filter } = this.connectVoice(
-      buf.buffer,
-      "surroundings",
-      p.gainDb,
-      p.pan,
-      1,
-      p.lowpassHz,
-    );
+    const id = p.id ?? makeId("chord");
+    const fadeMs = p.fadeMs ?? CHORD_FADE_MS;
+    const source = ctx.createBufferSource();
+    source.buffer = buf.buffer;
     source.loop = true;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.0001;
+    source.connect(gain);
+    gain.connect(busGain);
     source.start(ctx.currentTime);
+    rampGain(gain.gain, ctx, dbToGain(p.gainDb), fadeMs);
     const voice: VoiceState = {
       id,
-      kind: "beacon",
-      bus: "surroundings",
+      kind: "chord",
+      bus: "music",
       source,
       gain,
-      pan,
-      filter,
       startedAtContextTime: ctx.currentTime,
       offsetSec: 0,
       durationMs: buf.durationMs,
@@ -758,29 +761,46 @@ export class WebAudioEngine implements AudioEngine {
     return { id };
   }
 
-  updateBeacon(
+  updateChord(
     id: string,
-    p: { gainDb: number; pan: number; lowpassHz: number },
+    p: { gainDb: number; rampMs?: number },
   ): void {
     const ctx = this.context;
     const voice = this.voices.get(id);
-    if (!ctx || !voice || voice.kind !== "beacon" || voice.ended) return;
-    rampGain(voice.gain.gain, ctx, dbToGain(p.gainDb), 200);
-    voice.pan.pan.setValueAtTime(
-      Math.max(-1, Math.min(1, p.pan)),
-      ctx.currentTime,
-    );
-    if (voice.filter) {
-      voice.filter.frequency.setTargetAtTime(
-        Math.max(200, p.lowpassHz),
-        ctx.currentTime,
-        0.05,
-      );
+    if (!ctx || !voice || (voice.kind !== "chord" && voice.kind !== "beacon") || voice.ended) {
+      return;
     }
+    rampGain(
+      voice.gain.gain,
+      ctx,
+      dbToGain(p.gainDb),
+      p.rampMs ?? CHORD_GAIN_RAMP_MS,
+    );
   }
 
-  stopBeacon(id: string, fadeMs: number): void {
+  stopChord(id: string, fadeMs: number = CHORD_FADE_MS): void {
     this.scheduleStop({ id }, fadeMs, undefined);
+  }
+
+  /** @deprecated SOUND-V2 — wraps startChord (music bus, no pan/filter). */
+  startBeacon(
+    h: BufferHandle,
+    p: { gainDb: number; pan?: number; lowpassHz?: number; id?: string },
+  ): VoiceHandle {
+    return this.startChord(h, { id: p.id, gainDb: p.gainDb });
+  }
+
+  /** @deprecated SOUND-V2 — wraps updateChord. */
+  updateBeacon(
+    id: string,
+    p: { gainDb: number; pan?: number; lowpassHz?: number },
+  ): void {
+    this.updateChord(id, { gainDb: p.gainDb });
+  }
+
+  /** @deprecated SOUND-V2 — wraps stopChord. */
+  stopBeacon(id: string, fadeMs: number): void {
+    this.stopChord(id, fadeMs);
   }
 
   /** Host-interpreted suspend (A6); not on shared AudioEngine yet. */
@@ -803,7 +823,7 @@ export class WebAudioEngine implements AudioEngine {
     try {
       v.source.disconnect();
       v.gain.disconnect();
-      v.pan.disconnect();
+      v.pan?.disconnect();
       v.filter?.disconnect();
     } catch {
       /* */
