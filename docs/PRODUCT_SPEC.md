@@ -116,8 +116,7 @@ AI generation of any kind; listener accounts or social features; public display 
 ```
 - **Marker states:** playable now (100% opacity, tier color); locked or outside its time window (35%, tier color); in range (pulsing halo, static with reduced motion); a fragment whose newest Story Contingency the listener hasn't heard **pulses slowly** (about once a second; a still ring with reduced motion) and tapping it shows the writers' **change teaser** (ADR 0005 §3); other completed states are designed before M5; retired (hidden). Physical markers use a distinct glyph.
 - **Never drawn:** sound or music zones. Sound is felt, not mapped.
-- **Tapping a locked or out-of-window marker** opens a small text pop-up with its teaser only: no title, transcript or audio.
-- **Tapping a playable marker** opens the marker sheet: tier, title, distance in feet, and "Walk here to listen" (or "Scan the marker to listen" for a physical marker); for completed fragments, "Replay". There's no Play button: narration starts by itself on arrival.
+- **Tapping any marker (a beacon)** opens the **story bubble** (ADR 0007 decision 7; values in MOBILE_HOME_STANDARDS §5.4): the map glides so the beacon and bubble are centered; the bubble shows the grove name, the teaser (the change teaser for a changed fragment) and up to three character cards (met: the card front, which opens that card in Chronicles; not met: a silhouette with a ?). No title, tier, transcript, audio or distance. Completed fragments add **Replay**; physical markers add "Scan the code here to listen." There's no Play button: narration starts by itself on arrival.
 - **Grove sheet:** name, premise, website link, download size, and the same Embark choices (on foot, by bike, by transit) for that grove.
 
 ---

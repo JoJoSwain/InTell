@@ -255,8 +255,15 @@ export class FakeExploringEngine implements ExploringEngine {
   nextLoadDurationMs: number | null = null;
   /** Default durationMs for loads (matches fixture narration). */
   defaultLoadDurationMs = 2_000;
-  /** Context rate reported to loadAtContextRate (typically 48000). */
+  /**
+   * Context rate reported to loadAtContextRate. Tests often use 48000; R1
+   * regression tests may use 44100. Only returned after ensureAudioContext.
+   */
   contextSampleRate = 48_000;
+  /** When false, getContextSampleRate throws until ensureAudioContext (R1). */
+  contextReady = false;
+  /** When true, ensureAudioContext throws (R1 director-step must not throw). */
+  failEnsureAudioContext = false;
   /**
    * When set, the next `load()` reports this as the buffer sampleRate once
    * (decode-rate-mismatch guard). Cleared after use.
@@ -268,8 +275,20 @@ export class FakeExploringEngine implements ExploringEngine {
   private inflightLoads = new Map<string, Promise<BufferHandle>>();
   /** How many decode bodies actually ran (not coalesced joins). */
   decodeStarts = 0;
+  /** Test log of buffer invalidations (bed unload). */
+  invalidatedShas: string[] = [];
+
+  ensureAudioContext(): void {
+    if (this.failEnsureAudioContext) {
+      throw new Error("ensureAudioContext failed");
+    }
+    this.contextReady = true;
+    this.contextStarted = true;
+  }
 
   getContextSampleRate(): number {
+    // Match RN: ensure first, never invent a rate without a context (R1).
+    this.ensureAudioContext();
     return this.contextSampleRate;
   }
 
@@ -324,6 +343,7 @@ export class FakeExploringEngine implements ExploringEngine {
 
   invalidateBuffer(sha: string): void {
     this.invalidated.add(sha);
+    this.invalidatedShas.push(sha);
     this.inflightLoads.delete(sha);
     this.bufferSampleRateBySha.delete(sha);
   }
@@ -405,8 +425,8 @@ export class FakeExploringEngine implements ExploringEngine {
   }
 
   playOneShot(
-    _h: BufferHandle,
-    _p: {
+    h: BufferHandle,
+    p: {
       bus: BusId;
       gainDb: number;
       pan: number;
@@ -414,15 +434,44 @@ export class FakeExploringEngine implements ExploringEngine {
       whenSec?: number;
     },
   ): VoiceHandle {
-    return { id: `oneshot-${Date.now()}` };
+    this.oneshots.push({ sha: h.sha, bus: p.bus });
+    return { id: `oneshot-${this.oneshots.length}` };
   }
 
-  startLoopGroup(): LoopGroupHandle {
-    return { id: "loop", stemCount: 0 };
+  /** Test log of bed crossfades. */
+  bedCrossfades: { toSha: string; bus: BusId }[] = [];
+  /** Test log of loop group starts. */
+  loopStarts: { bus: BusId; stemCount: number }[] = [];
+  /** Test log of beacons. */
+  beacons: { id: string; sha: string }[] = [];
+  oneshots: { sha: string; bus: BusId }[] = [];
+
+  startLoopGroup(
+    bus: BusId = "music",
+    stems: {
+      h: BufferHandle;
+      gainDb: number;
+      loopStartMs: number;
+      loopEndMs: number;
+    }[] = [],
+  ): LoopGroupHandle {
+    this.loopStarts.push({ bus, stemCount: stems.length });
+    return { id: `loop-${this.loopStarts.length}`, stemCount: stems.length };
   }
 
-  crossfadeBed(): VoiceHandle {
-    return { id: "bed" };
+  crossfadeBed(
+    bus: BusId,
+    _from: VoiceHandle | null,
+    to: BufferHandle,
+    _p: {
+      gainDb: number;
+      fadeMs: number;
+      loopStartMs: number;
+      loopEndMs: number;
+    },
+  ): VoiceHandle {
+    this.bedCrossfades.push({ toSha: to.sha, bus });
+    return { id: `bed-${this.bedCrossfades.length}` };
   }
 
   setGain(
@@ -437,6 +486,23 @@ export class FakeExploringEngine implements ExploringEngine {
   }
 
   setStemGain(): void {
+    // no-op
+  }
+
+  startBeacon(
+    h: BufferHandle,
+    p: { id?: string; gainDb: number; pan: number; lowpassHz: number },
+  ): VoiceHandle {
+    const id = p.id ?? `beacon-${this.beacons.length + 1}`;
+    this.beacons.push({ id, sha: h.sha });
+    return { id };
+  }
+
+  updateBeacon(_id: string, _p: { gainDb: number; pan: number; lowpassHz: number }): void {
+    // no-op
+  }
+
+  stopBeacon(_id: string, _fadeMs: number): void {
     // no-op
   }
 
@@ -472,7 +538,7 @@ export class FakeExploringEngine implements ExploringEngine {
 
   startSessionClock(): void {
     this.sessionClock = true;
-    this.contextStarted = true;
+    this.ensureAudioContext();
     // C4: resume suspended context without focus or master restore
     this.contextSuspended = false;
   }

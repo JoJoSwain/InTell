@@ -71,6 +71,7 @@
     ],
     "moduleNameMapper": {
       "^@intell/shared$": "<rootDir>/../../packages/shared/src/index.ts",
+      "^@intell/shared/landcover$": "<rootDir>/../../packages/shared/src/landcoverApi.ts",
       "^audio-session$": "<rootDir>/modules/audio-session/index.ts"
     }
   }

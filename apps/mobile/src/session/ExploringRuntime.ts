@@ -17,6 +17,7 @@ import {
   resumePointMs,
   type AudioRoute,
   type DirectorSessionEffect,
+  type DirectorSettings,
   type DirectorState,
   type SessionEvent,
   type SessionState,
@@ -36,9 +37,11 @@ import {
 import type { LocationService } from "../location/LocationService";
 import { applyDirectorCommands } from "../audio/director/applyDirectorCommands";
 import {
-  buildM6DirectorWorld,
-  m6DirectorSettings,
-} from "../audio/director/m6World";
+  M7WorldCache,
+  buildNarrationFallbackWorld,
+  m7DirectorSettings,
+  type M7WorldRequest,
+} from "../audio/director/m7World";
 import {
   getAudioBreadcrumbs,
   pushAudioBreadcrumb,
@@ -56,9 +59,14 @@ import { stepSession, withSessionId } from "./sessionShell";
 import {
   ACCESSIBLE_TRIGGER_KEY,
   BEACONS_ENABLED_KEY,
+  CHIME_ON_KEY,
   DEFAULT_EXPLORING_SETTINGS,
+  HUSH_ON_KEY,
   LOCATION_AVAILABLE_KEY,
+  MUSIC_GAIN_DB_KEY,
+  SURROUNDINGS_GAIN_DB_KEY,
   parseBoolKv,
+  parseGainDbKv,
   type ExploringSettings,
 } from "./settingsKeys";
 import { buildPackedSession, type PackedSession } from "./sessionWorld";
@@ -158,6 +166,10 @@ export class ExploringRuntime {
   private progressScheduled = false;
   /** Tests: how many times onAudioClockNow ran (coalesce checks). */
   private audioClockRunCount = 0;
+  /** Cached pack→DirectorWorld (rebuild / landcover patch). */
+  private readonly m7World = new M7WorldCache();
+  /** Last live context rate — used if a later ensure fails (never invent 48000). */
+  private lastContextSampleRate: number | null = null;
 
   constructor(private readonly deps: ExploringRuntimeDeps) {
     this.director = initialDirectorState({
@@ -165,7 +177,93 @@ export class ExploringRuntime {
       wallAtMs: Date.now(),
       dayKey: localDayKey(new Date(), "UTC"),
     });
-    this.director = { ...this.director, settings: m6DirectorSettings() };
+    this.director = { ...this.director, settings: m7DirectorSettings() };
+  }
+
+  /**
+   * Ensure AudioContext, then read its sampleRate. Never throws into a director
+   * step; never invents 48000 (C1 / R1). Returns null only if both ensure and
+   * a prior successful rate are unavailable.
+   */
+  private resolveContextSampleRate(): number | null {
+    try {
+      this.deps.engine.ensureAudioContext?.();
+    } catch {
+      pushAudioBreadcrumb("ensure-audio-context-failed");
+    }
+    try {
+      const rate = this.deps.engine.getContextSampleRate?.();
+      if (rate != null && rate > 0) {
+        this.lastContextSampleRate = rate;
+        return rate;
+      }
+    } catch {
+      pushAudioBreadcrumb("context-sample-rate-failed");
+    }
+    if (this.lastContextSampleRate != null && this.lastContextSampleRate > 0) {
+      return this.lastContextSampleRate;
+    }
+    pushAudioBreadcrumb("director-world-no-sample-rate");
+    return null;
+  }
+
+  private async directorWorld(groveId: string) {
+    if (!this.packed) {
+      pushAudioBreadcrumb("director-world-no-packed");
+      // Keep the session alive (R1: never throw here).
+      return {
+        groveId,
+        timeZone: "UTC",
+        allowsSpeakerWildlife: false,
+        hushIntervalMin: 7,
+        depthBloomTextureM: 15,
+        fragments: [],
+        musicCues: [],
+        ambienceZones: [],
+        ambienceProfiles: [],
+        classToProfile: new Map(),
+        landcoverCells: [null, null, null, null, null, null, null],
+        motifDaySha: null,
+        motifNightSha: null,
+        groveBeaconByTier: {},
+        hushListenSha: null,
+        engineCaps: {
+          canStreamBeds: false,
+          narrationDecodeHz: this.lastContextSampleRate ?? 0,
+        },
+      };
+    }
+    const rate = this.resolveContextSampleRate();
+    const narrationDecodeHz = rate ?? this.lastContextSampleRate ?? 0;
+    const regionId = this.packed.grovePacks[groveId]?.regionId;
+    const region = regionId ? this.packed.regionPacks[regionId] : undefined;
+    const gridSha = region?.landcover?.gridSha ?? null;
+    const landcoverUri = gridSha
+      ? (this.packed.assetUris[gridSha] ?? null)
+      : null;
+    const listener = this.lastFixPoint
+      ? { lat: this.lastFixPoint.lat, lng: this.lastFixPoint.lng }
+      : null;
+    const req: M7WorldRequest = {
+      packed: this.packed,
+      groveId,
+      timeWindow: this.lastWindow ?? this.packed.world.timeWindow,
+      settings: this.director.settings,
+      narrationDecodeHz,
+      listener,
+      landcoverUri,
+    };
+    try {
+      return await this.m7World.getWorld(req);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "failed";
+      pushAudioBreadcrumb(`director-world-failed ${message}`);
+      return buildNarrationFallbackWorld(
+        this.packed,
+        groveId,
+        narrationDecodeHz,
+      );
+    }
   }
 
   getSession(): SessionState {
@@ -179,6 +277,16 @@ export class ExploringRuntime {
   /** Engine held by this runtime (tests: singleton remount). */
   getEngine(): ExploringEngine {
     return this.deps.engine;
+  }
+
+  /** Settings UI: show Chime only when a region pack carries a chime/arrival cue. */
+  hasChimeCueForSettings(): boolean {
+    return this.packed?.hasChimeCue === true;
+  }
+
+  /** Tests: current director settings after kv reload. */
+  getDirectorSettingsForTest(): DirectorSettings {
+    return this.director.settings;
   }
 
   /** Who owns the current pause (`null` when not paused by ownership). Tests. */
@@ -238,7 +346,7 @@ export class ExploringRuntime {
       wallAtMs: Date.now(),
       dayKey: localDayKey(new Date(), this.packed?.timeZone ?? "UTC"),
     });
-    const settings = m6DirectorSettings(this.director.settings.route);
+    const settings = this.directorSettingsFromKv(this.director.settings.route);
     // F1: engine is empty after a real process restart — reset emitted mix so
     // the next step re-emits playNarration; clear suspended so loads aren't blocked.
     this.director = {
@@ -287,7 +395,11 @@ export class ExploringRuntime {
 
     // C1: resume while exploring — restart the session clock
     if (this.session.phase === "exploring") {
-      this.deps.engine.startSessionClock();
+      try {
+        this.deps.engine.startSessionClock();
+      } catch {
+        pushAudioBreadcrumb("start-session-clock-failed");
+      }
     }
 
     if (this.session.phase === "idle") {
@@ -397,7 +509,11 @@ export class ExploringRuntime {
       wallAtMs: Date.now(),
       dayKey: localDayKey(new Date(), this.packed?.timeZone ?? "UTC"),
     });
-    this.director = { ...this.director, settings: m6DirectorSettings() };
+    this.director = {
+      ...this.director,
+      settings: this.directorSettingsFromKv(),
+    };
+    this.m7World.clear();
     this.narrationVoiceId = null;
     this.pauseOwner = null;
     this.deferredInterruptionEnded = false;
@@ -522,6 +638,27 @@ export class ExploringRuntime {
     await this.serial(() => this.reloadSettingsNow());
   }
 
+  /** kv exploring + audio → DirectorSettings (route preserved). */
+  private directorSettingsFromKv(
+    route: DirectorSettings["route"] = this.director.settings.route,
+  ): DirectorSettings {
+    const base = m7DirectorSettings(route);
+    return {
+      ...base,
+      hushOn: this.settings.hushOn,
+      beaconsEnabled: this.settings.beaconsEnabled,
+      chimeOn: this.settings.chimeOn,
+      busGainDb: {
+        ...base.busGainDb,
+        music: this.settings.musicGainDb,
+        surroundings: this.settings.surroundingsGainDb,
+      },
+      // §9.6: no battery/thermal signal in B1 — stay false (propose expo-battery).
+      batterySaver: false,
+      thermal: false,
+    };
+  }
+
   private async reloadSettingsNow(): Promise<void> {
     const accessible = parseBoolKv(
       await getKv(this.deps.db, ACCESSIBLE_TRIGGER_KEY),
@@ -537,13 +674,37 @@ export class ExploringRuntime {
     const locationAvailable = userWantsLocation && permitted;
     const beaconsEnabled = parseBoolKv(
       await getKv(this.deps.db, BEACONS_ENABLED_KEY),
-      false,
+      DEFAULT_EXPLORING_SETTINGS.beaconsEnabled,
+    );
+    const hushOn = parseBoolKv(
+      await getKv(this.deps.db, HUSH_ON_KEY),
+      DEFAULT_EXPLORING_SETTINGS.hushOn,
+    );
+    const chimeOn = parseBoolKv(
+      await getKv(this.deps.db, CHIME_ON_KEY),
+      DEFAULT_EXPLORING_SETTINGS.chimeOn,
+    );
+    const musicGainDb = parseGainDbKv(
+      await getKv(this.deps.db, MUSIC_GAIN_DB_KEY),
+      DEFAULT_EXPLORING_SETTINGS.musicGainDb,
+    );
+    const surroundingsGainDb = parseGainDbKv(
+      await getKv(this.deps.db, SURROUNDINGS_GAIN_DB_KEY),
+      DEFAULT_EXPLORING_SETTINGS.surroundingsGainDb,
     );
     this.settings = {
       ...DEFAULT_EXPLORING_SETTINGS,
       accessibleTrigger: accessible,
       locationAvailable,
       beaconsEnabled,
+      hushOn,
+      chimeOn,
+      musicGainDb,
+      surroundingsGainDb,
+    };
+    this.director = {
+      ...this.director,
+      settings: this.directorSettingsFromKv(this.director.settings.route),
     };
     if (this.packed) {
       this.packed = {
@@ -565,6 +726,7 @@ export class ExploringRuntime {
   }
 
   private async reloadPacksNow(): Promise<void> {
+    this.m7World.clear();
     const completions = (await listCompletions(this.deps.db)).map((row) => ({
       fragmentId: row.fragment_id,
       revisionNo: row.revision_no,
@@ -916,7 +1078,11 @@ export class ExploringRuntime {
 
     // C1: start silent session clock when we become exploring
     if (this.session.phase === "exploring" && !wasExploring) {
-      this.deps.engine.startSessionClock();
+      try {
+        this.deps.engine.startSessionClock();
+      } catch {
+        pushAudioBreadcrumb("start-session-clock-failed");
+      }
     }
 
     await applySessionEffects(result.effects, {
@@ -1157,7 +1323,7 @@ export class ExploringRuntime {
     if (!this.packed) return;
     const groveId =
       this.session.currentGroveId ?? this.packed.world.groves[0]?.id ?? "unknown";
-    const world = buildM6DirectorWorld(this.packed, groveId);
+    const world = await this.directorWorld(groveId);
     const audioSec = this.safeAudioSec();
     const wallAtMs = Date.now();
     const first = directorStep(
@@ -1237,7 +1403,7 @@ export class ExploringRuntime {
     if (!this.packed) return;
     const groveId =
       this.session.currentGroveId ?? this.packed.world.groves[0]?.id ?? "unknown";
-    const world = buildM6DirectorWorld(this.packed, groveId);
+    const world = await this.directorWorld(groveId);
     const result = directorStep(
       this.director,
       {
@@ -1300,7 +1466,7 @@ export class ExploringRuntime {
     if (!this.packed) return;
     const groveId =
       this.session.currentGroveId ?? this.packed.world.groves[0]?.id ?? "unknown";
-    const world = buildM6DirectorWorld(this.packed, groveId);
+    const world = await this.directorWorld(groveId);
     const result = directorStep(
       this.director,
       {
@@ -1322,7 +1488,7 @@ export class ExploringRuntime {
     if (!this.packed) return;
     const groveId =
       this.session.currentGroveId ?? this.packed.world.groves[0]?.id ?? "unknown";
-    const world = buildM6DirectorWorld(this.packed, groveId);
+    const world = await this.directorWorld(groveId);
     const audioSec = this.safeAudioSec();
     const wallAtMs = Date.now();
 
@@ -1454,7 +1620,7 @@ export class ExploringRuntime {
     if (!this.packed || this.session.phase !== "exploring") return;
     const groveId =
       this.session.currentGroveId ?? this.packed.world.groves[0]?.id ?? "unknown";
-    const world = buildM6DirectorWorld(this.packed, groveId);
+    const world = await this.directorWorld(groveId);
     const result = directorStep(
       this.director,
       {
@@ -1485,7 +1651,7 @@ export class ExploringRuntime {
     if (!this.packed) return;
     const groveId =
       this.session.currentGroveId ?? this.packed.world.groves[0]?.id ?? "unknown";
-    const world = buildM6DirectorWorld(this.packed, groveId);
+    const world = await this.directorWorld(groveId);
     const audioSec = this.safeAudioSec();
     const wallAtMs = Date.now();
 
@@ -1558,7 +1724,7 @@ export class ExploringRuntime {
     if (!this.packed) return;
     const groveId =
       this.session.currentGroveId ?? this.packed.world.groves[0]?.id ?? "unknown";
-    const world = buildM6DirectorWorld(this.packed, groveId);
+    const world = await this.directorWorld(groveId);
     await this.applyInterruptionEndedDirector(
       world,
       this.safeAudioSec(),
@@ -1567,7 +1733,7 @@ export class ExploringRuntime {
   }
 
   private async applyInterruptionEndedDirector(
-    world: ReturnType<typeof buildM6DirectorWorld>,
+    world: Awaited<ReturnType<ExploringRuntime["directorWorld"]>>,
     audioSec: number,
     wallAtMs: number,
   ): Promise<void> {
@@ -1596,12 +1762,12 @@ export class ExploringRuntime {
     if (!this.packed) return;
     const groveId =
       this.session.currentGroveId ?? this.packed.world.groves[0]?.id ?? "unknown";
-    const world = buildM6DirectorWorld(this.packed, groveId);
+    const world = await this.directorWorld(groveId);
     const result = directorStep(
       this.director,
       {
         type: "settings",
-        settings: { route },
+        settings: { ...this.directorSettingsFromKv(route), route },
         audioSec: this.safeAudioSec(),
         wallAtMs: Date.now(),
       },
@@ -1639,7 +1805,7 @@ export class ExploringRuntime {
     // Calendar month 1–12 (ambience nesting / wildlife mute).
     const month = new Date(at).getMonth() + 1;
 
-    const world = buildM6DirectorWorld(this.packed, groveId);
+    const world = await this.directorWorld(groveId);
     const result = directorStep(
       this.director,
       {
