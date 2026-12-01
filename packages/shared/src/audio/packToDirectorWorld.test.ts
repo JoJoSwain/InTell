@@ -135,12 +135,13 @@ const grove = {
 } satisfies GrovePack;
 
 const region = {
-  schema: 2 as const,
+  schema: 3 as const,
   regionId,
   packVersion: 1,
   builtAt: "2026-06-15T17:00:00.000Z",
   timezone: "America/Denver",
   sunReference: { lat: 40.96, lng: -111.92 },
+  chronicles: { characters: [] },
   ambienceProfiles: [
     {
       id: "aaaaaaaa-bbbb-4ccc-8ddd-000000000070",

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { canManageCharacters, isActiveStaff, loadStaff } from "@/lib/staff";
 import { asL10n } from "@/lib/geo";
@@ -10,6 +11,7 @@ import {
   saveHref,
   serverActionError,
 } from "@/lib/server-action-result";
+import { codePointLength } from "@/lib/code-point-length";
 
 async function requireCharacterWriter(): Promise<
   ActionAuthResult<{ supabase: Awaited<ReturnType<typeof createClient>> }>
@@ -26,6 +28,12 @@ async function requireCharacterWriter(): Promise<
   return { ok: true, supabase };
 }
 
+const highlightSlotSchema = z.object({
+  slot: z.number().int().min(1).max(3),
+  fragment_id: z.string().uuid(),
+  title_en: z.string(),
+});
+
 export async function saveCharacter(formData: FormData) {
   const auth = await requireCharacterWriter();
   if (!auth.ok) return auth;
@@ -38,8 +46,28 @@ export async function saveCharacter(formData: FormData) {
   const portrait = String(formData.get("portrait_image_id") ?? "").trim() || null;
   const homeGrove =
     String(formData.get("home_grove_id") ?? "").trim() || null;
+  const hasCard = formData.get("has_card") === "on" || formData.get("has_card") === "true";
+  const leitmotif =
+    String(formData.get("leitmotif_asset_id") ?? "").trim() || null;
+  const leitmotifDescription = String(
+    formData.get("leitmotif_description_en") ?? "",
+  ).trim();
 
   if (!name) return serverActionError("name required");
+  if (hasCard && codePointLength(publicIntro) > 240) {
+    return serverActionError("card description must be at most 240 characters");
+  }
+
+  if (leitmotif) {
+    const { data: asset } = await supabase
+      .from("audio_assets")
+      .select("id, kind")
+      .eq("id", leitmotif)
+      .maybeSingle();
+    if (!asset || asset.kind !== "music_moment") {
+      return serverActionError("leitmotif must be a music_moment asset");
+    }
+  }
 
   const payload = {
     name,
@@ -48,29 +76,68 @@ export async function saveCharacter(formData: FormData) {
     notes,
     portrait_image_id: portrait,
     home_grove_id: homeGrove,
+    has_card: hasCard,
+    leitmotif_asset_id: leitmotif,
+    leitmotif_description: asL10n(leitmotifDescription),
   };
 
+  let characterId = id;
+
   if (id) {
-    // Writers may edit all fields except status (F1 guard).
     const { error } = await supabase
       .from("characters")
       .update(payload)
       .eq("id", id);
     if (error) return serverActionError(error.message);
-    revalidatePath("/story/characters");
-    revalidatePath(`/story/characters/${id}`);
-    return { ok: true as const, href: saveHref(`/story/characters/${id}`) };
+  } else {
+    const { data, error } = await supabase
+      .from("characters")
+      .insert(payload)
+      .select("id")
+      .single();
+    if (error) return serverActionError(error.message);
+    characterId = data.id as string;
   }
 
-  const { data, error } = await supabase
-    .from("characters")
-    .insert(payload)
-    .select("id")
-    .single();
-  if (error) return serverActionError(error.message);
+  // Highlight slots (1–3); empty fragment clears that slot.
+  if (characterId) {
+    const rawHighlights: unknown[] = [];
+    for (const slot of [1, 2, 3] as const) {
+      const fragmentId = String(
+        formData.get(`highlight_${slot}_fragment_id`) ?? "",
+      ).trim();
+      const titleEn = String(
+        formData.get(`highlight_${slot}_title_en`) ?? "",
+      ).trim();
+      if (!fragmentId) continue;
+      const parsed = highlightSlotSchema.safeParse({
+        slot,
+        fragment_id: fragmentId,
+        title_en: titleEn,
+      });
+      if (!parsed.success) {
+        return serverActionError(
+          parsed.error.issues[0]?.message ?? "invalid highlight",
+        );
+      }
+      rawHighlights.push({
+        slot: parsed.data.slot,
+        fragment_id: parsed.data.fragment_id,
+        title: asL10n(parsed.data.title_en),
+      });
+    }
+
+    const { error: hlError } = await supabase.rpc("fn_set_character_highlights", {
+      p_character_id: characterId,
+      p_highlights: rawHighlights,
+    });
+    if (hlError) return serverActionError(hlError.message);
+  }
+
   revalidatePath("/story/characters");
+  revalidatePath(`/story/characters/${characterId}`);
   return {
     ok: true as const,
-    href: saveHref(`/story/characters/${data.id as string}`),
+    href: saveHref(`/story/characters/${characterId}`),
   };
 }

@@ -93,7 +93,8 @@ export const FragmentSnapshot = z
           characterId: Uuid,
           prominence: z.enum(["major", "minor"]),
           introduces: z.boolean(),
-          cardLine: L10n,
+          /** Retired in M8; optional so older published snapshots still parse. */
+          cardLine: L10n.optional(),
         })
         .strict(),
     ),
@@ -114,6 +115,21 @@ export const CharacterSnapshot = z
     portraitSha: Sha256.nullable().optional(),
     portraitAlt: L10n.nullable().optional(),
     homeGroveId: Uuid.nullable().optional(),
+    /** Absent on pre-M8 snapshots → treat as false at pack build. */
+    hasCard: z.boolean().optional(),
+    leitmotifAssetId: Uuid.nullable().optional(),
+    leitmotifDescription: L10n.optional(),
+    highlights: z
+      .array(
+        z
+          .object({
+            slot: z.number().int().min(1).max(3),
+            fragmentId: Uuid,
+            title: L10n,
+          })
+          .strict(),
+      )
+      .optional(),
     status: PublishStatus,
   })
   .strict();

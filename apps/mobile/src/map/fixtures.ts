@@ -201,7 +201,7 @@ export function buildStress(): { grove: GrovePackType; region: RegionPackType } 
 
 function regionPack(id: string, lat: number, lng: number): RegionPackType {
   return RegionPack.parse({
-    schema: 2,
+    schema: 3,
     regionId: id,
     packVersion: 1,
     builtAt: "2026-11-23T00:00:00Z",
@@ -213,6 +213,7 @@ function regionPack(id: string, lat: number, lng: number): RegionPackType {
     musicZones: [],
     musicCues: [],
     uiCues: [],
+    chronicles: { characters: [] },
     assets: [],
   });
 }

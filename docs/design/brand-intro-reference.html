@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Splash H: positive and negative swap</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Questrial&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+@keyframes fadeOut{to{opacity:0;visibility:hidden}}
+.stage{animation:fadeOut .6s 3.9s ease forwards}
+.inv{clip-path:circle(0px at 26.5px 397.0px);animation:inv .8s .65s cubic-bezier(.76,0,.24,1) forwards}
+@keyframes inv{to{clip-path:circle(1000px at 26.5px 397.0px)}}
+.pos{clip-path:circle(0px at 355.9px 431.7px);animation:pos .8s 2.25s cubic-bezier(.76,0,.24,1) forwards}
+@keyframes pos{to{clip-path:circle(1000px at 355.9px 431.7px)}}
+.lg1{animation:pop .9s .85s cubic-bezier(.3,1.6,.4,1) both}
+.lg2{animation:pop .9s 2.45s cubic-bezier(.3,1.6,.4,1) both}
+@keyframes pop{0%{transform:scale(.86) rotate(-2deg)}100%{transform:scale(1) rotate(0)}}
+.ring{position:absolute;width:0;height:0;border-radius:50%;border:3px solid;transform:translate(-50%,-50%);opacity:0;pointer-events:none}
+.e1{animation:echo .8s .57s cubic-bezier(.76,0,.24,1) both}.e2{animation:echo .8s 2.17s cubic-bezier(.76,0,.24,1) both}
+@keyframes echo{0%{width:0;height:0;opacity:.9}100%{width:2000px;height:2000px;opacity:0}}
+.startdot{position:absolute;left:21.5px;top:392.0px;width:10px;height:10px;border-radius:50%;background:#295E7C;transform:scale(0);animation:sd .45s .05s cubic-bezier(.3,1.8,.4,1) forwards}
+@keyframes sd{to{transform:scale(1)}}
+@media (prefers-reduced-motion: reduce){.startdot{display:none}.inv,.ring{display:none}.lg2{animation:none}.pos{animation:quiet .6s ease both !important;clip-path:none}.stage{animation:fadeOut .6s 2s ease forwards}}
+@keyframes quiet{from{opacity:0}to{opacity:1}}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; overflow: hidden; background: #F4EDE1; font-family: system-ui, -apple-system, sans-serif">
+<div style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px">
+<div style="font-family: Questrial, system-ui, sans-serif; font-size: 30px; color: #1F3B63">InTell</div>
+<div style="font-size: 13px; color: #5B5348">The app continues here</div>
+</div>
+<sc-if value="{{show}}" hint-placeholder-val="{{ true }}">
+<div class="stage" role="img" aria-label="Replaceplace" style="position: absolute; inset: 0; background: #FFFFFF">
+<div class="startdot" aria-hidden="true"></div>
+<div class="inv" style="position: absolute; inset: 0; background: #295E7C">
+<div class="lg1" style="position: absolute; left: 15px; top: 377px; width: 360px; height: 90px">
+<div style="position: absolute; inset: 0; background: #FFFFFF; -webkit-mask-image: url(/_blob/255de0224f172b899f0d8976aa66a10a); mask-image: url(/_blob/255de0224f172b899f0d8976aa66a10a); -webkit-mask-size: 100% 100%; mask-size: 100% 100%"></div>
+<div style="position: absolute; inset: 0; background: #295E7C; -webkit-mask-image: url(/_blob/7cf8ff4039e8995b0112a793dbe98d2f); mask-image: url(/_blob/7cf8ff4039e8995b0112a793dbe98d2f); -webkit-mask-size: 100% 100%; mask-size: 100% 100%"></div>
+</div>
+</div>
+<div class="ring e1" style="left: 26.5px; top: 397.0px; border-color: #295E7C" aria-hidden="true"></div>
+<div class="pos" style="position: absolute; inset: 0; background: #FFFFFF">
+<div class="lg2" style="position: absolute; left: 15px; top: 377px; width: 360px; height: 90px">
+<div style="position: absolute; inset: 0; background: #295E7C; -webkit-mask-image: url(/_blob/255de0224f172b899f0d8976aa66a10a); mask-image: url(/_blob/255de0224f172b899f0d8976aa66a10a); -webkit-mask-size: 100% 100%; mask-size: 100% 100%"></div>
+<div style="position: absolute; inset: 0; background: #FFFFFF; -webkit-mask-image: url(/_blob/11d8d04174b2416b81004da08476e3cf); mask-image: url(/_blob/11d8d04174b2416b81004da08476e3cf); -webkit-mask-size: 100% 100%; mask-size: 100% 100%"></div>
+</div>
+</div>
+<div class="ring e2" style="left: 355.9px; top: 431.7px; border-color: #FFFFFF" aria-hidden="true"></div>
+</div>
+</sc-if>
+<div style="position: absolute; left: 24px; right: 24px; bottom: 32px; display: flex; flex-direction: column; align-items: center; gap: 12px">
+<p style="margin: 0; font-size: 12px; line-height: 1.45; color: #5B5348; text-align: center">A blue dot sits where the top-left corner will be, then bursts open into a blue world where the logo snaps in, in negative, still without its period. The period bursts back with a white circle, and the positive logo pops into place.</p>
+<button onClick="{{replay}}" style="height: 44px; padding: 0 22px; border-radius: 22px; border: 1.5px solid #1F3B63; background: #FFFFFF; color: #1F3B63; font-size: 14px; font-weight: 600; cursor: pointer">Replay</button>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { show: true }; }
+  renderVals() {
+    return {
+      show: this.state.show !== false,
+      replay: () => {
+        this.setState({ show: false });
+        setTimeout(() => this.setState({ show: true }), 60);
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

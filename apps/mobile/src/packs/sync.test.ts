@@ -218,7 +218,7 @@ test("the region pack follows an installed grove", async () => {
     version: 1,
     manifest_json: JSON.stringify(
       RegionPack.parse({
-        schema: 2,
+        schema: 3,
         regionId: REGION,
         packVersion: 1,
         builtAt: "2026-01-01T00:00:00Z",
@@ -230,6 +230,7 @@ test("the region pack follows an installed grove", async () => {
         musicZones: [],
         musicCues: [],
         uiCues: [],
+        chronicles: { characters: [] },
         assets: [],
       }),
     ),

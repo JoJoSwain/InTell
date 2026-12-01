@@ -384,7 +384,12 @@ export async function buildGrovePackObject(
         threadIds: [...f.data.threadIds].sort(),
         characters: f.data.characters
           .slice()
-          .sort((a, b) => a.characterId.localeCompare(b.characterId)),
+          .sort((a, b) => a.characterId.localeCompare(b.characterId))
+          .map((link) => ({
+            characterId: link.characterId,
+            prominence: link.prominence,
+            introduces: link.introduces,
+          })),
       };
       if (f.data.visibility === "physical") {
         if (f.data.markerHash) entry.markerHash = f.data.markerHash;

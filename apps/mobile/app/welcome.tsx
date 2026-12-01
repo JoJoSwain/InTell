@@ -1,59 +1,25 @@
-import { useEffect, useState } from "react";
-import {
-  Animated,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { dataLayer } from "../src/runtime/dataLayer";
-import {
-  brandIntroDurationMs,
-  setWelcomeDone,
-} from "../src/onboarding/firstRun";
+import { setWelcomeDone } from "../src/onboarding/firstRun";
 import { brandFont } from "../src/ui/fonts";
-import { useReduceMotion } from "../src/ui/reduceMotion";
 import { strings } from "../src/ui/strings";
 import { tokens } from "../src/ui/tokens";
 
-type Phase = "brand" | "card1" | "card2";
+type Phase = "card1" | "card2";
 
 /**
  * First-launch welcome (M5d). Interim until worksheet 6.3.
+ * Brand intro lives on cold start (M5e); this screen is cards only.
  * Card copy approved in chat (Jordan, 2026-11-29).
  */
 export default function WelcomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const reduceMotion = useReduceMotion();
-  const [phase, setPhase] = useState<Phase>("brand");
-  const [opacity] = useState(() => new Animated.Value(0));
+  const [phase, setPhase] = useState<Phase>("card1");
   const palette = tokens.day;
-
-  useEffect(() => {
-    if (phase !== "brand") return;
-    opacity.setValue(0);
-    const duration = brandIntroDurationMs(reduceMotion);
-    const anim = Animated.sequence([
-      Animated.timing(opacity, {
-        toValue: 1,
-        duration: Math.min(400, duration / 2),
-        useNativeDriver: true,
-      }),
-      Animated.delay(Math.max(0, duration - 800)),
-      Animated.timing(opacity, {
-        toValue: 0,
-        duration: Math.min(400, duration / 2),
-        useNativeDriver: true,
-      }),
-    ]);
-    anim.start(({ finished }) => {
-      if (finished) setPhase("card1");
-    });
-    return () => anim.stop();
-  }, [opacity, phase, reduceMotion]);
 
   async function finish(): Promise<void> {
     try {
@@ -63,33 +29,6 @@ export default function WelcomeScreen() {
       // Still leave welcome so the listener isn't stuck.
     }
     router.replace("/");
-  }
-
-  if (phase === "brand") {
-    return (
-      <View
-        style={[
-          styles.root,
-          { backgroundColor: palette.bg, paddingTop: insets.top + 24 },
-        ]}
-      >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={strings.welcomeSkip}
-          onPress={() => setPhase("card1")}
-          style={StyleSheet.absoluteFill}
-        />
-        <Animated.Text
-          maxFontSizeMultiplier={2}
-          style={[styles.brand, { color: palette.text, opacity }]}
-        >
-          {strings.welcomeBrand}
-        </Animated.Text>
-        <Text style={[styles.skipHint, { color: palette.textMuted }]}>
-          {strings.welcomeSkip}
-        </Text>
-      </View>
-    );
   }
 
   const card =
@@ -145,17 +84,6 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: 28,
     justifyContent: "center",
-  },
-  brand: {
-    fontFamily: brandFont,
-    fontSize: 36,
-    textAlign: "center",
-  },
-  skipHint: {
-    position: "absolute",
-    bottom: 48,
-    alignSelf: "center",
-    fontSize: 14,
   },
   card: {
     fontFamily: brandFont,

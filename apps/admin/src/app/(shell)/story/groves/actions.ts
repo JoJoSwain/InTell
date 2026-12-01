@@ -42,7 +42,6 @@ const fragmentCharacterLinksSchema = z.array(
     character_id: z.string().uuid(),
     prominence: z.enum(characterProminenceValues),
     introduces: z.boolean(),
-    card_line_en: z.string(),
   }),
 );
 
@@ -411,7 +410,6 @@ export async function saveFragmentCharacters(formData: FormData) {
       character_id: l.character_id,
       prominence: l.prominence,
       introduces: l.introduces,
-      card_line: asL10n(l.card_line_en || ""),
     })),
   });
   if (error) return serverActionError(error.message);

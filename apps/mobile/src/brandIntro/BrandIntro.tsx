@@ -1,0 +1,484 @@
+/**
+ * Replaceplace brand intro (M5e) — positive/negative swap.
+ * Timings match docs/design/brand-intro-reference.html.
+ */
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  Image,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type ImageSourcePropType,
+} from "react-native";
+import Animated, {
+  cancelAnimation,
+  Easing,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withTiming,
+  type SharedValue,
+} from "react-native-reanimated";
+import { markBrandIntroPlayedThisProcess } from "./coldStart";
+import {
+  BRAND_INTRO_MS,
+  BRAND_INTRO_REDUCED_MS,
+  DEEP_BLUE,
+  EASE_BURST,
+  EASE_DOT,
+  EASE_POP,
+  REDUCED,
+  REVEAL_FINAL_RADIUS,
+  RING_FINAL_DIAMETER,
+  SKIP_FADE_S,
+  TIMELINE,
+  logoBoxLayout,
+} from "./timeline";
+
+const blueShape = require("../../assets/brand-intro/blue-shape.png") as ImageSourcePropType;
+const letters = require("../../assets/brand-intro/letters.png") as ImageSourcePropType;
+const lettersNodot = require("../../assets/brand-intro/letters-nodot2.png") as ImageSourcePropType;
+
+export type BrandIntroProps = {
+  reduceMotion: boolean;
+  onDone: () => void;
+};
+
+function bezier(c: readonly [number, number, number, number]) {
+  return Easing.bezier(c[0], c[1], c[2], c[3]);
+}
+
+/**
+ * Growing circular window. Child is full-screen content offset so it stays
+ * fixed on screen while the window expands from (originX, originY).
+ */
+function CircleReveal({
+  originX,
+  originY,
+  screenW,
+  screenH,
+  progress,
+  children,
+}: {
+  originX: number;
+  originY: number;
+  screenW: number;
+  screenH: number;
+  progress: SharedValue<number>;
+  children: ReactNode;
+}) {
+  const windowStyle = useAnimatedStyle(() => {
+    const diameter = Math.max(0.01, progress.value * REVEAL_FINAL_RADIUS * 2);
+    const r = diameter / 2;
+    return {
+      position: "absolute" as const,
+      left: originX - r,
+      top: originY - r,
+      width: diameter,
+      height: diameter,
+      borderRadius: r,
+      overflow: "hidden" as const,
+    };
+  });
+  const innerStyle = useAnimatedStyle(() => {
+    const diameter = Math.max(0.01, progress.value * REVEAL_FINAL_RADIUS * 2);
+    const r = diameter / 2;
+    return {
+      position: "absolute" as const,
+      left: -(originX - r),
+      top: -(originY - r),
+      width: screenW,
+      height: screenH,
+    };
+  });
+  return (
+    <Animated.View style={windowStyle} collapsable={false}>
+      <Animated.View style={innerStyle} collapsable={false}>
+        {children}
+      </Animated.View>
+    </Animated.View>
+  );
+}
+
+function EchoRing({
+  originX,
+  originY,
+  color,
+  progress,
+}: {
+  originX: number;
+  originY: number;
+  color: string;
+  progress: SharedValue<number>;
+}) {
+  const style = useAnimatedStyle(() => {
+    const d = progress.value * RING_FINAL_DIAMETER;
+    return {
+      position: "absolute" as const,
+      left: originX - d / 2,
+      top: originY - d / 2,
+      width: d,
+      height: d,
+      borderRadius: d / 2,
+      borderWidth: 3,
+      borderColor: color,
+      opacity: 0.9 * (1 - progress.value),
+    };
+  });
+  return <Animated.View style={style} pointerEvents="none" />;
+}
+
+function LogoStack({
+  box,
+  shapeTint,
+  lettersSource,
+  lettersTint,
+  pop,
+}: {
+  box: ReturnType<typeof logoBoxLayout>;
+  shapeTint: string;
+  lettersSource: ImageSourcePropType;
+  lettersTint: string;
+  pop: SharedValue<number>;
+}) {
+  const style = useAnimatedStyle(() => {
+    const t = pop.value;
+    const scale = 0.86 + 0.14 * t;
+    const rotate = `${-2 + 2 * t}deg`;
+    return {
+      transform: [{ scale }, { rotate }],
+    };
+  });
+  return (
+    <Animated.View
+      style={[
+        {
+          position: "absolute",
+          left: box.left,
+          top: box.top,
+          width: box.width,
+          height: box.height,
+        },
+        style,
+      ]}
+    >
+      <Image
+        source={blueShape}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: box.width,
+          height: box.height,
+          tintColor: shapeTint,
+        }}
+        resizeMode="stretch"
+        accessibilityIgnoresInvertColors
+      />
+      <Image
+        source={lettersSource}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: box.width,
+          height: box.height,
+          tintColor: lettersTint,
+        }}
+        resizeMode="stretch"
+        accessibilityIgnoresInvertColors
+      />
+    </Animated.View>
+  );
+}
+
+function ReducedLogo({ box }: { box: ReturnType<typeof logoBoxLayout> }) {
+  return (
+    <View
+      style={{
+        position: "absolute",
+        left: box.left,
+        top: box.top,
+        width: box.width,
+        height: box.height,
+      }}
+    >
+      <Image
+        source={blueShape}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: box.width,
+          height: box.height,
+          tintColor: DEEP_BLUE,
+        }}
+        resizeMode="stretch"
+        accessibilityIgnoresInvertColors
+      />
+      <Image
+        source={letters}
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: box.width,
+          height: box.height,
+          tintColor: "#FFFFFF",
+        }}
+        resizeMode="stretch"
+        accessibilityIgnoresInvertColors
+      />
+    </View>
+  );
+}
+
+export function BrandIntro({ reduceMotion, onDone }: BrandIntroProps) {
+  const { width: screenW, height: screenH } = useWindowDimensions();
+  const box = logoBoxLayout(screenW, screenH);
+  const [skipped, setSkipped] = useState(false);
+  const finishedRef = useRef(false);
+
+  const stageOpacity = useSharedValue(1);
+  const startDot = useSharedValue(0);
+  const ring1 = useSharedValue(0);
+  const negReveal = useSharedValue(0);
+  const negPop = useSharedValue(0);
+  const ring2 = useSharedValue(0);
+  const posReveal = useSharedValue(0);
+  const posPop = useSharedValue(0);
+  const reducedOpacity = useSharedValue(0);
+
+  const finishOnce = () => {
+    if (finishedRef.current) return;
+    finishedRef.current = true;
+    onDone();
+  };
+
+  useEffect(() => {
+    markBrandIntroPlayedThisProcess();
+  }, []);
+
+  useEffect(() => {
+    if (skipped) {
+      cancelAnimation(stageOpacity);
+      stageOpacity.value = withTiming(
+        0,
+        { duration: SKIP_FADE_S * 1000, easing: Easing.ease },
+        (finished) => {
+          if (finished) runOnJS(finishOnce)();
+        },
+      );
+      return;
+    }
+
+    if (reduceMotion) {
+      reducedOpacity.value = withTiming(1, {
+        duration: REDUCED.fadeIn.duration * 1000,
+        easing: Easing.ease,
+      });
+      stageOpacity.value = withDelay(
+        REDUCED.fadeOut.at * 1000,
+        withTiming(
+          0,
+          {
+            duration: REDUCED.fadeOut.duration * 1000,
+            easing: Easing.ease,
+          },
+          (finished) => {
+            if (finished) runOnJS(finishOnce)();
+          },
+        ),
+      );
+      const fallback = setTimeout(finishOnce, BRAND_INTRO_REDUCED_MS + 50);
+      return () => clearTimeout(fallback);
+    }
+
+    const ms = (s: number) => s * 1000;
+    startDot.value = withDelay(
+      ms(TIMELINE.startDot.at),
+      withTiming(1, {
+        duration: ms(TIMELINE.startDot.duration),
+        easing: bezier(EASE_DOT),
+      }),
+    );
+    ring1.value = withDelay(
+      ms(TIMELINE.ring1.at),
+      withTiming(1, {
+        duration: ms(TIMELINE.ring1.duration),
+        easing: bezier(EASE_BURST),
+      }),
+    );
+    negReveal.value = withDelay(
+      ms(TIMELINE.negativeReveal.at),
+      withTiming(1, {
+        duration: ms(TIMELINE.negativeReveal.duration),
+        easing: bezier(EASE_BURST),
+      }),
+    );
+    negPop.value = withDelay(
+      ms(TIMELINE.negativePop.at),
+      withTiming(1, {
+        duration: ms(TIMELINE.negativePop.duration),
+        easing: bezier(EASE_POP),
+      }),
+    );
+    ring2.value = withDelay(
+      ms(TIMELINE.ring2.at),
+      withTiming(1, {
+        duration: ms(TIMELINE.ring2.duration),
+        easing: bezier(EASE_BURST),
+      }),
+    );
+    posReveal.value = withDelay(
+      ms(TIMELINE.positiveReveal.at),
+      withTiming(1, {
+        duration: ms(TIMELINE.positiveReveal.duration),
+        easing: bezier(EASE_BURST),
+      }),
+    );
+    posPop.value = withDelay(
+      ms(TIMELINE.positivePop.at),
+      withTiming(1, {
+        duration: ms(TIMELINE.positivePop.duration),
+        easing: bezier(EASE_POP),
+      }),
+    );
+    stageOpacity.value = withDelay(
+      ms(TIMELINE.fadeOut.at),
+      withTiming(
+        0,
+        {
+          duration: ms(TIMELINE.fadeOut.duration),
+          easing: Easing.ease,
+        },
+        (finished) => {
+          if (finished) runOnJS(finishOnce)();
+        },
+      ),
+    );
+    const fallback = setTimeout(finishOnce, BRAND_INTRO_MS + 50);
+    return () => clearTimeout(fallback);
+    // Shared values are stable; finishOnce closes over onDone.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reduceMotion, skipped]);
+
+  const stageStyle = useAnimatedStyle(() => ({
+    opacity: stageOpacity.value,
+  }));
+  const startDotStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: startDot.value }],
+  }));
+  const reducedStyle = useAnimatedStyle(() => ({
+    opacity: reducedOpacity.value,
+  }));
+
+  return (
+    <Animated.View
+      style={[styles.stage, stageStyle]}
+      accessibilityLabel="Replaceplace"
+      accessibilityRole="image"
+    >
+      {reduceMotion ? (
+        <Animated.View
+          style={[StyleSheet.absoluteFill, reducedStyle]}
+          pointerEvents="none"
+        >
+          <View
+            style={[StyleSheet.absoluteFill, { backgroundColor: "#FFFFFF" }]}
+          />
+          <ReducedLogo box={box} />
+        </Animated.View>
+      ) : (
+        <>
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              {
+                position: "absolute",
+                left: box.dot1.x - box.dotDiameter / 2,
+                top: box.dot1.y - box.dotDiameter / 2,
+                width: box.dotDiameter,
+                height: box.dotDiameter,
+                borderRadius: box.dotDiameter / 2,
+                backgroundColor: DEEP_BLUE,
+              },
+              startDotStyle,
+            ]}
+          />
+
+          <CircleReveal
+            originX={box.dot1.x}
+            originY={box.dot1.y}
+            screenW={screenW}
+            screenH={screenH}
+            progress={negReveal}
+          >
+            <View
+              style={[StyleSheet.absoluteFill, { backgroundColor: DEEP_BLUE }]}
+            >
+              <LogoStack
+                box={box}
+                shapeTint="#FFFFFF"
+                lettersSource={lettersNodot}
+                lettersTint={DEEP_BLUE}
+                pop={negPop}
+              />
+            </View>
+          </CircleReveal>
+
+          <EchoRing
+            originX={box.dot1.x}
+            originY={box.dot1.y}
+            color={DEEP_BLUE}
+            progress={ring1}
+          />
+
+          <CircleReveal
+            originX={box.dot2.x}
+            originY={box.dot2.y}
+            screenW={screenW}
+            screenH={screenH}
+            progress={posReveal}
+          >
+            <View
+              style={[StyleSheet.absoluteFill, { backgroundColor: "#FFFFFF" }]}
+            >
+              <LogoStack
+                box={box}
+                shapeTint={DEEP_BLUE}
+                lettersSource={letters}
+                lettersTint="#FFFFFF"
+                pop={posPop}
+              />
+            </View>
+          </CircleReveal>
+
+          <EchoRing
+            originX={box.dot2.x}
+            originY={box.dot2.y}
+            color="#FFFFFF"
+            progress={ring2}
+          />
+        </>
+      )}
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Skip"
+        onPress={() => setSkipped(true)}
+        style={StyleSheet.absoluteFill}
+      />
+    </Animated.View>
+  );
+}
+
+const styles = StyleSheet.create({
+  stage: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: "#FFFFFF",
+    zIndex: 100,
+  },
+});

@@ -249,7 +249,7 @@ const richGrove = {
 };
 
 const richRegion = {
-  schema: 2 as const,
+  schema: 3 as const,
   regionId: "aaaaaaaa-bbbb-4ccc-8ddd-000000000001",
   packVersion: 0,
   builtAt: "2026-06-15T17:00:00.000Z",
@@ -273,6 +273,7 @@ const richRegion = {
       ],
     },
   ],
+  chronicles: { characters: [] },
   landcover: {
     gridSha: sha,
     h3Resolution: 9,

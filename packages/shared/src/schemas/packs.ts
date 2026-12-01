@@ -95,7 +95,9 @@ function makePackSchemas(mode: PackObjMode) {
             characterId: Uuid,
             prominence: z.enum(["major", "minor"]),
             introduces: z.boolean(),
-            cardLine: L10n,
+            // Optional: M8 drops card_line from DB/projection; builders stop emitting it.
+            // Kept optional (not forbidden) so legacy packs with cardLine still parse.
+            cardLine: L10n.optional(),
           },
           mode,
         ),
@@ -322,9 +324,47 @@ function makePackSchemas(mode: PackObjMode) {
     mode,
   );
 
+  const ChroniclesHighlight = packObj(
+    {
+      slot: z.number().int().min(1).max(3),
+      fragmentId: Uuid,
+      groveId: Uuid,
+      title: L10n,
+      teaser: L10n,
+      retired: z.boolean(),
+    },
+    mode,
+  );
+
+  const ChroniclesCharacter = packObj(
+    {
+      id: Uuid,
+      publicName: L10n,
+      cardDescription: L10n,
+      portraitSha: Sha256,
+      portraitAlt: L10n,
+      homeGroveId: Uuid,
+      leitmotifSha: Sha256.optional(),
+      leitmotifDescription: L10n,
+      highlights: z.array(ChroniclesHighlight),
+    },
+    mode,
+  );
+
+  const ChroniclesBlock = packObj(
+    {
+      characters: z.array(ChroniclesCharacter),
+    },
+    mode,
+  );
+
   const RegionPack = packObj(
     {
-      schema: z.literal(2),
+      // Strict builders emit schema 3; device still accepts legacy 2.
+      schema:
+        mode === "device"
+          ? z.union([z.literal(2), z.literal(3)])
+          : z.literal(3),
       regionId: Uuid,
       packVersion: z.number().int().nonnegative(),
       builtAt: z.string().min(1),
@@ -432,7 +472,18 @@ function makePackSchemas(mode: PackObjMode) {
     mode,
   );
 
-  return { GrovePackFragment, GrovePack, PreviewManifest, RegionPack };
+  // Separate spreads so strict RegionPack.chronicles is required (not optional).
+  const RegionPackWithChronicles =
+    mode === "device"
+      ? RegionPack.extend({ chronicles: ChroniclesBlock.optional() })
+      : RegionPack.extend({ chronicles: ChroniclesBlock });
+
+  return {
+    GrovePackFragment,
+    GrovePack,
+    PreviewManifest,
+    RegionPack: RegionPackWithChronicles,
+  };
 }
 
 const strictPacks = makePackSchemas("strict");
