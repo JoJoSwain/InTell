@@ -18,7 +18,7 @@ The home map looks like the approved boards: a tilted map in brand blue with Goo
 
 ## Out of scope (don't do these)
 - Any change to `packages/shared`, `supabase/` or the pack format (`crossGroveLinks` stays in the pack; the phone just stops reading it).
-- Chronicles (M8-B), Embark changes, audio.
+- Chronicles (M8-B), **the story bubble** (it comes with M8-B; keep today's tap sheets, restyled to §2.2), Embark changes, audio.
 - Creating Map IDs or changing anything in Google Cloud (Jordan does that, if the spike shows it's needed).
 
 ## Hard constraints most at risk

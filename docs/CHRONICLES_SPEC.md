@@ -54,6 +54,8 @@ No number, rarity mark, stats or artist credit (the data model has no credits).
 
 **Enlarged view:** tapping a face-up card brings it forward to fill 95% of the screen, with the grid blurred behind it. Tap outside the card or swipe down to close; swipe left or right to move to the next face-up card. If text runs long (large text sizes), the card's panel scrolls inside the card.
 
+**From the map:** tapping a met character's card in a story bubble (MOBILE_HOME_STANDARDS §5.4) opens Chronicles with that card already enlarged. The card flies from the bubble to its enlarged place. Closing it returns to the map, with the bubble still open. In the bubble, characters not met yet show a silhouette with a **?** (not the logo back used in the grid), and no name.
+
 ## 6. The leitmotif
 
 - A primary character's leitmotif is **the melody of their home grove's soundtrack.** Listeners hear it whenever they are in that grove, before they meet the character, so it is already familiar when the card turns over. If two primary characters share a home grove, each gets its own melody line in that grove's soundtrack.

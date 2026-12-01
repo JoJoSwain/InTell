@@ -9,7 +9,7 @@
 - Every unexplored pulse is the Root brick red (§1.2, §5.3).
 - Every ring is 2.5 pt (§5.1).
 
-**Map overhaul on 2026-11-30 (ADR 0007):** a tilted map in brand blue with Google's simple 3D buildings, story beacons instead of rings, white ground ripples that reach each grove's edge, a soft grove pool instead of an outline, and no story-web lines. §2.2, §3, §4.2–§4.3 and §5–§8 are rewritten. Reference: the "InTell map overhaul" design canvas, boards **E · 3D concept, night** and **E · 3D concept, day**.
+**Map overhaul on 2026-11-30 (ADR 0007):** a tilted map in brand blue with Google's simple 3D buildings, story beacons instead of rings, white ground ripples that reach each grove's edge, a soft grove pool instead of an outline, and no story-web lines. Tapping a beacon opens a comic-style story bubble (§5.4). §2.2, §3, §4.2–§4.3 and §5–§8 are rewritten. Reference: the "InTell map overhaul" design canvas, boards **E · 3D concept, night** and **E · 3D concept, day**.
 
 **Living references:** the home-screen canvas, the Color Lab and the decision worksheet (links in the session notes; ask Claude to re-share). The canvas holds both base-map directions (§3) side by side.
 
@@ -195,6 +195,48 @@ A gradient over the top of the map (an app view, not map styling), so the far ed
 - **Reduce Motion:** no ripples and no bob. Instead, a still white ring at the grove circle at 35% (green for changed).
 - **Performance:** animate only the fragments on screen (target: 300 fragments panning smoothly on a mid-range Android).
 
+### 5.4 The story bubble (tapping a beacon; decided 2026-11-30)
+Tapping any beacon makes the story "speak" in a comic-style bubble. It replaces the marker sheet and the teaser pop-up. Reference: the "InTell map overhaul" canvas, boards **F · story bubble, night** and **F · story bubble, day**.
+
+**On tap**
+- **The map glides** (about 0.35 s, ease-out) so the beacon and its bubble sit together in the middle of the screen, with the beacon just below center. The camera doesn't zoom or tilt.
+- **The map dims:** night `rgba(8,20,28,0.38)`, day `rgba(22,52,71,0.18)`.
+- **The tapped beacon gets a halo:** a 60 pt radial glow behind its sphere, night `#DBAA5A` at 55% and day `#763329` at 35%, fading to clear at 70% of its radius.
+- **The trail pops out** from the beacon upward (each circle 0.25 s with a slight overshoot, 0.08 s apart). Then **the bubble springs open** from its bottom center (0.4 s, starting at 0.2 s).
+- **Reduce Motion:** no glide (the map jumps), and the trail and bubble fade in over 0.2 s.
+
+**The bubble** (the same by day and by night)
+
+| Part | Spec |
+|---|---|
+| Size and place | **300 pt wide**, centered on the screen; height fits its content |
+| Shape | Corner radius **15 pt**; fill `#FFFDF9`; outline **1.25 pt** `#1B2A33` |
+| Lift | Shadows `0 5 pt 0 rgba(27,42,51,0.18)` and `0 10 pt 24 pt rgba(10,24,34,0.22)` |
+| Ribbon (header) | Deep blue `#295E7C`, at least 48 pt tall, following the top corners, with no line under it |
+| Grove name | In the ribbon: **Questrial 21/26 pt, white**, one line, trimmed with "…" if too long |
+| Close | A **×** at the right of the ribbon: an 18 pt white icon, 2 pt stroke, in a **44 pt** tap target |
+| Body | Padding 12 pt top, 16 pt sides and bottom |
+| Teaser | System font **15/21 pt**, `#55636B`, **at most 3 lines** (trimmed with "…"); 16 pt below it |
+| Label | "CHARACTERS · *n*": system font 12/16 pt, medium, uppercase, letter-spacing 0.08 em, `#55636B`; 8 pt below it |
+| Character row | Up to **three** cards, centered, **12 pt** apart |
+
+**Character cards** (mini Chronicles cards, 5:7, **72 × 101 pt**)
+- **Met:** the card front. The character's portrait fills a 66 × 95 pt window inside a 3 pt beige frame (`#D9CBB4`; outer radius 7 pt, inner 5 pt), with a soft shadow (`0 2 pt 6 pt rgba(27,42,51,0.22)`). The **name** is below the card: system font 13/16 pt, medium, `#1B2A33`, one line. **Tapping it opens Chronicles with that card enlarged** (CHRONICLES_SPEC §5). The card flies from the bubble to its enlarged place, and closing the card returns to the map with the bubble still open. It's a button, labeled "Open *name* in Chronicles" for screen readers. It dips slightly while pressed.
+- **Not met yet:** the card back in `#1F3B63` with a 1 pt inner line (`rgba(244,237,225,0.35)`, inset 4 pt), a head-and-shoulders **silhouette** (`#2D4C78`) and a large **?** in front (Questrial 32 pt, `#F4EDE1`). Below it: "Not yet met" (12/16 pt, `#55636B`). No name. It isn't a button: a tap gives a small wiggle only, and screen readers say "A character you haven't met yet". (This differs from the Chronicles grid, where a face-down card is a plain logo back.)
+- **Which characters:** the fragment's characters (grove pack `fragments[].characters`) that have a Chronicles card (region pack `chronicles.characters`). Major before minor, then in Chronicles order. **At most three** are shown. If none have cards, the label and row are left out.
+
+**The trail** (the bubble's "speech" pointing at the beacon)
+- A **half circle** (22 pt across) grows out of the bubble's bottom edge, above the beacon. It's part of the bubble: same fill and outline, with no line where it joins.
+- Below it, **two circles** (12 pt, then 8 pt) lead down to the beacon's sphere, **2 pt apart**, each with the bubble's fill, outline and a `0 3 pt 0 rgba(27,42,51,0.22)` shadow.
+
+**What changes by state** *(defaults; confirm on the phone)*
+- **Changed** (an unheard Story Contingency): the writers' **change teaser** replaces the teaser.
+- **Completed:** a **Replay** button (44 pt tall, Deep blue, white label) under the character row (CHRONICLES_SPEC §8).
+- **Physical (QR):** one line under the teaser, "Scan the code here to listen."
+- **Locked or out of window:** the teaser and characters, as shown. No title, transcript or audio (unchanged rule).
+
+**Closing:** the **×**, a tap anywhere on the map, or the system Back. The map stays where it glided to.
+
 ---
 
 ## 6. Story web: not drawn (changed 2026-11-30)
@@ -219,7 +261,8 @@ A gradient over the top of the map (an app view, not map styling), so the far ed
 3. **Water and park colors** (§3.2) are defaults. Check on the phone.
 4. **Labels on a tilted map:** whether Google keeps them flat on the ground or facing the camera. The M5f spike shows us.
 5. **Pitch:** the final angle (§3.1), and whether listeners may change it later.
-6. **Not reached yet:** Embark card and journey passage (4.2, 4.4), welcome cards and location explainer (6.3, 6.4), portrait style (5.6), app name and icon (1.6), and the remaining unstarred worksheet rows.
+6. **Story bubble defaults** (§5.4): the change teaser, the Replay button and the "Scan the code here" line.
+7. **Not reached yet:** Embark card and journey passage (4.2, 4.4), welcome cards and location explainer (6.3, 6.4), portrait style (5.6), app name and icon (1.6), and the remaining unstarred worksheet rows.
 
 ## 9. Assets needed from Ashley
 - The **InTell wordmark**, SVG preferred.
