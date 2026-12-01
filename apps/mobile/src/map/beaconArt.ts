@@ -5,9 +5,9 @@ export const BEACON_FRAMES = 8;
 export const BEACON_BOB_PT = 8;
 
 export const BEACON = {
-  root: { spherePt: 22, stemPt: 18, stemWidthPt: 8, gapPt: 6 },
-  branch: { spherePt: 16, stemPt: 13, stemWidthPt: 6, gapPt: 5 },
-  leaf: { spherePt: 12, stemPt: 9, stemWidthPt: 4, gapPt: 4 },
+  root: { spherePt: 26, stemPt: 18, stemWidthPt: 10, gapPt: 6 },
+  branch: { spherePt: 19, stemPt: 13, stemWidthPt: 8, gapPt: 5 },
+  leaf: { spherePt: 14, stemPt: 9, stemWidthPt: 6, gapPt: 4 },
 } as const;
 
 export type BeaconTier = keyof typeof BEACON;

@@ -35,7 +35,6 @@ import { useSessionStore } from "../session/SessionStore";
 import { pointInGrove } from "./groves";
 import { HomeMap, animateHomeCamera, fallbackCamera, DEFAULT_MAP_ZOOM } from "./HomeMap";
 import { modelsFromPacks, storyTimeWindow, type HomeModel } from "./homeModel";
-import { HorizonHaze } from "./HorizonHaze";
 import { PlayingOverlay } from "./PlayingOverlay";
 import { TeaserSheet } from "./TeaserSheet";
 import { AfterglowBanner } from "./AfterglowBanner";
@@ -503,7 +502,6 @@ export function HomeScreen() {
         onUserMoved={setAway}
         onUserLocation={onUserLocation}
       />
-      <HorizonHaze theme={theme} />
       {__DEV__ ? (
         <Text
           style={[

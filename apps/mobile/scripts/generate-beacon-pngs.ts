@@ -176,14 +176,14 @@ function drawBeacon(
 
   for (let y = Math.floor(stemTop); y < groundY; y += 1) {
     const u = (y - stemTop) / Math.max(1, stemLen);
-    const fade = 0.95 * (1 - u);
+    // Fully solid stem at 100% (§5.1 after phone look 2026-12-01).
     const half = (stemW / 2) * (0.55 + 0.45 * u);
     for (let x = Math.floor(cx - half - 1); x <= Math.ceil(cx + half + 1); x += 1) {
       const cover = Math.max(0, Math.min(1, half + 0.5 - Math.abs(x + 0.5 - cx)));
       if (cover <= 0) continue;
       put(pixels, size, x, y, {
         ...stemColor,
-        a: Math.round(255 * fade * cover * globalAlpha),
+        a: Math.round(255 * cover * globalAlpha),
       });
     }
   }

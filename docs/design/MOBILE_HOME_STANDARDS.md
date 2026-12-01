@@ -114,9 +114,7 @@ The plan-drawing and blueprint styles (and the aerial option) are retired. The m
 - **Transit:** shown (Embark routes by walk, bike and transit). **Bike paths:** use JSON style where possible; Google's dedicated bicycling layer is not exposed by `react-native-maps` today.
 
 ### 3.3 Horizon haze
-A gradient over the top of the map (an app view, not map styling), so the far edge of the tilted map fades into the sky:
-- **Day:** `#EEF4F6` at the top, to 85% at 45% of the height, to clear at **230 pt**.
-- **Night:** `#143547`, the same stops.
+**None.** Removed after the phone look (2026-12-01); the tilted map has no sky fade overlay.
 
 ---
 
@@ -163,11 +161,11 @@ A gradient over the top of the map (an app view, not map styling), so the far ed
 
   | Tier | Sphere diameter | Stem length | Stem width | Gap, stem to sphere |
   |---|---|---|---|---|
-  | Root | 22 pt | 18 pt | 8 pt | 6 pt |
-  | Branch | 16 pt | 13 pt | 6 pt | 5 pt |
-  | Leaf | 12 pt | 9 pt | 4 pt | 4 pt |
+  | Root | 26 pt | 18 pt | 10 pt | 6 pt |
+  | Branch | 19 pt | 13 pt | 8 pt | 5 pt |
+  | Leaf | 14 pt | 9 pt | 6 pt | 4 pt |
 
-- **The stem** fades from 95% at the ground to clear at its top.
+- **The stem** is fully solid at 100% opacity (no fade; bolder after the phone look, 2026-12-01).
 - **The sphere** is lit from the upper left: a radial gradient centered at 34% across and 30% down, with a soft inner shadow on its lower right (inset −2, −3 pt, 4 pt blur, dark at 35%).
 - **Bob:** the sphere rises **8 pt** and settles over **2 seconds**, ease-in-out.
 - **Tap target:** 48 pt, centered on the beacon.
