@@ -410,3 +410,10 @@ export {
 } from "./audio/container";
 
 export { Constants, type Database } from "./db";
+
+export {
+  scrubBreadcrumb,
+  scrubEvent,
+  scrubString,
+  scrubValue,
+} from "./privacy/scrub";

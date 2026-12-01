@@ -36,7 +36,8 @@ See `apps/admin/.env.example` and the root `.env.example`. Required for the admi
 | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | Optional; empty-safe. Map mounts only when both key and Map ID are set. Restricted to `https://intell-admin.replaceplace.com/*` and `http://localhost:3000/*`, so maps won't load on preview URLs |
 | `NEXT_PUBLIC_GOOGLE_MAP_ID` | Required with the API key for the grove map; empty-safe falls back to GeoJSON / lat-lng |
 | `NEXT_PUBLIC_LINK_DOMAIN` | Marker QR host (listener domain, default `intell.replaceplace.com`) |
-| `SENTRY_DSN` | Optional; empty-safe |
+| `SENTRY_DSN` | Optional server/edge Sentry DSN; empty-safe (no init when blank) |
+| `NEXT_PUBLIC_SENTRY_DSN` | Optional browser Sentry DSN; empty-safe. Set to the same value as `SENTRY_DSN` in Vercel |
 
 ## Deploy (staging)
 
