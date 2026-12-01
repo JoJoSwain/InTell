@@ -16,7 +16,7 @@ A short, console-style publisher intro ("the PlayStation moment") on every cold 
 ## Where it goes
 
 - It replaces today's brand phase in `apps/mobile/app/welcome.tsx` (a 2.5 s fade). Move the intro into its own screen or component that runs on **every cold start**, before the welcome cards (first run) or the map (later launches). A warm resume never shows it.
-- The native splash (`expo-splash-screen`) stays static. Set its background to **#FFFFFF** so the hand-off into the intro is seamless.
+- The native splash (`expo-splash-screen`) stays static. Set its background to **#FFFFFF** so the hand-off into the intro is seamless. Splash image: **288×288** solid white (`splash-white.png`; 1×1 breaks Android prebuild).
 - **A tap anywhere skips it:** a 0.2 s fade, then continue.
 - **No sound, no haptics.**
 
