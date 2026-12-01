@@ -123,6 +123,10 @@ export async function persistPackIfChanged(
     throw new Error(`pack zod: ${parsed.error.message}`);
   }
 
+  // Copy staging → public BEFORE writing the manifest or touching pack_builds.
+  // A failed copy must leave the previous live pack (and pack_version) untouched.
+  await copyPackAssets(client, input.assetShas);
+
   const jsonUtf8 = canonicalJson(full);
   const { path, manifestSha256 } = await uploadManifest(
     client,
@@ -220,8 +224,6 @@ export async function persistPackIfChanged(
 
   const prefix = `packs/${input.scope}/${input.scopeId}`;
   await deletePublicPrefixExcept(client, prefix, keep);
-
-  await copyPackAssets(client, input.assetShas);
 
   await client.rpc("fn_enqueue_purge_reconcile", {
     p_reason: "rebuild",

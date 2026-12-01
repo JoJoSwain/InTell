@@ -93,7 +93,16 @@ No-op rebuild explicitly re-calls `copyPackAssets` to heal missing public object
 
 ---
 
+## Follow-up (PR #68 review)
+
+**Must-fix:** On the new-build path, `copyPackAssets` ran *after* manifest upload, `pack_builds` insert (possibly `live`), and demoting the prior live row — so a failed copy could leave a live pack with missing assets and the old pack already demoted.
+
+**Fix:** Copy staging → public **before** writing the manifest / inserting or demoting `pack_builds` (noop heal path unchanged). Integration test: remove a staging object, force a rebuild, expect `pack asset copy failed`, no newer `pack_builds` row, and the previous live row still live.
+
+---
+
 ## Related
 
 - Prior notes: `docs/briefs/CI-flakes-report.md`, M3h / M6-R1 “pack-storage” re-triggers.
 - Distinct from scheduled-release drain flake and ECR/GHCR pull flake (CI-HARDEN).
+- Implementation: PR [#68](https://github.com/JoJoSwain/InTell/pull/68).

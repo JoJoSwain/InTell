@@ -1598,6 +1598,76 @@ describe.sequential("M3a pack integration", () => {
     }
   }, 120_000);
 
+  it("copy failure leaves no new pack_builds row and prior live pack untouched", async () => {
+    const { data: rowBefore, error: rowErr } = await svc
+      .from("pack_builds")
+      .select("id, version, live, content_sha256")
+      .eq("scope", "grove")
+      .eq("scope_id", DEMO.groveId)
+      .eq("live", true)
+      .order("id", { ascending: false })
+      .limit(1)
+      .single();
+    if (rowErr || !rowBefore) throw new Error(`live pack_builds: ${rowErr?.message}`);
+
+    const liveBefore = await fetchLiveGrovePack(DEMO.groveId);
+    const parsedBefore = GrovePack.parse(liveBefore.pack);
+    const audio = parsedBefore.assets.find((a) => a.kind !== "image");
+    expect(audio, "expected a non-image pack asset").toBeTruthy();
+    const stagingPath = `${audio!.sha}.${audio!.ext}`;
+    const priorName = parsedBefore.grove.name;
+
+    const { error: rmErr } = await svc.storage
+      .from("staging-audio")
+      .remove([stagingPath]);
+    if (rmErr) throw new Error(`remove staging ${stagingPath}: ${rmErr.message}`);
+
+    try {
+      await svc
+        .from("groves")
+        .update({ name: { en: `CopyFail-${Date.now()}` } })
+        .eq("id", DEMO.groveId);
+
+      const res = await invoke("build-pack", {
+        grove_id: DEMO.groveId,
+        reason: "copy-fail-leaves-prior-live",
+      });
+      expect(res.ok).toBe(false);
+      const body = await res.text();
+      expect(body).toMatch(/pack asset copy failed/i);
+
+      const { data: rowAfter } = await svc
+        .from("pack_builds")
+        .select("id, version, live, content_sha256")
+        .eq("scope", "grove")
+        .eq("scope_id", DEMO.groveId)
+        .eq("live", true)
+        .order("id", { ascending: false })
+        .limit(1)
+        .single();
+      expect(rowAfter?.id).toBe(rowBefore.id);
+      expect(rowAfter?.live).toBe(true);
+      expect(rowAfter?.version).toBe(rowBefore.version);
+      expect(rowAfter?.content_sha256).toBe(rowBefore.content_sha256);
+
+      const { count, error: cntErr } = await svc
+        .from("pack_builds")
+        .select("*", { count: "exact", head: true })
+        .eq("scope", "grove")
+        .eq("scope_id", DEMO.groveId)
+        .gt("version", rowBefore.version);
+      if (cntErr) throw new Error(cntErr.message);
+      expect(count ?? 0).toBe(0);
+    } finally {
+      execSync("node tools/seed-media-upload.mjs", {
+        cwd: repoRoot,
+        env: process.env,
+        stdio: "inherit",
+      });
+      await svc.from("groves").update({ name: priorName }).eq("id", DEMO.groveId);
+    }
+  }, 180_000);
+
   it("forced build failure leaves release failed and prior live packs", async () => {
     const releaseId = randomUUID();
     const liveBefore = await fetchLiveGrovePack(DEMO.groveId);
