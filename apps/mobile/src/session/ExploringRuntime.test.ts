@@ -26,6 +26,7 @@ import {
 } from "./persist";
 import {
   ACCESSIBLE_TRIGGER_KEY,
+  BEACONS_ENABLED_KEY,
   LOCATION_AVAILABLE_KEY,
 } from "./settingsKeys";
 import type { PackedSession } from "./sessionWorld";
@@ -311,13 +312,16 @@ function buildPacked(overrides?: {
     motifDaySha: null,
     motifNightSha: null,
     allowsSpeakerWildlife: false,
-    depthBloomTextureM: 10,
+    depthBloomTextureM: 15,
     timeZone: null,
     sunReference: null,
     assetUris: {
       [SHA1]: "file:///tmp/a.m4a",
       [SHA2]: "file:///tmp/b.m4a",
     },
+    grovePacks: {},
+    regionPacks: {},
+    hasChimeCue: false,
   };
 }
 
@@ -607,6 +611,7 @@ describe("ExploringRuntime session clock (C1)", () => {
       await twoFixes(runtime, t0 + 2_000, LAT + 0.00005, LNG);
 
       await engine.emitVoiceEnded({ kind: "narration", reason: "ended" });
+      await idle(runtime);
       expect(runtime.getSession().afterglowEndsAt).not.toBeNull();
       const endsAt = runtime.getSession().afterglowEndsAt!;
 
@@ -1534,6 +1539,49 @@ describe("ExploringRuntime R1 serial / ownership", () => {
       false,
     );
     nowSpy.mockRestore();
+    runtime.dispose();
+  });
+});
+
+describe("M7-B1 R1 / settings", () => {
+  it("director world before context does not throw or silence the session", async () => {
+    const db = openNodeSqlite();
+    await migrate(db);
+    const engine = new FakeExploringEngine();
+    engine.failEnsureAudioContext = true;
+    const location = new FakeLocation();
+    const runtime = new ExploringRuntime({
+      db,
+      location: location as unknown as LocationService,
+      engine,
+      packedForTest: buildPacked(),
+    });
+    await runtime.start();
+    const t0 = Date.now();
+    await twoFixes(runtime, t0);
+    await idle(runtime);
+    expect(runtime.getSession().phase).toBe("exploring");
+    engine.failEnsureAudioContext = false;
+    runtime.dispose();
+  });
+
+  it("kv audio settings flow into DirectorSettings", async () => {
+    const { db, runtime } = await setup();
+    await setKv(db, BEACONS_ENABLED_KEY, "0");
+    await setKv(db, "settings.hushOn", "0");
+    await setKv(db, "settings.musicGainDb", "-12");
+    await setKv(db, "settings.surroundingsGainDb", "-6");
+    await runtime.reloadSettings();
+    const s = runtime.getDirectorSettingsForTest();
+    expect(s.beaconsEnabled).toBe(false);
+    expect(s.hushOn).toBe(false);
+    expect(s.busGainDb.music).toBe(-12);
+    expect(s.busGainDb.surroundings).toBe(-6);
+    expect(s.batterySaver).toBe(false);
+    expect(s.thermal).toBe(false);
+    await setKv(db, BEACONS_ENABLED_KEY, "");
+    await runtime.reloadSettings();
+    expect(runtime.getDirectorSettingsForTest().beaconsEnabled).toBe(true);
     runtime.dispose();
   });
 });
