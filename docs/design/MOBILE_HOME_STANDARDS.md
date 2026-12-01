@@ -9,6 +9,8 @@
 - Every unexplored pulse is the Root brick red (§1.2, §5.3).
 - Every ring is 2.5 pt (§5.1).
 
+**Map overhaul on 2026-11-30 (ADR 0007):** a tilted map in brand blue with Google's simple 3D buildings, story beacons instead of rings, white ground ripples that reach each grove's edge, a soft grove pool instead of an outline, and no story-web lines. §2.2, §3, §4.2–§4.3 and §5–§8 are rewritten. Reference: the "InTell map overhaul" design canvas, boards **E · 3D concept, night** and **E · 3D concept, day**.
+
 **Living references:** the home-screen canvas, the Color Lab and the decision worksheet (links in the session notes; ask Claude to re-share). The canvas holds both base-map directions (§3) side by side.
 
 Units: **pt** means iOS points or Android dp. **ft** means real-world feet on the ground.
@@ -42,7 +44,7 @@ A dark-to-light ramp, so the tiers stay distinct for every type of color vision.
 | Branch | brand amber `#B06511` | bright amber `#E3953F` |
 | Leaf | light ochre `#DBAA5A` | pale ochre `#F6E0AE` |
 
-**Not used on the home map** (changed 2026-11-23). Every unexplored marker pulses in the Root brick (§5.3), and tiers differ by size. These colors stay reserved for other screens, such as the Chronicle.
+**Not used on the home map.** Beacons are brick by day and brand ochre by night, and tiers differ by size (§5, changed 2026-11-30). These colors stay reserved for other screens, such as Chronicles.
 
 ### 1.3 Typography (worksheet 1.4)
 - **Questrial** (Google Fonts, OFL, single weight) for the brand voice: grove names, sheet titles, welcome and empty-state headlines, the bottom buttons, and the grove-name chip.
@@ -79,52 +81,41 @@ Everything else is transient:
 | Settings | 44 pt circle, three 2 pt lines |
 | Top row | 56–58 pt from the top of the screen (below the status bar) |
 
-- **Plan-drawing styling (§3A):** day chips and buttons are white with a 1 pt ink outline and a flat offset shadow (0 2 pt, ink 18%). Night is `#163447` with a white 85% outline.
-- **Aerial styling (§3B):** beige 94% chips with a soft shadow by day, and `#18222A` 92% at night.
+- **Day (changed 2026-11-30):** chips, the side pills and Settings are white with a soft shadow (0 2 pt 6 pt, `#163447` at 18%). Embark is `primary` fill with `onPrimary` text. The wordmark is Deep blue.
+- **Night:** the same white chips and pills. Embark is beige `#F7F0E5` with Deep blue text, because the night `primary` would disappear on the blue map. The wordmark is white.
 
 ---
 
-## 3. Base map: **plan drawing by day, blueprint by night** (decided)
+## 3. Base map: **tilted, brand blue, with simple 3D buildings** (decided 2026-11-30, ADR 0007)
 
-### 3A. Plan drawing (day) and blueprint (night)
-This style follows planning and landscape-architecture drawings:
-- **Line weight carries the hierarchy:** the grove boundary is heaviest, then roads, then water edges, then hairlines.
-- **The surroundings recede** into pale linework, so the grove reads as the site.
-- **Color comes in flat, pale washes.**
+The plan-drawing and blueprint styles (and the aerial option) are retired. The map steps back so the stories lead: flat brand-blue blocks, soft streets with no casing, and Google's simple 3D buildings.
 
-**Day (Google cloud map styling, roadmap type):**
+### 3.1 Camera
+- **Tilted:** default pitch **45°**. The M5f spike tunes it between 40° and 55°.
+- Listeners can't change the pitch in v1 (`pitchEnabled` off). Recenter restores the default view.
+- **3D buildings appear at zoom 17 and closer** (Google's rule). The default listener zoom is close enough that a Root's grove circle spans roughly 100–140 pt.
 
-| Feature | Style |
-|---|---|
-| Land | Paper `#F8F5EF` |
-| Natural areas and marsh | Wash `#E6EBDD` |
-| Water | Fill `#D6E6EE`, 1 pt edge `#7FA3B6`, plus offshore contour hairlines `#A9C3D1` / `#B8CEDA` (0.6 pt) where an overlay allows |
-| Major roads | White band about 12 pt, casing `#5E6266` (band plus 1.5 pt each side) |
-| Minor roads and dikes | White band about 6.5 pt, casing `#8E9296` |
-| Buildings | Fill `#EFEBE3`, 0.75 pt hairline `#6F7479` |
-| Trails | 1 pt dashed hairline `#55636B` (3/2.5) |
-| Labels | Small, letterspaced, grey (`#6B7075`; water labels `#6F92A5`); Google's label font (can't be changed) |
-| Hidden | All POIs and businesses, parking, gas stations (the no-cars rule) |
+### 3.2 Colors (Google map styling)
 
-**Night (blueprint):**
+| Feature | Day | Night |
+|---|---|---|
+| Land (the blocks between streets) | `#9DBDCF` (a light tint of the Deep blue) | **Deep blue `#295E7C`** |
+| Streets, all classes | `#EBF2F5`, **no casing** | `#6E90A4` (the light grey `#D6DCE0` at 40% on the blue), **no casing** |
+| Major streets | Same colors, wider (Google's road widths) | Same |
+| Water | `#C9DDE8` *(default; check on the phone)* | `#1E4A63` *(default)* |
+| Parks and natural areas | `#A9C6D4` *(default)* | `#2D6483` *(default)* |
+| 3D buildings (zoom 17+) | Fill `#C6DAE5` | Fill `#3B7597` |
+| Labels | Text `#4A5258`, halo `#FFFFFF` | Text `#DCE6EC`, halo `#23506A` |
+| Hidden | All POIs and businesses, parking, gas stations, transit icons (the no-cars rule) | Same |
 
-| Feature | Style |
-|---|---|
-| Ground | `#1E4560` |
-| Natural areas | `#224D69` |
-| Water | `#183B51`, white edge at 70% |
-| Roads | White casing at 60%, with a band in the ground color (double-line roads) |
-| Buildings | White hairlines at 70% |
-| Labels | White at 55% |
+- **Labels** use Google's label font (it can't be changed). Street names follow their streets, as in Google Maps.
+- **3D buildings:** Google allows a fill color only and shades the walls itself. Its building colors are set on the light style and also apply to the dark style (an experimental limit), so night buildings may need a check on the phone.
+- **Map ID:** if 3D buildings or this styling need a vector Map ID, the phone map is billed as Dynamic Maps (ADR 0002). The M5f spike confirms this first.
 
-**Feasible with Google styling:** every fill, edge color, stroke weight and visibility above.
-**Not feasible:** hatching, drawn tree canopies, hand-drawn texture, a custom label font.
-**Optional later:** a per-grove illustrated plan overlay (Ashley's artwork as a ground overlay inside the grove boundary).
-
-### 3B. Aerial photo (not chosen; kept on the canvas for reference)
-- Google **satellite** map type with **no labels layer**, so there are no business or parking icons.
-- **Night:** the photo under a deep-blue veil, `rgba(16,23,28,0.45)`. The veil strength is tunable.
-- **Limits:** no brand styling of the photo. Markers and lines need light treatments to read on busy imagery.
+### 3.3 Horizon haze
+A gradient over the top of the map (an app view, not map styling), so the far edge of the tilted map fades into the sky:
+- **Day:** `#EEF4F6` at the top, to 85% at 45% of the height, to clear at **230 pt**.
+- **Night:** `#143547`, the same stops.
 
 ---
 
@@ -149,87 +140,73 @@ This style follows planning and landscape-architecture drawings:
 - **Islands are allowed (decided):** a grove can be several separate pieces. They're still one grove: the grove's soundtrack, name and session cover every piece.
 - **Needs a write-up:** an ADR plus DATA_MODEL and pack changes, since the boundary becomes derived data (Lane A).
 
-### 4.2 Outline and fill
+### 4.2 Drawing the grove: a soft pool, no outline (changed 2026-11-30)
+- **No outline and no dashed line.** The grove is a soft-edged pool filling its shape, and the ground ripples (§5.3) trace its edge.
 
-| | Plan day | Blueprint night | Aerial day / night |
-|---|---|---|---|
-| Line | Ink `#1B2A33`, 2.25 pt, dash 8/5 | White, 2.25 pt, dash 8/5 | White 90% / 85%, 1.5 pt, dash 6/4 |
-| Caps / joins | Butt / miter | Butt / miter | Butt / miter |
-| Fill | White 50% | `#2B5D7B` 50% | White 10% / 8% |
+| | Day | Night |
+|---|---|---|
+| Pool | Beige `#F7F0E5` | Light blue `#5C97B8` (drawn lightening the blue beneath) |
+| Edge | Soft, about 14 pt feather, if the spike finds a way; otherwise a plain edge | Same |
 
-### 4.3 Grove pulse: the outline breathes (changed 2026-11-23)
-- **The outward halo is gone.** On a phone it looked choppy and drew the eye.
-- **Instead, the dashed outline itself fades, very gently,** on the shared beat:
-  - its opacity eases from **100% down to 60% and back** once a second, on a smooth ease-in-out curve
-  - it's brightest at the start of each beat, in step with the marker pulses (§7)
-- **The fill doesn't change.** Only the outline's opacity moves.
-- **Tunable:** Jordan chose 60% after seeing it on a phone. The useful range runs from 85% (subtler) to 50% (stronger).
-- **Reduce Motion:** a steady outline at 100%.
+### 4.3 The pool breathes
+- Its opacity eases **75% → 45% → 75%** over **2 seconds** (every other beat of the shared clock, §7), ease-in-out.
+- **Reduce Motion:** a steady 60%.
 
 ---
 
-## 5. Markers
+## 5. Beacons (replace marker rings, 2026-11-30)
 
 ### 5.1 Form
-- **Every marker is a ring with a solid center** (changed 2026-11-23), so street names and other map details never show through:
-  - **Day:** an ink `#1B2A33` ring with a white `#FFFFFF` center.
-  - **Night:** a white ring with a `#163447` center, the night button color. A white center would swallow the white ring.
+- **Every fragment is a beacon:** a shaded sphere on a short stem of light. It stands upright and **always faces the camera** (a billboard), so the sphere stays round.
+- **Tier shows by size:**
 
-  | Tier | Diameter | Ring width |
-  |---|---|---|
-  | Root | 22 pt | 2.5 pt |
-  | Branch | 16 pt | 2.5 pt |
-  | Leaf | 12 pt | 2.5 pt |
+  | Tier | Sphere diameter | Stem length | Stem width | Gap, stem to sphere |
+  |---|---|---|---|---|
+  | Root | 22 pt | 18 pt | 8 pt | 6 pt |
+  | Branch | 16 pt | 13 pt | 6 pt | 5 pt |
+  | Leaf | 12 pt | 9 pt | 4 pt | 4 pt |
 
-- **Tap target:** 48 pt for every marker.
-- **Every ring is 2.5 pt** (changed 2026-11-23; the Leaf was 2 pt).
-- **Tier shows by size,** and by how far the pulse grows. QR (physical) markers look identical. Their sheet says "Scan the code here to listen."
+- **The stem** fades from 95% at the ground to clear at its top.
+- **The sphere** is lit from the upper left: a radial gradient centered at 34% across and 30% down, with a soft inner shadow on its lower right (inset −2, −3 pt, 4 pt blur, dark at 35%).
+- **Bob:** the sphere rises **8 pt** and settles over **2 seconds**, ease-in-out.
+- **Tap target:** 48 pt, centered on the beacon.
+- QR (physical) fragments look identical. Their sheet says "Scan the code here to listen."
+
+| | Day | Night |
+|---|---|---|
+| Sphere gradient (stops 0, 14/16%, 40/44%, 68/72%, 100%) | `#FFFFFF`, `#F4C9BC`, `#C25A49`, `#8E3A2F`, `#4E1E18` (brick) | `#FFFFFF`, `#F6E0AE`, `#DBAA5A`, `#A87A33`, `#5E4419` (brand ochre) |
+| Stem | Deep brick `#763329` | Ochre `#DBAA5A` |
+| Lift | Drop shadow 0 3 pt 6 pt, `#163447` at 28%, plus a short ground shadow toward the lower right (light from the upper left) | Glow 10 pt, `#DBAA5A` at 60% |
 
 ### 5.2 States
 
-| State | Ring | Pulse |
+| State | Beacon | Ground ripple |
 |---|---|---|
-| **Unexplored** (unlocked, in window, not completed for the current contingency) | Full strength | **Root brick** (`#763329` day, `#B9574A` night), at its tier's size |
-| **Changed** (unheard Story Contingency, playable now) | Full strength | **Forest green** (`accent`), at its tier's size |
-| **Completed** | Full strength | None (still) |
-| **Locked** (prerequisites not met; out of window looks the same for now) | **Faded but opaque:** ring `#B0B4B8` by day (ink at 35% on white) and `#687B87` at night (white at 35% on `#163447`), with the usual solid center | None (still) |
+| **Unexplored** (unlocked, in window, not completed for the current contingency) | Full | **White** |
+| **Changed** (unheard Story Contingency, playable now) | Full | **Forest green** (`accent`) |
+| **Completed** | Full, with the sphere turned **beige `#F7F0E5`** *(default; confirm on the phone)* | None |
+| **Locked** (and out of window, for now) | **Half-length stem, the whole beacon at 45%** *(default; confirm)* | None |
 
-### 5.3 The pulse
-- **Once per second (60 a minute).** A ring 2 pt wide starts at the marker's diameter + 6 pt, then **expands and fades** (opacity 0.95 → 0, ease-out):
-
-  | Tier | Expands to | Relative to Root |
-  |---|---|---|
-  | Root | ×1.8 | 100% |
-  | Branch | ×1.48 | 60% |
-  | Leaf | ×1.24 | 30% |
-
-- **Color** (changed 2026-11-23): the **Root brick for every tier.** Branch and Leaf pulses are brick too, at their own sizes. Changed fragments pulse forest green.
-- **Only unexplored and changed markers pulse.**
-- **Reduce Motion (decided):** the pulse becomes a **still brick ring** (green for changed), at the pulse's starting size. Unexplored and completed markers stay easy to tell apart without motion.
-- **Performance:** animate only the markers on screen (target: 300 markers panning smoothly on a mid-range Android).
+### 5.3 The ground ripple
+- **It starts at the fragment's point and spreads across the ground to its grove circle:** Root **250 ft**, Branch **150 ft**, Leaf **100 ft**. It's measured on the ground, so it scales with zoom, and overlapping ripples trace the grove's shape.
+- **Once every 2 seconds** (every other beat), easing out (`cubic-bezier(.2, .7, .3, 1)`), fading from 95% to clear as it grows.
+- **Look:** a white ring 1.5 pt wide with a white fill at 22%. **By day** it also has a thin brand-blue edge just outside it (`#295E7C`, 0.8 pt, at 70%) so it reads on the pale ground.
+- **Only unexplored and changed fragments ripple.**
+- **Reduce Motion:** no ripples and no bob. Instead, a still white ring at the grove circle at 35% (green for changed).
+- **Performance:** animate only the fragments on screen (target: 300 fragments panning smoothly on a mid-range Android).
 
 ---
 
-## 6. Story web (connector lines)
-- **What the lines mean (decided):** each line is a real link in the logic chain, a prerequisite writers set in the admin. A line from A to B means hearing A counts toward unlocking B. The web draws itself from the story data, with no extra authoring.
-- **Cross-grove links (decided):** a link to a fragment in another grove draws from the marker toward that fragment and **ends in an arrow about 100 ft past this grove's boundary**. The length is ground distance, so it scales with zoom. Each grove shows its own end of the link.
-  - *Defaults:* the arrowhead is an open chevron about 8 pt wide in the line's color and weight, drawn solid. If the other grove is closer than 100 ft, the arrow stops at its edge.
-- **Dashed lines** (dash 4/3) between linked fragments: **Root–Branch 1.5 pt**, **Branch–Leaf 1 pt**.
-- **Strength:**
-
-  | Link | Plan day | Night (all) | Aerial day |
-  |---|---|---|---|
-  | Into reachable fragments | Ink 85% | White 80–85% | White 90% |
-  | Into locked fragments | Ink 45% | White 45–50% | White 55% |
-
-- **Lines stop at marker edges:** each end is trimmed from the marker's center by Root **14 pt**, Branch **11 pt**, Leaf **9 pt**, so lines never show inside rings.
-- Lines draw **under** the markers and above the grove fill.
-- **Aerial versions only:** lines get a faint dark shadow (1 pt, black 60%) to read on imagery.
+## 6. Story web: not drawn (changed 2026-11-30)
+- **The lines between linked fragments and the cross-grove arrows are removed from the map** (ADR 0007). Embark's routing replaces the arrows.
+- Prerequisite links still drive unlocks. The pack's `crossGroveLinks` stays until the next grove pack schema bump, but the phone no longer reads it.
 
 ---
 
 ## 7. Motion: one shared clock
-- **One 1-second clock** drives everything: the marker pulses and the grove outline's fade share every beat.
+- **One 1-second clock** drives everything.
+- **On every other beat (every 2 seconds):** the ground ripples and the pool's breathing.
+- **The bob** runs on the same 2-second cycle.
 - **No other ambient motion on the home map.**
 - **Reduce Motion** stops all of it.
 - Nothing flashes faster than 3 times per second.
@@ -237,10 +214,13 @@ This style follows planning and landscape-architecture drawings:
 ---
 
 ## 8. Open items
-1. **Locked vs out-of-window:** both are faded today (worksheet 3.3; for example, a small sun or moon badge).
-2. **Mock correction:** a locked fragment's lines must include at least one link from an unexplored fragment (a heard-only prerequisite would have unlocked it).
-3. **Not reached yet:** Embark card and journey passage (4.2, 4.4), welcome cards and location explainer (6.3, 6.4), portrait style (5.6), app name and icon (1.6), and the remaining unstarred worksheet rows.
+1. **Completed and locked beacons:** the looks in §5.2 are defaults. Confirm on the phone.
+2. **Locked vs out-of-window:** both look the same today (worksheet 3.3; for example, a small sun or moon badge).
+3. **Water and park colors** (§3.2) are defaults. Check on the phone.
+4. **Labels on a tilted map:** whether Google keeps them flat on the ground or facing the camera. The M5f spike shows us.
+5. **Pitch:** the final angle (§3.1), and whether listeners may change it later.
+6. **Not reached yet:** Embark card and journey passage (4.2, 4.4), welcome cards and location explainer (6.3, 6.4), portrait style (5.6), app name and icon (1.6), and the remaining unstarred worksheet rows.
 
 ## 9. Assets needed from Ashley
 - The **InTell wordmark**, SVG preferred.
-- Later, if chosen: per-grove illustrated plan overlays (§3A).
+- Later, if chosen: per-grove illustrated overlays (a ground overlay inside the grove).
