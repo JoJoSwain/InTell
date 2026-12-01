@@ -369,6 +369,148 @@ async function livePackReadable(groveId: string): Promise<boolean> {
   return !error && !!data;
 }
 
+type PackAssetRef = { sha: string; ext: string; kind: string };
+
+async function assetsFromLivePack(
+  scope: "grove" | "region",
+  scopeId: string,
+): Promise<PackAssetRef[] | null> {
+  const { data: build } = await svc
+    .from("pack_builds")
+    .select("manifest_path, asset_hashes")
+    .eq("scope", scope)
+    .eq("scope_id", scopeId)
+    .eq("live", true)
+    .order("id", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!build?.manifest_path) return null;
+  const { data: blob, error } = await svc.storage
+    .from("public-media")
+    .download(build.manifest_path as string);
+  if (error || !blob) return null;
+  const pack = JSON.parse(await blob.text()) as {
+    assets?: { sha: string; ext: string; kind?: string }[];
+  };
+  if (Array.isArray(pack.assets) && pack.assets.length > 0) {
+    return pack.assets.map((a) => ({
+      sha: a.sha,
+      ext: a.ext,
+      kind: a.kind ?? "unknown",
+    }));
+  }
+  // Fallback: hashes on the build row (ext looked up below by path convention).
+  const hashes = (build.asset_hashes as string[] | null) ?? [];
+  return hashes.map((sha) => ({ sha, ext: "bin", kind: "hash-only" }));
+}
+
+async function missingPublicMediaAssets(
+  assets: PackAssetRef[],
+): Promise<string[]> {
+  const missing: string[] = [];
+  for (const a of assets) {
+    let prefix = "a";
+    let ext = a.ext;
+    if (a.kind === "hash-only" || ext === "bin") {
+      const { data: audio } = await svc
+        .from("audio_assets")
+        .select("ext")
+        .eq("sha256", a.sha)
+        .maybeSingle();
+      if (audio?.ext) {
+        prefix = "a";
+        ext = audio.ext as string;
+      } else {
+        const { data: image } = await svc
+          .from("image_assets")
+          .select("ext")
+          .eq("sha256", a.sha)
+          .maybeSingle();
+        if (image?.ext) {
+          prefix = "i";
+          ext = image.ext as string;
+        } else {
+          missing.push(`${a.sha} (no audio/image row)`);
+          continue;
+        }
+      }
+    } else {
+      prefix = a.kind === "image" || ext === "png" || ext === "jpg" || ext === "jpeg" || ext === "webp"
+        ? "i"
+        : "a";
+    }
+    const path = `${prefix}/${a.sha}.${ext}`;
+    const { error } = await anon.storage.from("public-media").download(path);
+    if (error) missing.push(path);
+  }
+  return missing;
+}
+
+async function ensureLivePackAssetsInPublic(
+  timeoutMs: number,
+  started: number,
+): Promise<void> {
+  const scopes: { scope: "grove" | "region"; id: string; label: string }[] = [
+    { scope: "grove", id: DEMO.groveId, label: "demo grove" },
+    { scope: "grove", id: DEMO.secondGroveId, label: "second grove" },
+    { scope: "region", id: DEMO.regionId, label: "region" },
+  ];
+
+  let missing: string[] = [];
+  for (const s of scopes) {
+    const assets = await assetsFromLivePack(s.scope, s.id);
+    if (!assets) {
+      missing.push(`${s.label}: no live pack`);
+      continue;
+    }
+    const miss = await missingPublicMediaAssets(assets);
+    for (const m of miss) missing.push(`${s.label}: ${m}`);
+  }
+  if (missing.length === 0) return;
+
+  // Force one rebuild + drain so copyPackAssets can heal from staging.
+  if (Date.now() - started < timeoutMs) {
+    const rebuilds = await Promise.all([
+      invoke("build-pack", {
+        grove_id: DEMO.groveId,
+        reason: "integration-ensure-public-assets",
+      }),
+      invoke("build-pack", {
+        grove_id: DEMO.secondGroveId,
+        reason: "integration-ensure-public-assets",
+      }),
+      invoke("build-pack", {
+        region_id: DEMO.regionId,
+        reason: "integration-ensure-public-assets",
+      }),
+    ]);
+    for (const r of rebuilds) {
+      if (!r.ok) {
+        throw new Error(
+          `ensure public assets: build-pack failed (${r.status}): ${await r.text()}`,
+        );
+      }
+    }
+    await drainJobs();
+  }
+
+  missing = [];
+  for (const s of scopes) {
+    const assets = await assetsFromLivePack(s.scope, s.id);
+    if (!assets) {
+      missing.push(`${s.label}: no live pack`);
+      continue;
+    }
+    const miss = await missingPublicMediaAssets(assets);
+    for (const m of miss) missing.push(`${s.label}: ${m}`);
+  }
+  if (missing.length > 0) {
+    throw new Error(
+      `live pack assets missing from public-media after seed-media-upload + rebuild: ${missing.slice(0, 8).join("; ")}${missing.length > 8 ? ` (+${missing.length - 8} more)` : ""}`,
+    );
+  }
+}
+
 async function waitForPublishedSeed(timeoutMs = 180_000): Promise<void> {
   const started = Date.now();
   let bootstrapped = false;
@@ -382,7 +524,10 @@ async function waitForPublishedSeed(timeoutMs = 180_000): Promise<void> {
     const readable =
       (await livePackReadable(DEMO.groveId)) &&
       (await livePackReadable(DEMO.secondGroveId));
-    if (rel?.status === "published" && readable) return;
+    if (rel?.status === "published" && readable) {
+      await ensureLivePackAssetsInPublic(timeoutMs, started);
+      return;
+    }
 
     // After backup restore, pack_builds rows may exist while storage objects do not.
     if (!bootstrapped || rel?.status === "publishing" || !readable) {

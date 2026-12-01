@@ -2,6 +2,7 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2.119.2";
 import { canonicalJson, contentSha256 } from "./from-shared/canonicalJson.ts";
 import { GrovePack, RegionPack } from "./from-shared/packs.ts";
 import { sha256Hex } from "./digest.ts";
+import { copyWithRetries } from "./copyWithRetries.ts";
 import {
   copyStagingImageToPublic,
   copyStagingToPublic,
@@ -48,11 +49,11 @@ async function copyPackAssets(
       .eq("sha256", sha)
       .maybeSingle();
     if (audio?.ext) {
-      try {
-        await copyStagingToPublic(client, sha, audio.ext as string);
-      } catch (e) {
-        console.error(`copy audio ${sha}: ${e}`);
-      }
+      const ext = audio.ext as string;
+      await copyWithRetries(
+        () => copyStagingToPublic(client, sha, ext),
+        { sha, ext, kind: "audio" },
+      );
       continue;
     }
     const { data: image } = await client
@@ -61,11 +62,11 @@ async function copyPackAssets(
       .eq("sha256", sha)
       .maybeSingle();
     if (image?.ext) {
-      try {
-        await copyStagingImageToPublic(client, sha, image.ext as string);
-      } catch (e) {
-        console.error(`copy image ${sha}: ${e}`);
-      }
+      const ext = image.ext as string;
+      await copyWithRetries(
+        () => copyStagingImageToPublic(client, sha, ext),
+        { sha, ext, kind: "image" },
+      );
     }
   }
 }
