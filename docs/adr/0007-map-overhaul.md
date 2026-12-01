@@ -17,14 +17,14 @@ On the phone, the first home map read as a plan drawing with ink rings. Jordan w
 ## Decisions
 
 ### 1. A tilted 3D map
-- The home map uses a **tilted camera** (default pitch 45°, tuned in the M5f spike between 40° and 55°).
+- The home map uses a **tilted camera** (default pitch **45°**; confirmed in the M5f spike). Changing pitch must keep the current center and zoom.
 - **Google's simple 3D buildings** (vector map, zoom 17 and closer) are on, colored in the brand blues. Google allows a fill color only, and shades the walls itself.
 - **Not chosen:** Google's photorealistic 3D (it's photography, so it can't take the brand look, and it's a separate SDK) and true 3D models on a different map engine (Mapbox model layers or a game engine). Both would mean replacing the map stack for little gain over upright billboards.
-- **Map ID:** if 3D buildings or the new styling need a vector **Map ID**, the phone map becomes billed as Dynamic Maps (ADR 0002, "Cost"). The M5f spike confirms this, and Jordan creates the Map ID and a quota cap in Google Cloud before the build uses it.
+- **Map ID:** **not needed.** JSON `customMapStyle` shows 3D buildings with the §3.2 fills on the Pixel (M5f spike). No Dynamic Maps billing for a vector Map ID.
 
 ### 2. A brand-blue base map
 - Blocks (land) in the Deep blue by night and a light tint of it by day; streets in soft light grey with **no casing**; Google-style street labels.
-- No business, POI, parking or gas-station icons (the no-cars rule, unchanged).
+- No business, POI, parking or gas-station icons (the no-cars rule, unchanged). Transit stations/lines are shown (Embark). Bike paths/lanes when JSON styling can show them.
 - The plan-drawing and blueprint styles, and the aerial option, are retired.
 - Day and night still switch with the story's Day/Night window (unchanged).
 
@@ -37,7 +37,7 @@ On the phone, the first home map read as a plan drawing with ink rings. Jordan w
 ### 4. Ground ripples draw the grove
 - Each unexplored fragment sends a **white ripple** across the ground, from its point out to its grove circle (Root 250 ft, Branch 150 ft, Leaf 100 ft, the same constants as ADR 0006 decision 1). Overlapping ripples trace the grove's shape.
 - **Changed** fragments ripple in the accent green, as before.
-- The grove is drawn as a **soft pool** that breathes, with **no outline**. The boundary itself, and everything it decides (session start, the grove-name chip, grove-edge music fades), is unchanged.
+- The grove is drawn as a **pool** that breathes, with a **hard edge** and **no outline** (M5f spike: hard polygon preferred). The boundary itself, and everything it decides (session start, the grove-name chip, grove-edge music fades), is unchanged.
 - **Pulse kinds are unchanged in code:** `"tier"`, `"changed"` and `"none"`. `"tier"` now means a white ripple.
 - The beat: ripples and the pool's breathing run on **every other beat** of the shared one-second clock (every 2 seconds).
 
@@ -64,4 +64,4 @@ On the phone, the first home map read as a plan drawing with ink rings. Jordan w
 - **Lane B, M8-B (Chronicles on the phone):** also builds the story bubble (MOBILE_HOME_STANDARDS §5.4), since it needs the met-character state and the enlarged card. Until then, M5f keeps today's tap sheets, restyled.
 - **Lane A:** nothing now. `crossGroveLinks` is dropped at the next grove pack schema bump. A small follow-up: a publish-checklist **warning** when a fragment links more than three characters that have Chronicles cards (only three fit in the bubble).
 - **Claude** updates DESIGN.md, the rest of PRODUCT_SPEC (the Home: Map row; the two tap bullets are updated now) and DATA_MODEL (the `crossGroveLinks` note) when M5f merges.
-- **Jordan:** a Map ID and quota cap in Google Cloud, only if the spike shows they're needed.
+- **Jordan:** no Map ID needed after the M5f spike.
