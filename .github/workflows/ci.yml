@@ -52,6 +52,10 @@ jobs:
 
   db:
     runs-on: ubuntu-latest
+    # Pull Supabase images from GHCR — avoids public.ecr.aws anonymous Rate/Data limits
+    # on shared GitHub-hosted runner IPs. Tags for CLI 3.2.0 verified on ghcr.io/supabase/*.
+    env:
+      SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
