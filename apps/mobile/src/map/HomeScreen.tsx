@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import * as Location from "expo-location";
 import { StatusBar } from "expo-status-bar";
@@ -63,6 +63,9 @@ export function HomeScreen() {
   const teaser = useSessionStore((s) => s.teaser);
   const unlockBanner = useSessionStore((s) => s.unlockBanner);
   const exploring = useSessionStore((s) => s.session.phase === "exploring");
+  const suppressStartInGroveIds = useSessionStore(
+    (s) => s.session.suppressStartInGroveIds,
+  );
   const [model, setModel] = useState<HomeModel>(EMPTY);
   const theme = useMapTheme({
     hasRegion: model.timeZone !== null && model.sunReference !== null,
@@ -609,12 +612,53 @@ export function HomeScreen() {
               accessibilityRole="button"
               accessibilityLabel={strings.stopExploring}
               onPress={() => {
-                useEmbarkStore.getState().dismiss();
-                void runtime?.stopExploring();
+                Alert.alert(
+                  strings.stopExploringConfirmTitle,
+                  strings.stopExploringConfirmBody,
+                  [
+                    {
+                      text: strings.stopExploringKeep,
+                      style: "cancel",
+                    },
+                    {
+                      text: strings.stopExploringConfirmStop,
+                      style: "destructive",
+                      onPress: () => {
+                        useEmbarkStore.getState().dismiss();
+                        void runtime?.stopExploring();
+                      },
+                    },
+                  ],
+                );
               }}
             >
-              <Text maxFontSizeMultiplier={2} style={[styles.brand, { color: palette.primary, marginTop: 12 }]}>
+              <Text
+                maxFontSizeMultiplier={2}
+                style={[
+                  styles.body,
+                  { color: palette.textMuted, marginTop: 24 },
+                ]}
+              >
                 {strings.stopExploring}
+              </Text>
+            </Pressable>
+          ) : null}
+          {!exploring &&
+          inside != null &&
+          inside.id === sheet.id &&
+          suppressStartInGroveIds.includes(sheet.id) ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={strings.startExploringHere}
+              onPress={() => {
+                void runtime?.startExploringHere(sheet.id);
+              }}
+            >
+              <Text
+                maxFontSizeMultiplier={2}
+                style={[styles.brand, { color: palette.primary, marginTop: 12 }]}
+              >
+                {strings.startExploringHere}
               </Text>
             </Pressable>
           ) : null}

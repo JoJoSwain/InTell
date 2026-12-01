@@ -94,7 +94,8 @@ LocationService ──fix──► SessionStore ──state──► AudioDirect
 A pure reducer in `packages/shared` (`story/session.ts`, A4): events in, state and effects out. The phone persists the state to `kv` (`parseSessionState`) and carries out the effects. Hush belongs to the AudioDirector (`directorStep` / `hush.ts`), which reads `storyStateOf(...)`, not to the session machine. Time arrives on each session event as epoch ms (`at`). The session and AudioDirector clock is the engine's silent-heartbeat **session clock** (`startSessionClock` / `stopSessionClock`). It runs while exploring and never requests audio focus. Location fixes also drive `tick` as a backup. The time window is recomputed on every dispatch. Wall-clock ms still ride on every director input for hush, afterglow and mix recovery.
 ```
 idle
- ├─ fix (inside a grove piece) | scan → exploring  (needs sessionId on the event)
+ ├─ fix (inside a grove piece) | scan | manualStart → exploring  (needs sessionId on the event)
+ │         auto fix skips groves in suppressStartInGroveIds (R2b); manualStart clears that gate
 exploring { groveIds, currentGroveId, playing?, queued?, afterglowEndsAt?, lastInsideGroveAt, startedAt }
  ├─ fix → proximityCandidates → chooseTrigger → queueAfterTrigger
  │         → play { fragmentId, revisionNo, version, via }  (or queue of one)
@@ -108,7 +109,8 @@ exploring { groveIds, currentGroveId, playing?, queued?, afterglowEndsAt?, lastI
  ├─ narrationEnded(stopped|interrupted) → recordProgress (no completion); stopped clears the queue;
  │                                        interrupted keeps a queued scan only
  ├─ groveEntered { groveId } the first time each grove becomes currentGroveId
- ├─ stop | 15 min outside | 3 h → idle (writeVisit per grove; stopNarration + computed playedMs if playing)
+ ├─ stop | 15 min outside | 3 h → idle (writeVisit per grove; stopNarration + computed playedMs if playing;
+ │         sessionEnded.reason = stop | outside | session_max; stop may set suppressStartInGroveIds)
 ```
 
 ### 3.3 Location

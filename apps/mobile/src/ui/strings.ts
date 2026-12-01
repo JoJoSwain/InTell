@@ -87,6 +87,12 @@ export const strings = {
   locationAvailable: "Use location for stories",
   beaconsPref: "Beacons",
   stopExploring: "Stop exploring",
+  stopExploringConfirmTitle: "Stop exploring?",
+  stopExploringConfirmBody:
+    "Sounds and stories pause until you start again.",
+  stopExploringKeep: "Keep exploring",
+  stopExploringConfirmStop: "Stop",
+  startExploringHere: "Start exploring here",
   teaserClose: "Close teaser",
   audioBusyTap: "Audio busy — tap to try again",
   resetSessionKeepPacks: "Reset session (keep packs)",

@@ -313,6 +313,12 @@ export type SessionEvent =
   | { type: "tick"; at: number }
   | { type: "stop"; at: number }
   | {
+      type: "manualStart";
+      at: number;
+      groveId: string;
+      sessionId?: string;
+    }
+  | {
       type: "settingsChanged";
       at: number;
       accessibleTrigger: boolean;
@@ -320,9 +326,16 @@ export type SessionEvent =
     }
   | { type: "windowChanged"; at: number; timeWindow: TimeWindow };
 
+export type SessionEndReason = "stop" | "outside" | "session_max";
+
 export type SessionEffect =
   | { type: "sessionStarted"; sessionId: string; at: number }
-  | { type: "sessionEnded"; sessionId: string; at: number }
+  | {
+      type: "sessionEnded";
+      sessionId: string;
+      at: number;
+      reason: SessionEndReason;
+    }
   | { type: "groveEntered"; groveId: string }
   | {
       type: "setLocationMode";
@@ -546,7 +559,7 @@ function endSession(
   at: number,
   world: SessionWorld,
   effects: SessionEffect[],
-  opts: { recordProgressFromPlaying: boolean },
+  opts: { recordProgressFromPlaying: boolean; reason: SessionEndReason },
 ): SessionState {
   if (state.phase !== "exploring" || !state.sessionId || state.startedAt === null) {
     return initialSessionState();
@@ -582,7 +595,12 @@ function endSession(
     },
     refs: { sessionId },
   });
-  effects.push({ type: "sessionEnded", sessionId, at });
+  effects.push({
+    type: "sessionEnded",
+    sessionId,
+    at,
+    reason: opts.reason,
+  });
   effects.push({ type: "setLocationMode", mode: "idle" });
   return initialSessionState();
 }
@@ -751,6 +769,7 @@ function checkTimeouts(
   if (at - state.startedAt >= SESSION_MAX_MS) {
     return endSession(state, at, world, effects, {
       recordProgressFromPlaying: true,
+      reason: "session_max",
     });
   }
   if (
@@ -759,6 +778,7 @@ function checkTimeouts(
   ) {
     return endSession(state, at, world, effects, {
       recordProgressFromPlaying: true,
+      reason: "outside",
     });
   }
   return state;
@@ -1120,9 +1140,31 @@ export function sessionStep(
         next.currentGroveId !== null ? [next.currentGroveId] : [];
       next = endSession(next, event.at, world, effects, {
         recordProgressFromPlaying: true,
+        reason: "stop",
       });
       if (gated.length > 0) {
         next = { ...next, suppressStartInGroveIds: gated };
+      }
+      break;
+    }
+
+    case "manualStart": {
+      // Explicit start clears the R2b gate; auto-start on fix still respects it.
+      if (next.phase !== "idle") break;
+      if (!world.settings.locationAvailable) break;
+      const grove = world.groves.find((g) => g.id === event.groveId);
+      if (!grove) break;
+      const started = tryStartSession(
+        next,
+        event.at,
+        event.sessionId,
+        world,
+        effects,
+        [event.groveId],
+        event.groveId,
+      );
+      if (started) {
+        next = { ...started, suppressStartInGroveIds: [] };
       }
       break;
     }

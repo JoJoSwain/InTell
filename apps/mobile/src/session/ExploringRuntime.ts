@@ -795,6 +795,17 @@ export class ExploringRuntime {
     await this.dispatchNow({ type: "stop", at: Date.now() });
   }
 
+  /** Explicit start from the grove sheet; clears R2b auto-start suppress. */
+  async startExploringHere(groveId: string): Promise<void> {
+    await this.serial(() =>
+      this.dispatchNow({
+        type: "manualStart",
+        at: Date.now(),
+        groveId,
+      }),
+    );
+  }
+
   /**
    * Flip the overlay at tap time (outside the queue), then enqueue pause/resume
    * with that captured intent so a prefetch decode cannot delay the UI.
@@ -1037,7 +1048,16 @@ export class ExploringRuntime {
       if (effect.type === "sessionStarted") {
         pushAudioBreadcrumb("sessionStarted");
       } else if (effect.type === "sessionEnded") {
-        pushAudioBreadcrumb("sessionEnded");
+        const suppressTails = this.session.suppressStartInGroveIds
+          .map((id) => tail8(id))
+          .filter((t) => t.length > 0);
+        const suppressPart =
+          suppressTails.length > 0
+            ? ` suppress=${suppressTails.join(",")}`
+            : "";
+        pushAudioBreadcrumb(
+          `sessionEnded reason=${effect.reason}${suppressPart}`,
+        );
       } else if (effect.type === "groveEntered") {
         pushAudioBreadcrumb(`groveEntered ${tail8(effect.groveId)}`);
       } else if (effect.type === "play") {

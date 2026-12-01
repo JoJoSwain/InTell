@@ -176,6 +176,7 @@ export {
   type PlayingRef,
   type SessionAnalyticsEffect,
   type SessionEffect,
+  type SessionEndReason,
   type SessionEvent,
   type SessionFragmentMeta,
   type SessionState,
