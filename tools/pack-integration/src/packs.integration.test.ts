@@ -72,22 +72,168 @@ function psql(sql: string): string {
   ).trim();
 }
 
-async function queuedJobCount(): Promise<number> {
-  const { count, error } = await svc
-    .from("jobs")
-    .select("*", { count: "exact", head: true })
-    .in("status", ["queued", "running"]);
-  if (error) throw new Error(error.message);
-  return count ?? 0;
+type JobRow = {
+  id: string;
+  kind: string;
+  status: string;
+  run_after: string | null;
+  last_error: string | null;
+  payload: Record<string, unknown> | null;
+};
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function drainJobs(maxRounds = 25): Promise<void> {
-  for (let i = 0; i < maxRounds; i++) {
-    const pending = await queuedJobCount();
-    if (pending === 0) break;
-    const res = await invoke("run-jobs", {});
-    expect(res.status).toBe(200);
+function releaseIdFromPayload(payload: Record<string, unknown> | null): string | null {
+  if (!payload) return null;
+  const id = payload.release_id ?? payload.releaseId;
+  return typeof id === "string" && id.length > 0 ? id : null;
+}
+
+/** publish_release / rebuild_pack rows that block finishing a release. */
+async function blockingJobsForRelease(releaseId: string): Promise<JobRow[]> {
+  const { data, error } = await svc
+    .from("jobs")
+    .select("id, kind, status, run_after, last_error, payload")
+    .in("kind", ["publish_release", "rebuild_pack"])
+    .in("status", ["queued", "running", "failed"]);
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as JobRow[]).filter(
+    (j) => releaseIdFromPayload(j.payload) === releaseId,
+  );
+}
+
+async function listActiveJobs(): Promise<JobRow[]> {
+  const { data, error } = await svc
+    .from("jobs")
+    .select("id, kind, status, run_after, last_error, payload")
+    .in("status", ["queued", "running"]);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as JobRow[];
+}
+
+function formatBlockingJob(job: JobRow | undefined): string {
+  if (!job) return "none";
+  return (
+    `${job.kind} id=${job.id} status=${job.status}` +
+    ` run_after=${job.run_after ?? "null"}` +
+    ` last_error=${job.last_error ?? "null"}`
+  );
+}
+
+/**
+ * Drain the job queue until idle, or until a target release is published/failed
+ * (or has no blocking rebuild_pack / publish_release work left).
+ * Honors run_after with short waits instead of empty run-jobs spins.
+ * Does not change production backoff — only how the test waits.
+ */
+async function drainJobs(opts: {
+  releaseId?: string;
+  timeoutMs?: number;
+} = {}): Promise<void> {
+  const timeoutMs = opts.timeoutMs ?? 180_000;
+  const started = Date.now();
+  const maxSleepMs = 5_000;
+
+  while (Date.now() - started < timeoutMs) {
+    if (opts.releaseId) {
+      const { data: rel, error: relErr } = await svc
+        .from("releases")
+        .select("status")
+        .eq("id", opts.releaseId)
+        .single();
+      if (relErr) throw new Error(relErr.message);
+      if (rel?.status === "published" || rel?.status === "failed") {
+        return;
+      }
+
+      const blocking = await blockingJobsForRelease(opts.releaseId);
+      const live = blocking.filter(
+        (j) => j.status === "queued" || j.status === "running",
+      );
+      if (live.length === 0) {
+        // No live blockers: nudge run-jobs once (go-live / failed marking), then exit
+        // if still nothing for this release.
+        const nudge = await invoke("run-jobs", {});
+        expect(nudge.status).toBe(200);
+        const { data: after } = await svc
+          .from("releases")
+          .select("status")
+          .eq("id", opts.releaseId)
+          .single();
+        if (after?.status === "published" || after?.status === "failed") {
+          return;
+        }
+        const stillLive = (await blockingJobsForRelease(opts.releaseId)).filter(
+          (j) => j.status === "queued" || j.status === "running",
+        );
+        if (stillLive.length === 0) {
+          // Terminal for drain purposes: published/failed not reached, but nothing
+          // left to run for this release (caller asserts status).
+          return;
+        }
+      }
+    }
+
+    const active = await listActiveJobs();
+    if (active.length === 0) {
+      if (!opts.releaseId) return;
+      await sleep(100);
+      continue;
+    }
+
+    const now = Date.now();
+    const runnable = active.filter((j) => {
+      if (j.status === "running") return true;
+      if (!j.run_after) return true;
+      return Date.parse(j.run_after) <= now;
+    });
+    const deferred = active.filter((j) => {
+      if (j.status !== "queued" || !j.run_after) return false;
+      return Date.parse(j.run_after) > now;
+    });
+
+    if (runnable.length > 0) {
+      const res = await invoke("run-jobs", {});
+      expect(res.status).toBe(200);
+      continue;
+    }
+
+    if (deferred.length > 0) {
+      const nextAt = Math.min(...deferred.map((j) => Date.parse(j.run_after!)));
+      const waitMs = Math.min(maxSleepMs, Math.max(50, nextAt - Date.now()));
+      await sleep(waitMs);
+      continue;
+    }
+
+    return;
   }
+
+  const releaseId = opts.releaseId;
+  let status = "unknown";
+  let blocking: JobRow[] = [];
+  if (releaseId) {
+    const { data: rel } = await svc
+      .from("releases")
+      .select("status")
+      .eq("id", releaseId)
+      .single();
+    status = rel?.status ?? "missing";
+    blocking = await blockingJobsForRelease(releaseId);
+  } else {
+    blocking = await listActiveJobs();
+  }
+  const top =
+    blocking.find((j) => j.status === "failed") ??
+    blocking.find((j) => j.status === "running") ??
+    blocking[0];
+  throw new Error(
+    `drainJobs timed out after ${timeoutMs}ms` +
+      (releaseId ? ` release=${releaseId} status=${status}` : "") +
+      ` blocking=${formatBlockingJob(top)}` +
+      (blocking.length > 1 ? ` (+${blocking.length - 1} more)` : ""),
+  );
 }
 
 async function fetchLiveGrovePack(groveId: string = DEMO.groveId): Promise<{
@@ -1247,7 +1393,7 @@ describe.sequential("M3a pack integration", () => {
       .single();
     expect(relPub?.status).toBe("publishing");
 
-    await drainJobs();
+    await drainJobs({ releaseId });
 
     const { data: relAfter } = await svc
       .from("releases")
@@ -1288,7 +1434,7 @@ describe.sequential("M3a pack integration", () => {
 
       const { error: enqErr } = await svc.rpc("fn_enqueue_due_releases");
       if (enqErr) throw new Error(enqErr.message);
-      await drainJobs();
+      await drainJobs({ releaseId });
 
       const { data: rel } = await svc
         .from("releases")
