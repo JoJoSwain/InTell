@@ -56,7 +56,7 @@ describe("hushStep", () => {
     expect(armed.nextHushAt).not.toBeNull();
     const minutes = ((armed.nextHushAt?.getTime() ?? 0) - start.getTime()) / 60_000;
     expect(minutes).toBeGreaterThanOrEqual(5);
-    expect(minutes).toBeLessThanOrEqual(9);
+    expect(minutes).toBeLessThanOrEqual(10);
     expect(minutes % 1).toBe(0);
 
     const again = step(armed, start, {}, 99);

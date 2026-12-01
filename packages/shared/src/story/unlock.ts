@@ -126,6 +126,24 @@ export function isUnlocked(
   return { unlocked: false, shouldWriteUnlock: false };
 }
 
+/** Session unlock set for director world visibility (SOUND-V2). */
+export function unlockedFragmentIds(
+  fragments: readonly FragmentInput[],
+  external: readonly ExternalPrerequisite[],
+  completions: readonly CompletionRow[],
+  unlocks: readonly UnlockRow[],
+): Set<string> {
+  const set = new Set<string>();
+  for (const fragment of fragments) {
+    if (
+      isUnlocked(fragment, fragments, external, completions, unlocks).unlocked
+    ) {
+      set.add(fragment.id);
+    }
+  }
+  return set;
+}
+
 /** Fragment ids whose unlock row should be written, in input order. */
 export function unlocksToWrite(
   fragments: readonly FragmentInput[],

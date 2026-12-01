@@ -40,6 +40,7 @@ export type DirectorFragment = {
   visibility: "standard" | "physical" | "locked";
   title: string;
   beaconSha?: string | null;
+  chordShaByWindow?: Partial<Record<TimeWindow, string>>;
   teaserLockedSha?: string | null;
   resolveSha?: string | null;
   breathPointsMs?: number[];
@@ -72,6 +73,7 @@ export type DirectorWorld = {
   motifDaySha?: string | null;
   motifNightSha?: string | null;
   groveBeaconByTier: Partial<Record<"root" | "branch" | "leaf", string>>;
+  lockedCueSha?: string | null;
   hushListenSha?: string | null;
   engineCaps: {
     canStreamBeds: boolean;
@@ -111,8 +113,9 @@ export type DirectorState = {
   pendingAccents: PendingAccent[];
   accentSeq: number;
   activeVoiceIds: string[];
-  currentBeaconId: string | null;
-  lastBeaconPan: number;
+  currentChordId: string | null;
+  /** Grove-edge fade multiplier for the music foundation stem (0..1). */
+  musicEdgeGain: number;
   lastOneShotAtSec: number | null;
   failedShas: string[];
   point: { lat: number; lng: number };
@@ -261,21 +264,24 @@ export type DirectorCommand =
       startAtMs?: number;
     }
   | {
-      type: "startBeacon";
+      type: "startChord";
       id: string;
       sha: string;
       gainDb: number;
-      pan: number;
-      lowpassHz: number;
+      p: number;
+      tier: "root" | "branch" | "leaf";
+      distanceM: number;
+      fadeMs: number;
     }
   | {
-      type: "updateBeacon";
+      type: "updateChord";
       id: string;
       gainDb: number;
-      pan: number;
-      lowpassHz: number;
+      p: number;
+      distanceM: number;
+      rampMs: number;
     }
-  | { type: "stopBeacon"; id: string; fadeMs: number }
+  | { type: "stopChord"; id: string; fadeMs: number }
   | { type: "stop"; id: string; fadeMs: number }
   | { type: "suspend" }
   | { type: "resume" };
@@ -338,8 +344,8 @@ export function initialDirectorState(opts: {
     pendingAccents: [],
     accentSeq: 0,
     activeVoiceIds: [],
-    currentBeaconId: null,
-    lastBeaconPan: 0,
+    currentChordId: null,
+    musicEdgeGain: 1,
     lastOneShotAtSec: null,
     failedShas: [],
     point: opts.point ?? { lat: 0, lng: 0 },
@@ -397,6 +403,7 @@ const TargetMixSchema = z.object({
           gainDb: z.number(),
           loopStartMs: z.number(),
           loopEndMs: z.number(),
+          rampMs: z.number().optional(),
         }),
       ),
       crossfadeMs: z.number(),
@@ -423,14 +430,15 @@ const TargetMixSchema = z.object({
       rate: z.number(),
     }),
   ),
-  beacon: z
+  chord: z
     .object({
       id: z.string(),
       fragmentId: z.string(),
       sha: z.string(),
       gainDb: z.number(),
-      pan: z.number(),
-      lowpassHz: z.number(),
+      p: z.number(),
+      tier: z.enum(["root", "branch", "leaf"]),
+      distanceM: z.number(),
     })
     .nullable(),
   narration: z
@@ -511,8 +519,8 @@ const DirectorStateSchema = z.object({
   ),
   accentSeq: z.number(),
   activeVoiceIds: z.array(z.string()),
-  currentBeaconId: z.string().nullable(),
-  lastBeaconPan: z.number(),
+  currentChordId: z.string().nullable(),
+  musicEdgeGain: z.number().default(1),
   lastOneShotAtSec: z.number().nullable(),
   failedShas: z.array(z.string()),
   point: z.object({ lat: z.number(), lng: z.number() }),

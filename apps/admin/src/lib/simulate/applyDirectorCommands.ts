@@ -1,8 +1,8 @@
 /**
  * Apply AudioDirector commands to the admin WebAudioEngine (A6).
- * Shared AudioEngine has no beacon/suspend methods yet — those are admin-local.
+ * Chord/suspend methods are admin-local extensions of the shared AudioEngine.
  */
-import type { DirectorCommand } from "@intell/shared";
+import { CHORD_FADE_MS, CHORD_GAIN_RAMP_MS, type DirectorCommand } from "@intell/shared";
 import type { WebAudioEngine } from "../audio/webAudioEngine";
 
 export async function applyDirectorCommands(
@@ -94,26 +94,24 @@ export async function applyDirectorCommands(
       case "setBusGain":
         engine.setGain(cmd.bus, cmd.gainDb, cmd.rampMs);
         break;
-      case "startBeacon": {
+      case "startChord": {
         const buf = await ensure(engine, cmd.sha, urlBySha, warnings);
         if (!buf) break;
-        engine.startBeacon(buf, {
+        engine.startChord(buf, {
           id: cmd.id,
           gainDb: cmd.gainDb,
-          pan: cmd.pan,
-          lowpassHz: cmd.lowpassHz,
+          fadeMs: cmd.fadeMs ?? CHORD_FADE_MS,
         });
         break;
       }
-      case "updateBeacon":
-        engine.updateBeacon(cmd.id, {
+      case "updateChord":
+        engine.updateChord(cmd.id, {
           gainDb: cmd.gainDb,
-          pan: cmd.pan,
-          lowpassHz: cmd.lowpassHz,
+          rampMs: cmd.rampMs ?? CHORD_GAIN_RAMP_MS,
         });
         break;
-      case "stopBeacon":
-        engine.stopBeacon(cmd.id, cmd.fadeMs);
+      case "stopChord":
+        engine.stopChord(cmd.id, cmd.fadeMs ?? CHORD_FADE_MS);
         break;
       case "stop":
         engine.stop({ id: cmd.id }, cmd.fadeMs);

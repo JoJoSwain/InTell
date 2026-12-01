@@ -5,6 +5,7 @@ import {
   markerState,
   memberSatisfied,
   pickVersion,
+  unlockedFragmentIds,
   unlocksToWrite,
   type CompletionRow,
   type FragmentInput,
@@ -137,6 +138,13 @@ describe("isUnlocked and unlocksToWrite", () => {
 
   it("treats an empty group as unsatisfied", () => {
     expect(isUnlocked(emptyGroup, fragments, [], [], []).unlocked).toBe(false);
+  });
+
+  it("builds unlockedFragmentIds from completions and unlock rows", () => {
+    expect([...unlockedFragmentIds(fragments, [], [], [])]).toEqual(["a"]);
+    expect(
+      [...unlockedFragmentIds(fragments, [], [completion("a", 1)], [])].sort(),
+    ).toEqual(["a", "b", "either"]);
   });
 
   it("lists every new unlock in input order", () => {

@@ -10,3 +10,4 @@
 | [0005](./0005-listener-experience.md) | Listener experience: Embark, story changes, character cards, progress (Accepted) |
 | [0006](./0006-map-home.md) | The map home: derived grove boundaries, marker pulses and the story web (Accepted; amended by 0007) |
 | [0007](./0007-map-overhaul.md) | Map overhaul: a tilted 3D map, story beacons and a brand-blue base map (Accepted) |
+| [0008](./0008-grove-sound-model.md) | The grove sound model: a key, a foundation, chords at each fragment (Accepted) |

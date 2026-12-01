@@ -25,6 +25,11 @@ export type PackToDirectorWorldOptions = {
   timeZone?: string;
   hushIntervalMin?: number;
   engineCaps?: DirectorWorld["engineCaps"];
+  /**
+   * Session unlock set (SOUND-V2). Fragments not in the set are marked `locked`
+   * (including pack-physical). When omitted, pack physical|standard is kept.
+   */
+  unlockedIds?: ReadonlySet<string>;
 };
 
 function l10nEn(value: unknown): string {
@@ -126,6 +131,7 @@ function mapMusicCues(
       edgeFadeM: c.edgeFadeM ?? GROVE_MUSIC_EDGE_FADE_M,
       stems: c.stems.map((s) => ({
         assetSha: s.assetSha,
+        role: s.role,
         gainDb: s.gainDb,
         stateGains: s.stateGains,
       })),
@@ -149,6 +155,7 @@ function mapMusicCues(
       edgeFadeM: zone.edgeFadeM,
       stems: c.stems.map((s) => ({
         assetSha: s.assetSha,
+        role: s.role,
         gainDb: s.gainDb,
         stateGains: s.stateGains,
       })),
@@ -158,11 +165,35 @@ function mapMusicCues(
   return cues;
 }
 
-function mapFragments(grove: GrovePack): DirectorFragment[] {
+function packVisibility(
+  visibility: "standard" | "physical",
+): "standard" | "physical" {
+  return visibility === "physical" ? "physical" : "standard";
+}
+
+/**
+ * Session unlock → director visibility. Not unlocked (including pack-physical)
+ * becomes `locked`.
+ */
+export function directorFragmentVisibility(
+  packVisibility: "standard" | "physical",
+  unlocked: boolean,
+): DirectorFragment["visibility"] {
+  return unlocked ? packVisibility : "locked";
+}
+
+function mapFragments(
+  grove: GrovePack,
+  unlockedIds?: ReadonlySet<string>,
+): DirectorFragment[] {
   const breathByFragment = new Map<string, number[]>();
   const narrationByFragment = new Map<
     string,
     NonNullable<DirectorFragment["narrationShaByWindow"]>
+  >();
+  const chordByFragment = new Map<
+    string,
+    NonNullable<DirectorFragment["chordShaByWindow"]>
   >();
 
   for (const rev of grove.revisions) {
@@ -173,23 +204,37 @@ function mapFragments(grove: GrovePack): DirectorFragment[] {
       const existing = narrationByFragment.get(rev.fragmentId) ?? {};
       existing[v.timeWindow] = v.assetSha;
       narrationByFragment.set(rev.fragmentId, existing);
+      const chordSha =
+        "chordSha" in v
+          ? (v as { chordSha?: string }).chordSha
+          : undefined;
+      if (chordSha) {
+        const chords = chordByFragment.get(rev.fragmentId) ?? {};
+        chords[v.timeWindow] = chordSha;
+        chordByFragment.set(rev.fragmentId, chords);
+      }
     }
   }
 
-  return grove.fragments.map((f) => ({
-    id: f.id,
-    lat: f.lat,
-    lng: f.lng,
-    radiusM: f.radiusM ?? 10.67,
-    tier: f.tier,
-    visibility: f.visibility === "physical" ? "physical" : "standard",
-    title: l10nEn(f.title) || f.id.slice(0, 8),
-    beaconSha: f.beaconAssetSha ?? null,
-    teaserLockedSha: f.teaserLockedAssetSha ?? null,
-    resolveSha: f.resolveAssetSha ?? null,
-    breathPointsMs: breathByFragment.get(f.id),
-    narrationShaByWindow: narrationByFragment.get(f.id),
-  }));
+  return grove.fragments.map((f) => {
+    const packVis = packVisibility(f.visibility);
+    const unlocked = unlockedIds ? unlockedIds.has(f.id) : true;
+    return {
+      id: f.id,
+      lat: f.lat,
+      lng: f.lng,
+      radiusM: f.radiusM ?? 10.67,
+      tier: f.tier,
+      visibility: directorFragmentVisibility(packVis, unlocked),
+      title: l10nEn(f.title) || f.id.slice(0, 8),
+      beaconSha: f.beaconAssetSha ?? null,
+      chordShaByWindow: chordByFragment.get(f.id),
+      teaserLockedSha: f.teaserLockedAssetSha ?? null,
+      resolveSha: f.resolveAssetSha ?? null,
+      breathPointsMs: breathByFragment.get(f.id),
+      narrationShaByWindow: narrationByFragment.get(f.id),
+    };
+  });
 }
 
 function groveBeaconByTier(
@@ -247,6 +292,7 @@ export function packToDirectorWorld(
     (s) => s.kind === "threshold_motif_night",
   );
   const hush = region.uiCues.find((u) => u.key === "hush_listen");
+  const lockedCue = region.uiCues.find((u) => u.key === "locked_cue");
 
   return {
     groveId: grove.groveId,
@@ -255,7 +301,7 @@ export function packToDirectorWorld(
     hushIntervalMin: options.hushIntervalMin ?? DEFAULT_HUSH_INTERVAL_MIN,
     depthBloomTextureM:
       grove.grove.depthBloomTextureM ?? DEFAULT_DEPTH_BLOOM_TEXTURE_M,
-    fragments: mapFragments(grove),
+    fragments: mapFragments(grove, options.unlockedIds),
     musicCues: mapMusicCues(grove, region),
     ambienceZones: mapZones(grove, region),
     ambienceProfiles: mapProfiles(region),
@@ -264,6 +310,7 @@ export function packToDirectorWorld(
     motifDaySha: motifDay?.assetSha ?? null,
     motifNightSha: motifNight?.assetSha ?? null,
     groveBeaconByTier: groveBeaconByTier(grove),
+    lockedCueSha: lockedCue?.assetSha ?? null,
     hushListenSha: hush?.assetSha ?? null,
     engineCaps: options.engineCaps ?? {
       canStreamBeds: false,
