@@ -21,6 +21,11 @@ describe("scrubString", () => {
     );
   });
 
+  it("redacts longitude-first pairs with 1–3 integer digits (F2)", () => {
+    expect(scrubString("-104.9847,39.73915")).toBe("[coords]");
+    expect(scrubString("[-104.9847,39.73915]")).toBe("[[coords]]");
+  });
+
   it("leaves version numbers and short decimals alone (R4)", () => {
     expect(scrubString("version 1.2.3")).toBe("version 1.2.3");
     expect(scrubString("gain 0.5 dB")).toBe("gain 0.5 dB");
@@ -44,6 +49,16 @@ describe("scrubValue keys", () => {
         ok: true,
       }),
     ).toEqual({ ok: true });
+  });
+
+  it("drops extended geo keys including nested route and h3 (F2)", () => {
+    expect(
+      scrubValue({
+        route: [[-104.98, 39.73]],
+        h3: "8928308280fffff",
+        keep: "safe",
+      }),
+    ).toEqual({ keep: "safe" });
   });
 
   it("truncates device_id / deviceId to 8 chars", () => {

@@ -11,6 +11,19 @@ const COORD_KEYS = new Set([
   "coords",
   "origin",
   "point",
+  "location",
+  "position",
+  "center",
+  "bbox",
+  "geometry",
+  "coordinates",
+  "polyline",
+  "route",
+  "destination",
+  "h3",
+  "h3_index",
+  "h3index",
+  "cell",
 ]);
 
 const DEVICE_KEYS = new Set(["device_id", "deviceid"]);
@@ -50,7 +63,8 @@ const USER_DROP_KEYS = new Set(["email", "ip_address", "username", "geo", "id"])
  * Decimal-degree pair: 39.73915,-104.9847 (optional spaces).
  * No lookbehind (Hermes-safe for future mobile use).
  */
-const LAT_LNG_PAIR = /(^|[^\d.])(-?\d{1,2}\.\d{4,})\s*,\s*(-?\d{1,3}\.\d{4,})(?![\d.])/g;
+const LAT_LNG_PAIR =
+  /(^|[^\d.])(-?\d{1,3}\.\d{4,})\s*,\s*(-?\d{1,3}\.\d{4,})(?![\d.])/g;
 
 /** Lone degree next to a lat/lng label: lat=39.73915 */
 const LABELED_DEGREE =

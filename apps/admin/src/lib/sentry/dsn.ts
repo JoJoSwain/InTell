@@ -8,13 +8,22 @@ export function trimDsn(raw: string | undefined | null): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-/** Server / edge: `SENTRY_DSN`. */
-export function serverSentryDsn(env: EnvBag = process.env): string | undefined {
+/** Server / edge: `SENTRY_DSN` (literal process.env read for Next inlining). */
+export function serverSentryDsn(
+  env: EnvBag = { SENTRY_DSN: process.env.SENTRY_DSN },
+): string | undefined {
   return trimDsn(env.SENTRY_DSN);
 }
 
-/** Browser: `NEXT_PUBLIC_SENTRY_DSN`. */
-export function clientSentryDsn(env: EnvBag = process.env): string | undefined {
+/**
+ * Browser: `NEXT_PUBLIC_SENTRY_DSN`.
+ * Default must name the literal key so Next.js inlines it into the client bundle (F1).
+ */
+export function clientSentryDsn(
+  env: EnvBag = {
+    NEXT_PUBLIC_SENTRY_DSN: process.env.NEXT_PUBLIC_SENTRY_DSN,
+  },
+): string | undefined {
   return trimDsn(env.NEXT_PUBLIC_SENTRY_DSN);
 }
 
