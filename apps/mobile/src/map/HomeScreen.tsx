@@ -33,6 +33,19 @@ import {
 import { useExploringRuntime } from "../session/ExploringProvider";
 import { useSessionStore } from "../session/SessionStore";
 import { pointInGrove } from "./groves";
+import { cameraPitchOnly } from "./beaconArt";
+import {
+  ingestHeading,
+  initialAccuracyHold,
+  initialCompassSmooth,
+  initialCompassUi,
+  onRecenterTap,
+  onUserMapGesture,
+  pickRawHeading,
+  shouldShowRecenter,
+  tickCompassSmooth,
+  type CompassUiState,
+} from "./compassHeading";
 import { HomeMap, animateHomeCamera, fallbackCamera, DEFAULT_MAP_ZOOM } from "./HomeMap";
 import { modelsFromPacks, storyTimeWindow, type HomeModel } from "./homeModel";
 import { PlayingOverlay } from "./PlayingOverlay";
@@ -72,6 +85,11 @@ export function HomeScreen() {
   const [permission, setPermission] = useState<"unknown" | "prompt" | "granted" | "denied">("unknown");
   const [user, setUser] = useState<{ latitude: number; longitude: number } | null>(null);
   const [away, setAway] = useState(false);
+  const [compassUi, setCompassUi] = useState<CompassUiState>(() => initialCompassUi());
+  const [mapHeading, setMapHeading] = useState(0);
+  const [appActive, setAppActive] = useState(
+    () => AppState.currentState === "active",
+  );
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sheetGroveId, setSheetGroveId] = useState<string | null>(null);
   const [mapReady, setMapReady] = useState(false);
@@ -83,7 +101,26 @@ export function HomeScreen() {
   const [installingId, setInstallingId] = useState<string | null>(null);
   const [installError, setInstallError] = useState<string | null>(null);
   const mapRef = useRef<MapView | null>(null);
+  const userRef = useRef(user);
+  const compassUiRef = useRef(compassUi);
+  const mapHeadingRef = useRef(0);
+  const smoothRef = useRef(initialCompassSmooth(0));
+  const accuracyHoldRef = useRef(initialAccuracyHold());
+  const reduceMotionRef = useRef(reduceMotion);
   const placed = useRef(false);
+
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+  useEffect(() => {
+    compassUiRef.current = compassUi;
+  }, [compassUi]);
+  useEffect(() => {
+    mapHeadingRef.current = mapHeading;
+  }, [mapHeading]);
+  useEffect(() => {
+    reduceMotionRef.current = reduceMotion;
+  }, [reduceMotion]);
   const empty = needsGroveInstall(packs);
   const embarkPhase = useEmbarkStore((s) => s.phase);
   const embarkPicking = useEmbarkStore((s) => s.picking);
@@ -199,7 +236,7 @@ export function HomeScreen() {
       subscription = value;
     });
     const appSub = AppState.addEventListener("change", (state) => {
-      if (state !== "active") return;
+      setAppActive(state === "active");
     });
     return () => {
       alive = false;
@@ -207,6 +244,163 @@ export function HomeScreen() {
       appSub.remove();
     };
   }, [focused, permission]);
+
+  /** One camera call: follow center + heading + pitch 45 + current zoom. */
+  const applyFollowCamera = useCallback(
+    (
+      heading: number,
+      center?: { latitude: number; longitude: number } | null,
+    ) => {
+      const map = mapRef.current;
+      const loc = center ?? userRef.current;
+      if (!map || !loc) return;
+      void map.getCamera().then((cam) => {
+        map.setCamera(
+          cameraPitchOnly({
+            latitude: loc.latitude,
+            longitude: loc.longitude,
+            zoom: cam.zoom ?? DEFAULT_MAP_ZOOM,
+            heading,
+          }),
+        );
+      });
+    },
+    [],
+  );
+
+  const exitCompassToNorthUp = useCallback(
+    (keepPannedCenter: boolean) => {
+      setCompassUi({ armed: false, compassMode: false });
+      setMapHeading(0);
+      mapHeadingRef.current = 0;
+      smoothRef.current = initialCompassSmooth(0);
+      accuracyHoldRef.current = initialAccuracyHold();
+      const map = mapRef.current;
+      if (!map) return;
+      void map.getCamera().then((cam) => {
+        const loc = userRef.current;
+        const center =
+          keepPannedCenter && cam.center
+            ? cam.center
+            : loc
+              ? { latitude: loc.latitude, longitude: loc.longitude }
+              : cam.center;
+        if (!center) return;
+        map.setCamera(
+          cameraPitchOnly({
+            latitude: center.latitude,
+            longitude: center.longitude,
+            zoom: cam.zoom ?? DEFAULT_MAP_ZOOM,
+            heading: 0,
+          }),
+        );
+      });
+    },
+    [],
+  );
+
+  const handleUserGesture = useCallback(() => {
+    const result = onUserMapGesture(compassUiRef.current, true);
+    setCompassUi(result.ui);
+    if (result.exitedCompass) {
+      setMapHeading(0);
+      mapHeadingRef.current = 0;
+      smoothRef.current = initialCompassSmooth(0);
+      accuracyHoldRef.current = initialAccuracyHold();
+      const map = mapRef.current;
+      if (!map) return;
+      void map.getCamera().then((cam) => {
+        if (!cam.center) return;
+        map.setCamera(
+          cameraPitchOnly({
+            latitude: cam.center.latitude,
+            longitude: cam.center.longitude,
+            zoom: cam.zoom ?? DEFAULT_MAP_ZOOM,
+            heading: 0,
+          }),
+        );
+      });
+    }
+  }, []);
+
+  const handleRecenterPress = useCallback(() => {
+    const map = mapRef.current;
+    const loc = userRef.current;
+    const result = onRecenterTap(away, compassUiRef.current);
+    setCompassUi(result.ui);
+    if (result.action === "northUp") {
+      setMapHeading(0);
+      mapHeadingRef.current = 0;
+      smoothRef.current = initialCompassSmooth(0);
+      accuracyHoldRef.current = initialAccuracyHold();
+      if (map && loc) {
+        animateHomeCamera(map, loc, DEFAULT_MAP_ZOOM, 0, reduceMotion ? 0 : 250);
+      }
+      setAway(false);
+      return;
+    }
+    if (result.action === "enterCompass") {
+      smoothRef.current = initialCompassSmooth(0);
+      accuracyHoldRef.current = initialAccuracyHold();
+      setMapHeading(0);
+      mapHeadingRef.current = 0;
+      if (loc) applyFollowCamera(0, loc);
+      return;
+    }
+    exitCompassToNorthUp(false);
+  }, [away, applyFollowCamera, exitCompassToNorthUp, reduceMotion]);
+
+  // Heading subscription — only while compass mode is on, focused, and active.
+  useEffect(() => {
+    if (!compassUi.compassMode || !focused || !appActive) return;
+    let subscription: Location.LocationSubscription | null = null;
+    let alive = true;
+    void Location.watchHeadingAsync((sample) => {
+      if (!alive) return;
+      const at = Date.now();
+      const picked = pickRawHeading(sample, accuracyHoldRef.current, at);
+      accuracyHoldRef.current = picked.hold;
+      if (picked.heading == null) return;
+      const next = ingestHeading(
+        smoothRef.current,
+        picked.heading,
+        at,
+        reduceMotionRef.current,
+      );
+      smoothRef.current = next;
+      if (reduceMotionRef.current) {
+        mapHeadingRef.current = next.displayed;
+        setMapHeading(next.displayed);
+        applyFollowCamera(next.displayed);
+      }
+    }).then((value) => {
+      subscription = value;
+    });
+    return () => {
+      alive = false;
+      subscription?.remove();
+    };
+  }, [compassUi.compassMode, focused, appActive, applyFollowCamera]);
+
+  // Ease ticker (normal motion only).
+  useEffect(() => {
+    if (!compassUi.compassMode || reduceMotion || !focused || !appActive) return;
+    const id = setInterval(() => {
+      const { state, apply } = tickCompassSmooth(smoothRef.current, Date.now());
+      smoothRef.current = state;
+      if (!apply) return;
+      mapHeadingRef.current = state.displayed;
+      setMapHeading(state.displayed);
+      applyFollowCamera(state.displayed);
+    }, 50);
+    return () => clearInterval(id);
+  }, [compassUi.compassMode, reduceMotion, focused, appActive, applyFollowCamera]);
+
+  // Follow-me: when the listener moves in compass mode, one camera call with heading.
+  useEffect(() => {
+    if (!compassUi.compassMode || !user) return;
+    applyFollowCamera(mapHeadingRef.current, user);
+  }, [user, compassUi.compassMode, applyFollowCamera]);
 
   const onSelectMarker = useCallback((id: string) => {
     setSelectedId(id);
@@ -500,6 +694,7 @@ export function HomeScreen() {
           setSheetGroveId(null);
         }}
         onUserMoved={setAway}
+        onUserGesture={handleUserGesture}
         onUserLocation={onUserLocation}
       />
       {__DEV__ ? (
@@ -528,6 +723,29 @@ export function HomeScreen() {
         <View style={[styles.settingsLine, { backgroundColor: "#1B2A33" }]} />
         <View style={[styles.settingsLine, { backgroundColor: "#1B2A33" }]} />
       </Pressable>
+      {compassUi.compassMode ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={strings.compassNeedle}
+          onPress={() => exitCompassToNorthUp(false)}
+          style={[
+            styles.compassNeedleHit,
+            { top: insets.top + TOP_CHROME_OFFSET + 52 },
+          ]}
+        >
+          <View style={[styles.compassNeedle, chrome(theme)]}>
+            <Text
+              style={{
+                color: "#1B2A33",
+                fontSize: 18,
+                transform: [{ rotate: `${-mapHeading}deg` }],
+              }}
+            >
+              ▲
+            </Text>
+          </View>
+        </Pressable>
+      ) : null}
       {inside ? (
         <Pressable
           accessibilityRole="button"
@@ -669,16 +887,22 @@ export function HomeScreen() {
           onClose={() => useSessionStore.getState().setTeaser(null)}
         />
       ) : null}
-      {away && user ? (
+      {user && shouldShowRecenter(away, compassUi) ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={strings.recenter}
-          onPress={() => {
-            if (mapRef.current) animateHomeCamera(mapRef.current, user, DEFAULT_MAP_ZOOM);
-          }}
+          accessibilityLabel={
+            compassUi.compassMode
+              ? strings.exitCompass
+              : compassUi.armed && !away
+                ? strings.enterCompass
+                : strings.recenter
+          }
+          onPress={handleRecenterPress}
           style={[styles.recenter, chrome(theme), { bottom: insets.bottom + 112 }]}
         >
-          <Text style={{ color: "#1B2A33" }}>◎</Text>
+          <Text style={{ color: "#1B2A33" }}>
+            {compassUi.compassMode ? "✦" : "◎"}
+          </Text>
         </Pressable>
       ) : null}
       {__DEV__ && model.groves.some((grove) => grove.centroid) ? (
@@ -818,6 +1042,21 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  compassNeedleHit: {
+    position: "absolute",
+    right: 16,
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  compassNeedle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
   },
