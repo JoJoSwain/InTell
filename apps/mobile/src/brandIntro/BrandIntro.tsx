@@ -14,6 +14,7 @@ import {
 import Animated, {
   cancelAnimation,
   Easing,
+  ReduceMotion,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
@@ -266,7 +267,12 @@ export function BrandIntro({ reduceMotion, onDone }: BrandIntroProps) {
       cancelAnimation(stageOpacity);
       stageOpacity.value = withTiming(
         0,
-        { duration: SKIP_FADE_S * 1000, easing: Easing.ease },
+        {
+          duration: SKIP_FADE_S * 1000,
+          easing: Easing.ease,
+          // Skip must still animate when OS "Remove animations" is on.
+          reduceMotion: ReduceMotion.Never,
+        },
         (finished) => {
           if (finished) runOnJS(finishOnce)();
         },
@@ -275,9 +281,12 @@ export function BrandIntro({ reduceMotion, onDone }: BrandIntroProps) {
     }
 
     if (reduceMotion) {
+      // Our authored reduced path (~2.6 s). Never let System reduce-motion
+      // collapse withTiming/withDelay to instant jumps.
       reducedOpacity.value = withTiming(1, {
         duration: REDUCED.fadeIn.duration * 1000,
         easing: Easing.ease,
+        reduceMotion: ReduceMotion.Never,
       });
       stageOpacity.value = withDelay(
         REDUCED.fadeOut.at * 1000,
@@ -286,11 +295,13 @@ export function BrandIntro({ reduceMotion, onDone }: BrandIntroProps) {
           {
             duration: REDUCED.fadeOut.duration * 1000,
             easing: Easing.ease,
+            reduceMotion: ReduceMotion.Never,
           },
           (finished) => {
             if (finished) runOnJS(finishOnce)();
           },
         ),
+        ReduceMotion.Never,
       );
       const fallback = setTimeout(finishOnce, BRAND_INTRO_REDUCED_MS + 50);
       return () => clearTimeout(fallback);
