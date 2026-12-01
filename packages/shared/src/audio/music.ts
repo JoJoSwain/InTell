@@ -10,7 +10,8 @@ import type { TimeWindow } from "../time/timeWindow";
  * Edge fade for a cue on the grove boundary, or on a grove-pack zone that
  * has no fade of its own (AUDIO_SPEC §4.3). The caller puts this on `edgeFadeM`.
  */
-export const GROVE_MUSIC_EDGE_FADE_M = 60;
+/** Edge fade into the grove (SOUND-V2 / ADR 0008; was 60). */
+export const GROVE_MUSIC_EDGE_FADE_M = 15;
 
 export type StoryState = {
   groveId?: string;
@@ -37,6 +38,7 @@ export type MusicStemInput = {
   assetSha: string;
   gainDb: number;
   stateGains: StemRulePack[];
+  role?: string;
 };
 
 export type MusicCueInput = {
@@ -195,10 +197,26 @@ export function selectMusicCue(input: {
   };
 }
 
+/**
+ * Resting `gainDb`, or the first matching rule's level.
+ * `viaMinDepth` is true when the winning rule carries `when.minDepthM`.
+ */
+export function stemGainInfo(
+  stem: MusicStemInput,
+  story: StoryState,
+): { gainDb: number; viaMinDepth: boolean } {
+  for (const rule of stem.stateGains) {
+    if (musicConditionMatches(rule.when, story)) {
+      return {
+        gainDb: rule.gainDb,
+        viaMinDepth: rule.when.minDepthM != null,
+      };
+    }
+  }
+  return { gainDb: stem.gainDb, viaMinDepth: false };
+}
+
 /** Resting `gainDb`, or the first matching rule's level in its place. */
 export function stemGainDb(stem: MusicStemInput, story: StoryState): number {
-  for (const rule of stem.stateGains) {
-    if (musicConditionMatches(rule.when, story)) return rule.gainDb;
-  }
-  return stem.gainDb;
+  return stemGainInfo(stem, story).gainDb;
 }

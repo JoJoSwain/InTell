@@ -45,6 +45,7 @@ export function m7DirectorSettings(
 export function directorFragmentsFromMeta(
   meta: Record<string, FragmentPackMeta>,
   fragments: PackedSession["world"]["fragments"],
+  unlockedIds?: ReadonlySet<string>,
 ): DirectorFragment[] {
   return fragments.map((f) => {
     const m = meta[f.id];
@@ -57,13 +58,16 @@ export function directorFragmentsFromMeta(
         narrationShaByWindow[window] = asset.sha;
       }
     }
+    const packVis = f.visibility === "physical" ? "physical" : "standard";
+    const unlocked = unlockedIds ? unlockedIds.has(f.id) : true;
     return {
       id: f.id,
       lat: f.lat,
       lng: f.lng,
       radiusM: f.radiusM ?? 0,
       tier: f.tier,
-      visibility: f.visibility === "physical" ? "physical" : "standard",
+      // Same rule as packToDirectorWorld.directorFragmentVisibility (landcover entry).
+      visibility: unlocked ? packVis : "locked",
       title:
         m?.narrationByWindow.day?.title ??
         m?.narrationByWindow.night?.title ??
@@ -84,6 +88,7 @@ export function buildNarrationFallbackWorld(
   packed: PackedSession,
   groveId: string,
   narrationDecodeHz: number,
+  unlockedIds?: ReadonlySet<string>,
 ): DirectorWorld {
   return {
     groveId,
@@ -92,7 +97,11 @@ export function buildNarrationFallbackWorld(
     hushIntervalMin: DEFAULT_HUSH_INTERVAL_MIN,
     depthBloomTextureM:
       packed.depthBloomTextureM || DEFAULT_DEPTH_BLOOM_TEXTURE_M,
-    fragments: directorFragmentsFromMeta(packed.meta, packed.world.fragments),
+    fragments: directorFragmentsFromMeta(
+      packed.meta,
+      packed.world.fragments,
+      unlockedIds,
+    ),
     musicCues: [],
     ambienceZones: [],
     ambienceProfiles: [],
@@ -149,7 +158,14 @@ export type M7WorldRequest = {
   landcoverUri?: string | null;
   /** Optional pre-parsed grid (tests). */
   landcoverGrid?: LandcoverGrid | null;
+  /** Session unlock set — fragments not listed are director-locked. */
+  unlockedIds?: ReadonlySet<string>;
 };
+
+function unlockCacheKey(unlockedIds: ReadonlySet<string> | undefined): string {
+  if (!unlockedIds) return "*";
+  return [...unlockedIds].sort().join(",");
+}
 
 type CacheEntry = {
   rebuildKey: string;
@@ -183,6 +199,7 @@ export class M7WorldCache {
         req.packed,
         req.groveId,
         req.narrationDecodeHz,
+        req.unlockedIds,
       );
     }
 
@@ -201,6 +218,7 @@ export class M7WorldCache {
       req.timeWindow,
       settingsCacheKey(req.settings),
       String(Math.round(req.narrationDecodeHz)),
+      unlockCacheKey(req.unlockedIds),
     ].join(":");
 
     const api = await getLandcoverApi();
@@ -262,6 +280,7 @@ export class M7WorldCache {
         canStreamBeds: false,
         narrationDecodeHz: req.narrationDecodeHz,
       },
+      unlockedIds: req.unlockedIds,
     });
 
     // Prefer session-computed depth when pack omitted it (already in converter).

@@ -25,7 +25,7 @@ If docs conflict: PRODUCT_SPEC wins on behavior, DATA_MODEL on schema, AUDIO_SPE
 
 ## 1. Purpose and concept
 
-**The core experience is being there.** A person walks a real place and meets the story where it happens: a root, branch or leaf fragment at a GPS point, inside sound effects and a soundtrack shaped by geofenced zones. The place's physical reality (Earth) meets the story's characters, events and moods (World) in the listener's body. Everything in InTell serves that encounter. The **Chronicle** (looking back) and the **Journal** (contributing thoughts) are supporting features and never substitute for being on site.
+**The core experience is being there.** A person walks a real place and meets the story where it happens: a root, branch or leaf fragment at a GPS point, inside sound effects and a soundtrack shaped by the grove and its places (each grove is one piece of music in one key, with a chord at each fragment; ADR 0008). The place's physical reality (Earth) meets the story's characters, events and moods (World) in the listener's body. Everything in InTell serves that encounter. The **Chronicle** (looking back) and the **Journal** (contributing thoughts) are supporting features and never substitute for being on site.
 
 InTell augments a place rather than replacing it. You walk, the place speaks, and you keep your eyes on the world. The interface is deliberately minimal: a map, two sub-screens and Settings.
 
@@ -45,7 +45,7 @@ InTell augments a place rather than replacing it. You walk, the place speaks, an
 | **Day / Night** | Every fragment version, sound layer and music cue is tagged Day or Night, set by the region's sunrise and sunset. |
 | **Story Contingency / Story Correction** | A new revision that changes the story (listeners must hear it again before new fragments unlock) or only fixes it (no reset) |
 | **Surroundings** | Randomly arranged sound effects and beds that match where you are, by geofenced zone |
-| **Soundtrack** | Music tied to geofenced zones and story state |
+| **Soundtrack** | A grove's music in one key: a foundation (the tonic) and a texture, plus the **chord** of the fragment you're near, rising as you approach (ADR 0008) |
 | **Hush** | A moment when all synthetic sound fades and a whispered "Listen." invites you to hear what's really there |
 | **Chronicles** | Your deck of character cards: every primary character in the story, earned by meeting them, with their melody and highlight replays (CHRONICLES_SPEC) |
 | **Journal** | Where you share thoughts (plot, characters, what you noticed) that Replaceplace's writers draw on |
@@ -81,8 +81,9 @@ Taking part (visits, fragments completed) · depth (share reaching branches and 
 | Embark | Routes to the nearest grove's opening (its first root) **on foot, by bike or by transit**, drawn on InTell's own map (Google Routes API through the `embark` relay); optional journey passage per mode; no driving, no spoken turn-by-turn (§5.4, ADR 0005 §5) |
 | Story playback | Automatic proximity triggering with tier priority, one fragment at a time; QR scan for physical markers (plays automatically on a successful scan); the accessible trigger; Day/Night version selection; replay after a Story Contingency; the dark playing overlay with pause; lock-screen controls |
 | Surroundings | Generative ambience from zones or land cover; Day/Night and month aware; wildlife-safe |
-| Soundtrack | Zone- and grove-based cues with story-state conditions and stems, Day/Night; crossfades |
-| Hush | Periodic silence with a "Listen." cue (setting, default on) |
+| Soundtrack | Per grove: foundation + texture stems (Day/Night), a chord per fragment or story version that rises inside the fragment's circle; crossfades (AUDIO_SPEC §4, ADR 0008) |
+| Hush | Periodic silence (every 5–10 min at random) with a "Listen." cue (setting, default on) |
+| Locked cue | One standard voice line (e.g. "Getting closer…") at a locked fragment, at most once per fragment per day |
 | Chronicles | A grid of character cards, three across: met primary characters face up, the rest face down; each card has the character's art, name, home grove, melody button, a short description and up to three highlights (CHRONICLES_SPEC) |
 | Journal | Write or record thoughts about the story, private to Replaceplace staff; see what your ideas grew into; optional check-in (spec rewritten before M9) |
 | Settings | Text size; audio mixer (Story, Music, Surroundings); Hush on/off; arrival chime; playback speed; headphones tip; accessibility (accessible trigger, reduced motion, high-contrast markers); downloads; privacy (what we collect, where progress lives and that it travels with the phone's backup, Delete my data, Reset device ID); staff sign-in (preview mode); about |
@@ -156,7 +157,7 @@ Tapping any grove on the map offers the same choices for that grove. There is no
 | FR-5 | **Story Contingency** makes a completed fragment not-completed until its new revision is completed on site; it then triggers again on approach. **Story Correction** carries completion forward with no replay. |
 | FR-6 | **Day / Night:** the current window comes from sunrise and sunset for the grove's region. A fragment plays the version for the current window; a fragment without one shows at 35%. The version is chosen at playback start. |
 | FR-7 | **Accessible trigger** (setting): a more forgiving automatic trigger. An unlocked standard fragment starts on a **single** fix within **35 ft of its GPS point**, even if its own radius is smaller. Still automatic, still one at a time, still needs location (no fallback when location is off). It counts as on site. Physical markers still need a scan. |
-| FR-8 | Surroundings and soundtrack per AUDIO_SPEC §3–4 (geofenced zones, never GPS points); Hush per §5; buses and ducking per §2.3. Sound and music never gate the story: only root, branch and leaf fragments are in the logic chain. |
+| FR-8 | Surroundings and soundtrack per AUDIO_SPEC §3–4 (zones and grove boundaries; the one exception is each fragment's chord, heard inside that fragment's circle, ADR 0008); Hush and the locked cue per §5; buses and ducking per §2.3. Sound and music never gate the story: only root, branch and leaf fragments are in the logic chain. |
 | FR-9 | Wildlife calls never on the speaker; muted in nesting months. A grove's wildlife-speaker setting (off by default) silences all surroundings on the phone speaker inside that grove unless it's turned on. |
 | FR-10 | Playback works with the screen locked from downloaded packs. The base map, Journal submission and sync need signal. |
 | FR-11 | Sync deletes any local asset not in the current manifests |

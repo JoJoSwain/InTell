@@ -97,7 +97,8 @@ function drawNextHushMs(
   intervalMin: number,
   rng: SeededRng,
 ): number {
-  const offset = drawInt(rng, -2, 2);
+  // SOUND-V2: 5–10 min around default 7 (−2…+3).
+  const offset = drawInt(rng, -2, 3);
   return anchorMs + (intervalMin + offset) * 60_000;
 }
 

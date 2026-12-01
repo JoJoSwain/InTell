@@ -308,4 +308,30 @@ describe("M7WorldCache", () => {
     expect(world.musicCues).toEqual([]);
     expect(world.engineCaps.narrationDecodeHz).toBe(48_000);
   });
+
+  it("rebuilds when unlockedIds change so locked chords stay silent until unlock", async () => {
+    const cache = new M7WorldCache();
+    const packed = packedFrom(grove, region);
+    const locked = await cache.getWorld({
+      packed,
+      groveId,
+      timeWindow: "day",
+      settings: m7DirectorSettings(),
+      narrationDecodeHz: 44_100,
+      unlockedIds: new Set(),
+    });
+    expect(locked.fragments.every((f) => f.visibility === "locked")).toBe(true);
+
+    const unlocked = await cache.getWorld({
+      packed,
+      groveId,
+      timeWindow: "day",
+      settings: m7DirectorSettings(),
+      narrationDecodeHz: 44_100,
+      unlockedIds: new Set([fragId]),
+    });
+    expect(unlocked.fragments.find((f) => f.id === fragId)?.visibility).toBe(
+      "standard",
+    );
+  });
 });

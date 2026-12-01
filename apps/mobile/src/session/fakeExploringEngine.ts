@@ -442,8 +442,8 @@ export class FakeExploringEngine implements ExploringEngine {
   bedCrossfades: { toSha: string; bus: BusId }[] = [];
   /** Test log of loop group starts. */
   loopStarts: { bus: BusId; stemCount: number }[] = [];
-  /** Test log of beacons. */
-  beacons: { id: string; sha: string }[] = [];
+  /** Test log of chords (SOUND-V2). */
+  chords: { id: string; sha: string }[] = [];
   oneshots: { sha: string; bus: BusId }[] = [];
 
   startLoopGroup(
@@ -489,21 +489,42 @@ export class FakeExploringEngine implements ExploringEngine {
     // no-op
   }
 
-  startBeacon(
+  startChord(
     h: BufferHandle,
-    p: { id?: string; gainDb: number; pan: number; lowpassHz: number },
+    p: { id?: string; gainDb: number; fadeMs?: number },
   ): VoiceHandle {
-    const id = p.id ?? `beacon-${this.beacons.length + 1}`;
-    this.beacons.push({ id, sha: h.sha });
+    const id = p.id ?? `chord-${this.chords.length + 1}`;
+    this.chords.push({ id, sha: h.sha });
     return { id };
   }
 
-  updateBeacon(_id: string, _p: { gainDb: number; pan: number; lowpassHz: number }): void {
+  updateChord(_id: string, _p: { gainDb: number; rampMs?: number }): void {
     // no-op
   }
 
-  stopBeacon(_id: string, _fadeMs: number): void {
+  stopChord(_id: string, _fadeMs: number): void {
     // no-op
+  }
+
+  /** @deprecated SOUND-V2 */
+  startBeacon(
+    h: BufferHandle,
+    p: { id?: string; gainDb: number; pan?: number; lowpassHz?: number },
+  ): VoiceHandle {
+    return this.startChord(h, { id: p.id, gainDb: p.gainDb });
+  }
+
+  /** @deprecated SOUND-V2 */
+  updateBeacon(
+    id: string,
+    p: { gainDb: number; pan?: number; lowpassHz?: number },
+  ): void {
+    this.updateChord(id, { gainDb: p.gainDb });
+  }
+
+  /** @deprecated SOUND-V2 */
+  stopBeacon(id: string, fadeMs: number): void {
+    this.stopChord(id, fadeMs);
   }
 
   stop(): void {

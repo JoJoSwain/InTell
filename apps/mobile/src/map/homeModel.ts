@@ -6,7 +6,6 @@ import {
   markerState,
   pickL10n,
   pickVersion,
-  storyWebLinks,
   type CompletionRow,
   type FragmentInput,
   type GeoJsonMultiPolygon,
@@ -17,7 +16,7 @@ import type { PackRow } from "../db/repos";
 import { piecesFromBoundary, ringCentroid, type GrovePiece, type MapPoint } from "./groves";
 import { accessibilityLabel, markerLocked, markerPulse } from "./markers";
 import { strings } from "../ui/strings";
-import { webStrength, webWeight, type WebTier } from "./web";
+import type { WebTier } from "./web";
 
 type GrovePackData = import("@intell/shared").GrovePackDevice;
 
@@ -42,30 +41,9 @@ export type HomeMarker = {
   label: string;
 };
 
-export type HomeLink = {
-  id: string;
-  groveId: string;
-  a: { lat: number; lng: number };
-  b: { lat: number; lng: number };
-  tierA: WebTier;
-  tierB: WebTier;
-  strength: number;
-  weight: number;
-};
-
-export type HomeCrossLink = {
-  id: string;
-  groveId: string;
-  from: { lat: number; lng: number };
-  tip: { lat: number; lng: number };
-  strength: number;
-};
-
 export type HomeModel = {
   groves: HomeGrove[];
   markers: HomeMarker[];
-  links: HomeLink[];
-  crossLinks: HomeCrossLink[];
   sunReference: { lat: number; lng: number } | null;
   timeZone: string | null;
 };
@@ -102,8 +80,6 @@ export function modelsFromPacks(
 
   const groves: HomeGrove[] = [];
   const markers: HomeMarker[] = [];
-  const links: HomeLink[] = [];
-  const crossLinks: HomeCrossLink[] = [];
   let sunReference: HomeModel["sunReference"] = null;
   let timeZone: string | null = null;
 
@@ -182,38 +158,10 @@ export function modelsFromPacks(
       });
     }
 
-    const byId = new Map(pack.fragments.map((fragment) => [fragment.id, fragment]));
-    for (const link of storyWebLinks(pack.fragments)) {
-      const source = byId.get(link.fromId);
-      const target = byId.get(link.toId);
-      const targetMarker = markers.find((marker) => marker.id === link.toId);
-      if (!source || !target || !targetMarker) continue;
-      links.push({
-        id: `${link.fromId}-${link.toId}`,
-        groveId: pack.groveId,
-        a: { lat: source.lat, lng: source.lng },
-        b: { lat: target.lat, lng: target.lng },
-        tierA: source.tier,
-        tierB: target.tier,
-        strength: webStrength(targetMarker.locked),
-        weight: webWeight(source.tier, target.tier),
-      });
-    }
-
-    for (const link of pack.crossGroveLinks) {
-      const here = markers.find((marker) => marker.id === link.fragmentId);
-      if (!here) continue;
-      crossLinks.push({
-        id: `${link.fragmentId}-${link.otherFragmentId}-${link.direction}`,
-        groveId: pack.groveId,
-        from: { lat: here.coordinate.latitude, lng: here.coordinate.longitude },
-        tip: link.tip,
-        strength: webStrength(here.locked),
-      });
-    }
+    // ADR 0007 / §6: story-web lines and crossGroveLinks are not drawn; unlocks still use requires.
   }
 
-  return { groves, markers, links, crossLinks, sunReference, timeZone };
+  return { groves, markers, sunReference, timeZone };
 }
 
 function toInput(

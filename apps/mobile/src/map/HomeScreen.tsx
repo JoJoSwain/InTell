@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Animated,
+  AppState,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import * as Location from "expo-location";
 import { StatusBar } from "expo-status-bar";
@@ -33,8 +40,24 @@ import {
 import { useExploringRuntime } from "../session/ExploringProvider";
 import { useSessionStore } from "../session/SessionStore";
 import { pointInGrove } from "./groves";
-import { HomeMap, fallbackCamera } from "./HomeMap";
+import { cameraPitchOnly } from "./beaconArt";
+import {
+  ingestHeading,
+  initialAccuracyHold,
+  initialCompassSmooth,
+  initialCompassUi,
+  onRecenterTap,
+  onUserMapGesture,
+  pickRawHeading,
+  shouldShowRecenter,
+  tickCompassSmooth,
+  type CompassUiState,
+  type HeadingSample,
+} from "./compassHeading";
+import { CompassNeedle } from "./CompassNeedle";
+import { HomeMap, animateHomeCamera, fallbackCamera, DEFAULT_MAP_ZOOM } from "./HomeMap";
 import { modelsFromPacks, storyTimeWindow, type HomeModel } from "./homeModel";
+import { startHeadingWatch } from "./startHeadingWatch";
 import { PlayingOverlay } from "./PlayingOverlay";
 import { TeaserSheet } from "./TeaserSheet";
 import { AfterglowBanner } from "./AfterglowBanner";
@@ -47,11 +70,12 @@ import { tokens, type MapThemeName } from "../ui/tokens";
 const EMPTY: HomeModel = {
   groves: [],
   markers: [],
-  links: [],
-  crossLinks: [],
   sunReference: null,
   timeZone: null,
 };
+
+/** §2.2 top row sits ~56–58 pt below the status bar. */
+const TOP_CHROME_OFFSET = 12;
 
 export function HomeScreen() {
   const router = useRouter();
@@ -71,6 +95,10 @@ export function HomeScreen() {
   const [permission, setPermission] = useState<"unknown" | "prompt" | "granted" | "denied">("unknown");
   const [user, setUser] = useState<{ latitude: number; longitude: number } | null>(null);
   const [away, setAway] = useState(false);
+  const [compassUi, setCompassUi] = useState<CompassUiState>(() => initialCompassUi());
+  const [appActive, setAppActive] = useState(
+    () => AppState.currentState === "active",
+  );
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sheetGroveId, setSheetGroveId] = useState<string | null>(null);
   const [mapReady, setMapReady] = useState(false);
@@ -82,7 +110,29 @@ export function HomeScreen() {
   const [installingId, setInstallingId] = useState<string | null>(null);
   const [installError, setInstallError] = useState<string | null>(null);
   const mapRef = useRef<MapView | null>(null);
+  const userRef = useRef(user);
+  const compassUiRef = useRef(compassUi);
+  const mapHeadingRef = useRef(0);
+  const [needleRotation] = useState(() => new Animated.Value(0));
+  const smoothRef = useRef(initialCompassSmooth(0));
+  const accuracyHoldRef = useRef(initialAccuracyHold());
+  const reduceMotionRef = useRef(reduceMotion);
   const placed = useRef(false);
+
+  const setDisplayedHeading = useCallback((heading: number) => {
+    mapHeadingRef.current = heading;
+    needleRotation.setValue(-heading);
+  }, [needleRotation]);
+
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+  useEffect(() => {
+    compassUiRef.current = compassUi;
+  }, [compassUi]);
+  useEffect(() => {
+    reduceMotionRef.current = reduceMotion;
+  }, [reduceMotion]);
   const empty = needsGroveInstall(packs);
   const embarkPhase = useEmbarkStore((s) => s.phase);
   const embarkPicking = useEmbarkStore((s) => s.picking);
@@ -159,23 +209,19 @@ export function HomeScreen() {
         const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
         const next = { latitude: position.coords.latitude, longitude: position.coords.longitude };
         setUser(next);
-        map.animateToRegion({ ...next, latitudeDelta: 0.01, longitudeDelta: 0.01 }, 0);
+        animateHomeCamera(map, next, DEFAULT_MAP_ZOOM);
         return;
       }
       const grove = model.groves.find((item) => item.centroid);
       if (grove?.centroid) {
-        map.animateToRegion({ ...grove.centroid, latitudeDelta: 0.02, longitudeDelta: 0.02 }, 0);
+        animateHomeCamera(map, grove.centroid, 15.5);
         return;
       }
       if (model.sunReference) {
-        map.animateToRegion(
-          {
-            latitude: model.sunReference.lat,
-            longitude: model.sunReference.lng,
-            latitudeDelta: 0.2,
-            longitudeDelta: 0.2,
-          },
-          0,
+        animateHomeCamera(
+          map,
+          { latitude: model.sunReference.lat, longitude: model.sunReference.lng },
+          12,
         );
       }
     })();
@@ -202,7 +248,7 @@ export function HomeScreen() {
       subscription = value;
     });
     const appSub = AppState.addEventListener("change", (state) => {
-      if (state !== "active") return;
+      setAppActive(state === "active");
     });
     return () => {
       alive = false;
@@ -210,6 +256,170 @@ export function HomeScreen() {
       appSub.remove();
     };
   }, [focused, permission]);
+
+  /** One camera call: follow center + heading + pitch 45 + current zoom. */
+  const applyFollowCamera = useCallback(
+    (
+      heading: number,
+      center?: { latitude: number; longitude: number } | null,
+    ) => {
+      const map = mapRef.current;
+      const loc = center ?? userRef.current;
+      if (!map || !loc) return;
+      void map.getCamera().then((cam) => {
+        map.setCamera(
+          cameraPitchOnly({
+            latitude: loc.latitude,
+            longitude: loc.longitude,
+            zoom: cam.zoom ?? DEFAULT_MAP_ZOOM,
+            heading,
+          }),
+        );
+      });
+    },
+    [],
+  );
+
+  const exitCompassToNorthUp = useCallback(
+    (keepPannedCenter: boolean) => {
+      setCompassUi({ armed: false, compassMode: false });
+      setDisplayedHeading(0);
+      smoothRef.current = initialCompassSmooth(0);
+      accuracyHoldRef.current = initialAccuracyHold();
+      const map = mapRef.current;
+      if (!map) return;
+      void map.getCamera().then((cam) => {
+        const loc = userRef.current;
+        const center =
+          keepPannedCenter && cam.center
+            ? cam.center
+            : loc
+              ? { latitude: loc.latitude, longitude: loc.longitude }
+              : cam.center;
+        if (!center) return;
+        map.setCamera(
+          cameraPitchOnly({
+            latitude: center.latitude,
+            longitude: center.longitude,
+            zoom: cam.zoom ?? DEFAULT_MAP_ZOOM,
+            heading: 0,
+          }),
+        );
+      });
+    },
+    [setDisplayedHeading],
+  );
+
+  const handleUserGesture = useCallback(() => {
+    const result = onUserMapGesture(compassUiRef.current, true);
+    setCompassUi(result.ui);
+    if (result.exitedCompass) {
+      setDisplayedHeading(0);
+      smoothRef.current = initialCompassSmooth(0);
+      accuracyHoldRef.current = initialAccuracyHold();
+      const map = mapRef.current;
+      if (!map) return;
+      void map.getCamera().then((cam) => {
+        if (!cam.center) return;
+        map.setCamera(
+          cameraPitchOnly({
+            latitude: cam.center.latitude,
+            longitude: cam.center.longitude,
+            zoom: cam.zoom ?? DEFAULT_MAP_ZOOM,
+            heading: 0,
+          }),
+        );
+      });
+    }
+  }, [setDisplayedHeading]);
+
+  const handleRecenterPress = useCallback(() => {
+    const map = mapRef.current;
+    const loc = userRef.current;
+    const result = onRecenterTap(away, compassUiRef.current);
+    setCompassUi(result.ui);
+    if (result.action === "northUp") {
+      setDisplayedHeading(0);
+      smoothRef.current = initialCompassSmooth(0);
+      accuracyHoldRef.current = initialAccuracyHold();
+      if (map && loc) {
+        animateHomeCamera(map, loc, DEFAULT_MAP_ZOOM, 0, reduceMotion ? 0 : 250);
+      }
+      setAway(false);
+      return;
+    }
+    if (result.action === "enterCompass") {
+      smoothRef.current = initialCompassSmooth(0);
+      accuracyHoldRef.current = initialAccuracyHold();
+      setDisplayedHeading(0);
+      if (loc) applyFollowCamera(0, loc);
+      return;
+    }
+    exitCompassToNorthUp(false);
+  }, [
+    away,
+    applyFollowCamera,
+    exitCompassToNorthUp,
+    reduceMotion,
+    setDisplayedHeading,
+  ]);
+
+  // Heading subscription — only while compass mode is on, focused, and active.
+  useEffect(() => {
+    if (!compassUi.compassMode || !focused || !appActive) return;
+    return startHeadingWatch({
+      watch: (onSample) => Location.watchHeadingAsync(onSample),
+      onSample: (sample: HeadingSample) => {
+        const at = Date.now();
+        const picked = pickRawHeading(sample, accuracyHoldRef.current, at);
+        accuracyHoldRef.current = picked.hold;
+        if (picked.heading == null) return;
+        const next = ingestHeading(
+          smoothRef.current,
+          picked.heading,
+          at,
+          reduceMotionRef.current,
+        );
+        smoothRef.current = next;
+        if (reduceMotionRef.current) {
+          setDisplayedHeading(next.displayed);
+          applyFollowCamera(next.displayed);
+        }
+      },
+    });
+  }, [
+    compassUi.compassMode,
+    focused,
+    appActive,
+    applyFollowCamera,
+    setDisplayedHeading,
+  ]);
+
+  // Ease ticker (normal motion only).
+  useEffect(() => {
+    if (!compassUi.compassMode || reduceMotion || !focused || !appActive) return;
+    const id = setInterval(() => {
+      const { state, apply } = tickCompassSmooth(smoothRef.current, Date.now());
+      smoothRef.current = state;
+      if (!apply) return;
+      setDisplayedHeading(state.displayed);
+      applyFollowCamera(state.displayed);
+    }, 50);
+    return () => clearInterval(id);
+  }, [
+    compassUi.compassMode,
+    reduceMotion,
+    focused,
+    appActive,
+    applyFollowCamera,
+    setDisplayedHeading,
+  ]);
+
+  // Follow-me: when the listener moves in compass mode, one camera call with heading.
+  useEffect(() => {
+    if (!compassUi.compassMode || !user) return;
+    applyFollowCamera(mapHeadingRef.current, user);
+  }, [user, compassUi.compassMode, applyFollowCamera]);
 
   const onSelectMarker = useCallback((id: string) => {
     setSelectedId(id);
@@ -281,21 +491,27 @@ export function HomeScreen() {
       points.push({ latitude: opening.lat, longitude: opening.lng });
       if (routeCoords && routeCoords.length > 1) points.push(...routeCoords);
       if (points.length < 2) {
-        map.animateToRegion(
-          {
-            latitude: opening.lat,
-            longitude: opening.lng,
-            latitudeDelta: 0.04,
-            longitudeDelta: 0.04,
-          },
-          300,
-        );
+        animateHomeCamera(map, { latitude: opening.lat, longitude: opening.lng }, 14);
         return;
       }
       map.fitToCoordinates(points, {
         edgePadding: { top: 80, right: 48, bottom: 220, left: 48 },
         animated: !reduceMotion,
       });
+      // Restore 45° pitch without changing the fitted center/zoom (spike bug fix).
+      const restore = () => {
+        void map.getCamera().then((cam) => {
+          if (cam.center == null) return;
+          map.setCamera({
+            center: cam.center,
+            zoom: cam.zoom ?? DEFAULT_MAP_ZOOM,
+            pitch: 45,
+            heading: 0,
+          });
+        });
+      };
+      if (reduceMotion) restore();
+      else setTimeout(restore, 320);
     },
     [reduceMotion, user],
   );
@@ -482,8 +698,6 @@ export function HomeScreen() {
         theme={theme}
         groves={model.groves}
         markers={model.markers}
-        links={model.links}
-        crossLinks={model.crossLinks}
         showUser={permission === "granted"}
         reduceMotion={reduceMotion}
         initialTarget={fallbackCamera}
@@ -499,25 +713,43 @@ export function HomeScreen() {
           setSheetGroveId(null);
         }}
         onUserMoved={setAway}
+        onUserGesture={handleUserGesture}
         onUserLocation={onUserLocation}
       />
       {__DEV__ ? (
-        <Text style={[styles.devMark, { top: insets.top + 16, color: palette.textMuted }]} accessibilityElementsHidden>
+        <Text
+          style={[
+            styles.devMark,
+            {
+              top: insets.top + TOP_CHROME_OFFSET + 4,
+              color: theme === "night" ? "#FFFFFF" : "#295E7C",
+            },
+          ]}
+          accessibilityElementsHidden
+        >
           {strings.devWordmark}
         </Text>
       ) : (
-        <View style={[styles.devMark, { top: insets.top + 16 }]} />
+        <View style={[styles.devMark, { top: insets.top + TOP_CHROME_OFFSET + 4 }]} />
       )}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={strings.settingsButton}
         onPress={() => router.push("/settings")}
-        style={[styles.settings, { top: insets.top + 12, borderColor: palette.chipBorder, backgroundColor: palette.chip }]}
+        style={[styles.settings, { top: insets.top + TOP_CHROME_OFFSET }, chrome(theme)]}
       >
-        <View style={[styles.settingsLine, { backgroundColor: palette.text }]} />
-        <View style={[styles.settingsLine, { backgroundColor: palette.text }]} />
-        <View style={[styles.settingsLine, { backgroundColor: palette.text }]} />
+        <View style={[styles.settingsLine, { backgroundColor: "#1B2A33" }]} />
+        <View style={[styles.settingsLine, { backgroundColor: "#1B2A33" }]} />
+        <View style={[styles.settingsLine, { backgroundColor: "#1B2A33" }]} />
       </Pressable>
+      {compassUi.compassMode ? (
+        <CompassNeedle
+          top={insets.top + TOP_CHROME_OFFSET + 52}
+          chromeStyle={chrome(theme)}
+          rotation={needleRotation}
+          onPress={() => exitCompassToNorthUp(false)}
+        />
+      ) : null}
       {inside ? (
         <Pressable
           accessibilityRole="button"
@@ -526,13 +758,13 @@ export function HomeScreen() {
             setSheetGroveId(inside.id);
             setSelectedId(null);
           }}
-          style={[styles.chipWrap, { top: insets.top + 70 }]}
+          style={[styles.chipWrap, { top: insets.top + TOP_CHROME_OFFSET + 58 }]}
         >
           <View style={[styles.chip, chrome(theme)]}>
-            <Text maxFontSizeMultiplier={2} numberOfLines={1} style={[styles.chipText, { color: palette.text }]}>
+            <Text maxFontSizeMultiplier={2} numberOfLines={1} style={[styles.chipText, { color: "#1B2A33" }]}>
               {inside.name}
             </Text>
-            <Text style={{ color: palette.text }}>⌄</Text>
+            <Text style={{ color: "#1B2A33" }}>⌄</Text>
           </View>
         </Pressable>
       ) : null}
@@ -659,16 +891,22 @@ export function HomeScreen() {
           onClose={() => useSessionStore.getState().setTeaser(null)}
         />
       ) : null}
-      {away && user ? (
+      {user && shouldShowRecenter(away, compassUi) ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={strings.recenter}
-          onPress={() =>
-            mapRef.current?.animateToRegion({ ...user, latitudeDelta: 0.01, longitudeDelta: 0.01 }, 250)
+          accessibilityLabel={
+            compassUi.compassMode
+              ? strings.exitCompass
+              : compassUi.armed && !away
+                ? strings.enterCompass
+                : strings.recenter
           }
+          onPress={handleRecenterPress}
           style={[styles.recenter, chrome(theme), { bottom: insets.bottom + 112 }]}
         >
-          <Text style={{ color: palette.text }}>◎</Text>
+          <Text style={{ color: "#1B2A33" }}>
+            {compassUi.compassMode ? "✦" : "◎"}
+          </Text>
         </Pressable>
       ) : null}
       {__DEV__ && model.groves.some((grove) => grove.centroid) ? (
@@ -679,18 +917,11 @@ export function HomeScreen() {
             const stress = model.groves.find((grove) => grove.name.includes("Stress"));
             const target = (stress ?? model.groves[0])?.centroid;
             if (!target || !mapRef.current) return;
-            mapRef.current.animateToRegion(
-              {
-                ...target,
-                latitudeDelta: stress ? 0.02 : 0.012,
-                longitudeDelta: stress ? 0.02 : 0.012,
-              },
-              250,
-            );
+            animateHomeCamera(mapRef.current, target, stress ? 15.5 : DEFAULT_MAP_ZOOM);
           }}
-          style={[styles.flyGrove, chrome(theme), { top: insets.top + 70 }]}
+          style={[styles.flyGrove, chrome(theme), { top: insets.top + TOP_CHROME_OFFSET + 58 }]}
         >
-          <Text maxFontSizeMultiplier={2} style={[styles.pillText, { color: palette.text, fontSize: 14 }]}>
+          <Text maxFontSizeMultiplier={2} style={[styles.pillText, { color: "#1B2A33", fontSize: 14 }]}>
             Grove
           </Text>
         </Pressable>
@@ -724,6 +955,8 @@ function Pill({
 }) {
   const router = useRouter();
   const palette = tokens[theme];
+  const embarkBg = theme === "night" ? "#F7F0E5" : palette.primary;
+  const embarkFg = theme === "night" ? "#295E7C" : palette.onPrimary;
   return (
     <Pressable
       accessibilityRole="button"
@@ -737,7 +970,7 @@ function Pill({
       }}
       style={[
         embark ? styles.embark : styles.pill,
-        embark ? { backgroundColor: palette.primary } : chrome(theme),
+        embark ? { backgroundColor: embarkBg } : chrome(theme),
       ]}
     >
       <Text
@@ -745,7 +978,7 @@ function Pill({
         numberOfLines={1}
         style={[
           embark ? styles.embarkText : styles.pillText,
-          { color: embark ? palette.onPrimary : palette.text },
+          { color: embark ? embarkFg : "#1B2A33" },
         ]}
       >
         {label}
@@ -754,20 +987,16 @@ function Pill({
   );
 }
 
+/** §2.2: day and night chips/pills are white with soft shadow; night Embark is separate. */
 function chrome(theme: MapThemeName) {
-  const palette = tokens[theme];
-  if (theme === "night") {
-    return { backgroundColor: palette.chip, borderColor: palette.chipBorder, borderWidth: 1 };
-  }
   return {
-    backgroundColor: palette.chip,
-    borderColor: palette.chipBorder,
-    borderWidth: 1,
-    shadowColor: palette.shadow,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 0,
+    shadowColor: "#163447",
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.18,
-    shadowRadius: 0,
-    elevation: 2,
+    shadowRadius: 6,
+    elevation: 3,
   };
 }
 

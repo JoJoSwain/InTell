@@ -1,7 +1,7 @@
 import {
   VOICE_SLOT_ACCENTS,
-  VOICE_SLOT_BEACON,
   VOICE_SLOT_BEDS,
+  VOICE_SLOT_CHORD,
   VOICE_SLOT_MOMENT,
   VOICE_SLOT_NARRATION,
   VOICE_SLOT_SPARE,
@@ -14,6 +14,8 @@ export type VoiceKind =
   | "stem"
   | "bed"
   | "accent"
+  | "chord"
+  /** @deprecated SOUND-V2 — alias of chord */
   | "beacon"
   | "moment";
 
@@ -24,30 +26,32 @@ export type AllocatedVoices = {
   denied: string[];
 };
 
+type BudgetKind = Exclude<VoiceKind, "beacon" | "teaser" | "narration">;
+
+function budgetKind(kind: VoiceKind): VoiceKind {
+  return kind === "beacon" ? "chord" : kind;
+}
+
 /**
  * Allocate within the 12-voice budget. During cue crossfade, accents and
- * beacon are paused (denied).
+ * chord are paused (denied). `beacon` requests count as chord.
  */
 export function allocateVoices(
   requests: readonly VoiceRequest[],
   crossfading: boolean,
 ): AllocatedVoices {
-  const caps: Record<VoiceKind, number> = {
-    narration: VOICE_SLOT_NARRATION,
-    teaser: VOICE_SLOT_NARRATION,
+  const caps: Record<BudgetKind, number> = {
     stem: VOICE_SLOT_STEMS,
     bed: VOICE_SLOT_BEDS,
     accent: VOICE_SLOT_ACCENTS,
-    beacon: VOICE_SLOT_BEACON,
+    chord: VOICE_SLOT_CHORD,
     moment: VOICE_SLOT_MOMENT,
   };
-  const used: Record<VoiceKind, number> = {
-    narration: 0,
-    teaser: 0,
+  const used: Record<BudgetKind, number> = {
     stem: 0,
     bed: 0,
     accent: 0,
-    beacon: 0,
+    chord: 0,
     moment: 0,
   };
   // narration and teaser share the story slot
@@ -57,14 +61,12 @@ export function allocateVoices(
   const denied: string[] = [];
 
   for (const req of requests) {
-    if (
-      crossfading &&
-      (req.kind === "accent" || req.kind === "beacon")
-    ) {
+    const kind = budgetKind(req.kind);
+    if (crossfading && (kind === "accent" || kind === "chord")) {
       denied.push(req.id);
       continue;
     }
-    if (req.kind === "narration" || req.kind === "teaser") {
+    if (kind === "narration" || kind === "teaser") {
       if (storyUsed < VOICE_SLOT_NARRATION) {
         storyUsed++;
         granted.push(req.id);
@@ -76,8 +78,9 @@ export function allocateVoices(
       }
       continue;
     }
-    if (used[req.kind] < caps[req.kind]) {
-      used[req.kind]++;
+    const slot = kind as BudgetKind;
+    if (used[slot] < caps[slot]) {
+      used[slot]++;
       granted.push(req.id);
     } else if (spare > 0) {
       spare--;

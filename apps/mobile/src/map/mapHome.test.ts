@@ -6,13 +6,20 @@ import { modelsFromPacks, storyTimeWindow } from "./homeModel";
 import {
   MARKER_CANVAS_PT,
   MAX_PULSING_ON_SCREEN,
-  OUTLINE_FADE_MIN,
   canvasPx,
   markerImageName,
-  outlineOpacity,
   pulseFrame,
   RING,
+  PULSE_FRAMES,
 } from "./markerArt";
+import {
+  BEACON_FRAMES,
+  DEFAULT_MAP_PITCH,
+  beaconImageName,
+  cameraPitchOnly,
+  poolBreathOpacity,
+} from "./beaconArt";
+import { GROVE_BUFFER_M } from "@intell/shared";
 import { accessibilityLabel, markerLocked, markerPulse } from "./markers";
 import { linkCoordinates, metersPerPoint, webStrength, webWeight } from "./web";
 import dayStyle from "./styles/day.json";
@@ -186,17 +193,61 @@ describe("marker canvas", () => {
   });
 });
 
-describe("grove outline fade", () => {
-  it("breathes from 100% to OUTLINE_FADE_MIN and back; Reduce Motion stays at 100%", () => {
-    expect(OUTLINE_FADE_MIN).toBe(0.6);
-    expect(outlineOpacity(0, false)).toBeCloseTo(1);
-    expect(outlineOpacity(4, false)).toBeCloseTo(OUTLINE_FADE_MIN, 2);
-    expect(outlineOpacity(0, true)).toBe(1);
-    expect(outlineOpacity(4, true)).toBe(1);
+describe("grove pool breath", () => {
+  it("eases 75% → 45% → 75%; Reduce Motion stays at 60%", () => {
+    expect(poolBreathOpacity(0, PULSE_FRAMES, false)).toBeCloseTo(0.75, 2);
+    expect(poolBreathOpacity(0, PULSE_FRAMES, true)).toBe(0.6);
+    expect(poolBreathOpacity(4, PULSE_FRAMES, true)).toBe(0.6);
   });
 });
 
-describe("story web", () => {
+describe("beacons and ripples", () => {
+  it("names beacon images by state, theme, and frame", () => {
+    expect(BEACON_FRAMES).toBe(8);
+    expect(beaconImageName("root", "day", "pulse", 3)).toBe("beacon-root-day-pulse-3");
+    expect(beaconImageName("leaf", "night", "changed", 0)).toBe("beacon-leaf-night-changed-0");
+    expect(beaconImageName("branch", "day", "completed", 0)).toBe("beacon-branch-day-completed");
+    expect(beaconImageName("root", "night", "locked", 0)).toBe("beacon-root-night-locked");
+    expect(beaconImageName("root", "day", "pulse", 7, { reduceMotion: true })).toBe(
+      "beacon-root-day-pulse-0",
+    );
+  });
+
+  it("uses shared grove buffer radii for ripples", () => {
+    expect(GROVE_BUFFER_M.root).toBeCloseTo(76.2);
+    expect(GROVE_BUFFER_M.branch).toBeCloseTo(45.72);
+    expect(GROVE_BUFFER_M.leaf).toBeCloseTo(30.48);
+  });
+});
+
+describe("camera pitch", () => {
+  it("keeps center and zoom when applying default pitch", () => {
+    const next = cameraPitchOnly({
+      latitude: 40.7,
+      longitude: -111.9,
+      zoom: 17,
+    });
+    expect(next.pitch).toBe(DEFAULT_MAP_PITCH);
+    expect(next.zoom).toBe(17);
+    expect(next.center).toEqual({ latitude: 40.7, longitude: -111.9 });
+    expect(next.heading).toBe(0);
+  });
+
+  it("accepts an optional compass heading without changing center or zoom", () => {
+    const next = cameraPitchOnly({
+      latitude: 40.7,
+      longitude: -111.9,
+      zoom: 17,
+      heading: 90,
+    });
+    expect(next.heading).toBe(90);
+    expect(next.center).toEqual({ latitude: 40.7, longitude: -111.9 });
+    expect(next.zoom).toBe(17);
+    expect(next.pitch).toBe(DEFAULT_MAP_PITCH);
+  });
+});
+
+describe("story web helpers (unlock geometry only; not drawn)", () => {
   it("weights, strength, and trims change with zoom", () => {
     expect(webWeight("root", "branch")).toBe(1.5);
     expect(webWeight("branch", "leaf")).toBe(1);
@@ -261,41 +312,42 @@ describe("map styles", () => {
     );
   }
 
-  it("hides labels and keeps park geometry", () => {
+  it("matches §3.2 brand blue, transit on, POI businesses off, no road casing", () => {
     const styles: StyleRule[][] = [dayStyle as StyleRule[], nightStyle as StyleRule[]];
     for (const style of styles) {
       expect(hidden(style, "poi")).toBe(true);
-      expect(hidden(style, "poi.business")).toBe(true);
-      expect(hidden(style, "transit.station")).toBe(true);
       expect(
         style.some(
           (rule) =>
-            rule.featureType === "transit" &&
-            rule.elementType === "geometry" &&
+            rule.featureType === "poi.business" &&
             rule.stylers.some((item) => item.visibility === "off"),
         ),
       ).toBe(true);
       expect(
         style.some(
           (rule) =>
-            rule.featureType === "poi" &&
-            rule.elementType === undefined &&
-            rule.stylers.some((item) => item.visibility === "off"),
+            rule.featureType === "transit" &&
+            rule.stylers.some((item) => item.visibility === "on"),
         ),
-      ).toBe(false);
+      ).toBe(true);
+      expect(
+        style.some(
+          (rule) =>
+            rule.featureType === "transit.station" &&
+            rule.stylers.some((item) => item.visibility === "on"),
+        ),
+      ).toBe(true);
       const park = style.find((rule) => rule.featureType === "poi.park" && rule.elementType === "geometry");
       expect(park?.stylers.some((item) => item.visibility === "off")).toBe(false);
       expect(park?.stylers.some((item) => item.visibility === "on")).toBe(true);
-    }
-    expect(dayStyle.find((rule) => rule.featureType === "poi.park")?.stylers).toEqual(
-      expect.arrayContaining([{ color: "#E6EBDD" }]),
-    );
-    expect(nightStyle.find((rule) => rule.featureType === "poi.park")?.stylers).toEqual(
-      expect.arrayContaining([{ color: "#224D69" }]),
-    );
-    expect(dayStyle.some((rule) => rule.elementType === "labels.text.stroke")).toBe(true);
-    expect(nightStyle.some((rule) => rule.elementType === "labels.text.stroke")).toBe(true);
-    for (const style of styles) {
+      expect(
+        style.some(
+          (rule) =>
+            rule.featureType === "road" &&
+            rule.elementType === "geometry.stroke" &&
+            rule.stylers.some((item) => item.visibility === "off"),
+        ),
+      ).toBe(true);
       expect(
         style.some(
           (rule) =>
@@ -305,6 +357,24 @@ describe("map styles", () => {
         ),
       ).toBe(true);
     }
+    expect(
+      dayStyle.find((rule) => rule.featureType === "poi.park" && rule.elementType === "geometry")
+        ?.stylers,
+    ).toEqual(expect.arrayContaining([{ color: "#A9CBB4" }]));
+    expect(
+      nightStyle.find((rule) => rule.featureType === "poi.park" && rule.elementType === "geometry")
+        ?.stylers,
+    ).toEqual(expect.arrayContaining([{ color: "#2E6158" }]));
+    expect(
+      dayStyle.find((rule) => rule.featureType === "water" && rule.elementType === "geometry.fill")
+        ?.stylers,
+    ).toEqual(expect.arrayContaining([{ color: "#86B4CF" }]));
+    expect(
+      nightStyle.find((rule) => rule.featureType === "water" && rule.elementType === "geometry.fill")
+        ?.stylers,
+    ).toEqual(expect.arrayContaining([{ color: "#173F58" }]));
+    expect(dayStyle.some((rule) => rule.elementType === "labels.text.stroke")).toBe(true);
+    expect(nightStyle.some((rule) => rule.elementType === "labels.text.stroke")).toBe(true);
   });
 });
 
@@ -337,7 +407,6 @@ describe("demo grove", () => {
     expect(byCard.get("R2 teaser")).toMatchObject({ pulse: "none", locked: true });
     expect(byCard.get("B4 teaser")).toMatchObject({ pulse: "none", locked: true });
     expect(byCard.get("L3 teaser")).toMatchObject({ pulse: "none", locked: true });
-    expect(model.links.some((link) => link.weight === 1.5)).toBe(true);
     expect(byCard.get("R1 teaser")?.label).toContain(strings.stateUnexplored);
   });
 
