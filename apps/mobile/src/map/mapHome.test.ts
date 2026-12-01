@@ -287,12 +287,25 @@ describe("map styles", () => {
       expect(park?.stylers.some((item) => item.visibility === "off")).toBe(false);
       expect(park?.stylers.some((item) => item.visibility === "on")).toBe(true);
     }
-    expect(dayStyle.find((rule) => rule.featureType === "poi.park")?.stylers).toEqual(
-      expect.arrayContaining([{ color: "#E6EBDD" }]),
-    );
-    expect(nightStyle.find((rule) => rule.featureType === "poi.park")?.stylers).toEqual(
-      expect.arrayContaining([{ color: "#224D69" }]),
-    );
+    expect(
+      dayStyle.find((rule) => rule.featureType === "poi.park" && rule.elementType === "geometry")
+        ?.stylers,
+    ).toEqual(expect.arrayContaining([{ color: "#A9C6D4" }]));
+    expect(
+      nightStyle.find((rule) => rule.featureType === "poi.park" && rule.elementType === "geometry")
+        ?.stylers,
+    ).toEqual(expect.arrayContaining([{ color: "#2D6483" }]));
+    // §3.2: streets have no casing (stroke off).
+    for (const style of styles) {
+      expect(
+        style.some(
+          (rule) =>
+            rule.featureType === "road" &&
+            rule.elementType === "geometry.stroke" &&
+            rule.stylers.some((item) => item.visibility === "off"),
+        ),
+      ).toBe(true);
+    }
     expect(dayStyle.some((rule) => rule.elementType === "labels.text.stroke")).toBe(true);
     expect(nightStyle.some((rule) => rule.elementType === "labels.text.stroke")).toBe(true);
     for (const style of styles) {

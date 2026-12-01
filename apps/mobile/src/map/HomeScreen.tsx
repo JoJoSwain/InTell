@@ -38,6 +38,9 @@ import { modelsFromPacks, storyTimeWindow, type HomeModel } from "./homeModel";
 import { PlayingOverlay } from "./PlayingOverlay";
 import { TeaserSheet } from "./TeaserSheet";
 import { AfterglowBanner } from "./AfterglowBanner";
+import { HorizonHaze } from "./spike/HorizonHaze";
+import { SpikeHud } from "./spike/SpikeHud";
+import { defaultSpikeState, MAP_SPIKE, type SpikeState } from "./spike/spikeConfig";
 import { useMapTheme } from "../theme/useMapTheme";
 import { brandFont } from "../ui/fonts";
 import { useReduceMotion } from "../ui/reduceMotion";
@@ -63,11 +66,20 @@ export function HomeScreen() {
   const unlockBanner = useSessionStore((s) => s.unlockBanner);
   const exploring = useSessionStore((s) => s.session.phase === "exploring");
   const [model, setModel] = useState<HomeModel>(EMPTY);
-  const theme = useMapTheme({
+  const autoTheme = useMapTheme({
     hasRegion: model.timeZone !== null && model.sunReference !== null,
     sunReference: model.sunReference,
     timeZone: model.timeZone,
   });
+  const [spike, setSpike] = useState<SpikeState>(defaultSpikeState);
+  const [spikeTiming, setSpikeTiming] = useState<{
+    avgMs: number;
+    maxMs: number;
+    dropPct: number;
+    pulsing: number;
+  } | null>(null);
+  const theme: MapThemeName =
+    MAP_SPIKE && spike.themeOverride !== "auto" ? spike.themeOverride : autoTheme;
   const [permission, setPermission] = useState<"unknown" | "prompt" | "granted" | "denied">("unknown");
   const [user, setUser] = useState<{ latitude: number; longitude: number } | null>(null);
   const [away, setAway] = useState(false);
@@ -489,6 +501,8 @@ export function HomeScreen() {
         initialTarget={fallbackCamera}
         user={user}
         routeCoordinates={embarkRoute?.coordinates ?? []}
+        spike={MAP_SPIKE ? spike : undefined}
+        onSpikeTiming={MAP_SPIKE ? setSpikeTiming : undefined}
         onReady={(map) => {
           mapRef.current = map;
           setMapReady(true);
@@ -501,6 +515,7 @@ export function HomeScreen() {
         onUserMoved={setAway}
         onUserLocation={onUserLocation}
       />
+      {MAP_SPIKE ? <HorizonHaze theme={theme} /> : null}
       {__DEV__ ? (
         <Text style={[styles.devMark, { top: insets.top + 16, color: palette.textMuted }]} accessibilityElementsHidden>
           {strings.devWordmark}
@@ -663,15 +678,30 @@ export function HomeScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={strings.recenter}
-          onPress={() =>
-            mapRef.current?.animateToRegion({ ...user, latitudeDelta: 0.01, longitudeDelta: 0.01 }, 250)
-          }
+          onPress={() => {
+            if (MAP_SPIKE && mapRef.current) {
+              mapRef.current.animateCamera(
+                {
+                  center: user,
+                  pitch: spike.pitch,
+                  heading: 0,
+                  zoom: 17,
+                },
+                { duration: 250 },
+              );
+              return;
+            }
+            mapRef.current?.animateToRegion(
+              { ...user, latitudeDelta: 0.01, longitudeDelta: 0.01 },
+              250,
+            );
+          }}
           style={[styles.recenter, chrome(theme), { bottom: insets.bottom + 112 }]}
         >
           <Text style={{ color: palette.text }}>◎</Text>
         </Pressable>
       ) : null}
-      {__DEV__ && model.groves.some((grove) => grove.centroid) ? (
+      {(__DEV__ || MAP_SPIKE) && model.groves.some((grove) => grove.centroid) ? (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Fly to installed grove"
@@ -679,6 +709,18 @@ export function HomeScreen() {
             const stress = model.groves.find((grove) => grove.name.includes("Stress"));
             const target = (stress ?? model.groves[0])?.centroid;
             if (!target || !mapRef.current) return;
+            if (MAP_SPIKE) {
+              mapRef.current.animateCamera(
+                {
+                  center: target,
+                  pitch: spike.pitch,
+                  heading: 0,
+                  zoom: stress ? 15.5 : 17,
+                },
+                { duration: 250 },
+              );
+              return;
+            }
             mapRef.current.animateToRegion(
               {
                 ...target,
@@ -694,6 +736,14 @@ export function HomeScreen() {
             Grove
           </Text>
         </Pressable>
+      ) : null}
+      {MAP_SPIKE ? (
+        <SpikeHud
+          state={spike}
+          onChange={setSpike}
+          timing={spikeTiming}
+          bottomInset={insets.bottom}
+        />
       ) : null}
       <View style={[styles.row, { bottom: insets.bottom + 34 }]}>
         <Pill href="/chronicle" label={strings.chronicle} theme={theme} />
