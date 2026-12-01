@@ -17,7 +17,10 @@ function addGrove(pack: GrovePack, out: Set<string>): void {
     add(out, fragment.teaserLockedAssetSha);
   }
   for (const revision of pack.revisions) {
-    for (const version of revision.versions) add(out, version.assetSha);
+    for (const version of revision.versions) {
+      add(out, version.assetSha);
+      add(out, version.chordSha);
+    }
   }
   for (const cue of pack.music.cues) {
     add(out, cue.resolveRootAssetSha);

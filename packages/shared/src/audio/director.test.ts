@@ -23,6 +23,7 @@ import {
   ONESHOT_MAX_PENDING,
 } from "./oneshotSchedule";
 import {
+  CHORD_FADE_MS,
   MIX_RECOVER_STEP_MS,
   MIX_SHED_AFTER_WINDOWS,
   MIX_SHED_ORDER,
@@ -616,18 +617,20 @@ describe("5. locked teaser", () => {
   });
 });
 
-describe("6. beacon lifecycle", () => {
-  it("starts, updates on move, stops for narration / setting / speaker", () => {
+describe("6. chord lifecycle", () => {
+  it("starts, updates on move, continues during narration; no headphones gate", () => {
+    expect(CHORD_FADE_MS).toBe(4000);
     const { state: s0, world: w, commands: bootCmds } = boot();
-    expect(
-      bootCmds.some((c) => c.type === "startBeacon") ||
-        s0.lastEmitted.beacon != null,
-    ).toBe(true);
-    expect(s0.lastEmitted.beacon?.fragmentId).toBe("frag-root");
-    const pan0 = s0.lastEmitted.beacon!.pan;
-    const gain0 = s0.lastEmitted.beacon!.gainDb;
+    const start = bootCmds.find((c) => c.type === "startChord");
+    expect(start != null || s0.lastEmitted.chord != null).toBe(true);
+    expect(s0.lastEmitted.chord?.fragmentId).toBe("frag-root");
+    if (start && start.type === "startChord") {
+      expect(start.fadeMs).toBe(CHORD_FADE_MS);
+    }
+    const gain0 = s0.lastEmitted.chord!.gainDb;
+    const p0 = s0.lastEmitted.chord!.p;
 
-    // Move toward branch — updateBeacon
+    // Move toward branch — updateChord / startChord
     let { state, commands } = step(s0, w, {
       type: "location",
       point: { lat: 40.9612, lng: -111.9285 },
@@ -639,18 +642,20 @@ describe("6. beacon lifecycle", () => {
       audioSec: 1,
       wallAtMs: T0 + 1000,
     });
-    const beacon = state.lastEmitted.beacon;
-    expect(beacon).toBeTruthy();
+    const chord = state.lastEmitted.chord;
+    expect(chord).toBeTruthy();
     if (
-      beacon &&
-      (Math.abs(beacon.pan - pan0) > 0.01 || Math.abs(beacon.gainDb - gain0) > 0.1)
+      chord &&
+      (Math.abs(chord.p - p0) > 0.01 || Math.abs(chord.gainDb - gain0) > 0.1)
     ) {
       expect(
-        commands.some((c) => c.type === "updateBeacon" || c.type === "startBeacon"),
+        commands.some(
+          (c) => c.type === "updateChord" || c.type === "startChord",
+        ),
       ).toBe(true);
     }
 
-    // Narration stops beacon
+    // Narration does not stop the chord
     ({ state, commands } = step(state, w, {
       type: "sessionEffect",
       effect: {
@@ -662,44 +667,38 @@ describe("6. beacon lifecycle", () => {
       audioSec: 2,
       wallAtMs: T0 + 2000,
     }));
-    expect(state.lastEmitted.beacon).toBeNull();
-    expect(commands.some((c) => c.type === "stopBeacon")).toBe(true);
+    expect(state.lastEmitted.chord).toBeTruthy();
+    expect(commands.some((c) => c.type === "stopChord")).toBe(false);
 
+    // beaconsEnabled / speaker no longer gate chords
     ({ state } = step(state, w, {
-      type: "sessionEffect",
-      effect: { type: "stopNarration" },
+      type: "settings",
+      settings: { beaconsEnabled: false, route: "speaker" },
       audioSec: 3,
       wallAtMs: T0 + 3000,
     }));
+    expect(state.lastEmitted.chord).toBeTruthy();
 
-    // Setting off
+    // Leaving every circle stops with CHORD_FADE_MS
     ({ state, commands } = step(state, w, {
-      type: "settings",
-      settings: { beaconsEnabled: false },
+      type: "location",
+      point: { lat: 41.0, lng: -112.0 },
+      courseDeg: 0,
+      depthM: 0,
+      month: 6,
+      timeWindow: "day",
+      insideGrove: false,
       audioSec: 4,
       wallAtMs: T0 + 4000,
     }));
-    expect(state.lastEmitted.beacon).toBeNull();
-
-    // Re-enable then speaker
-    ({ state } = step(state, w, {
-      type: "settings",
-      settings: { beaconsEnabled: true, route: "headphones" },
-      audioSec: 5,
-      wallAtMs: T0 + 5000,
-    }));
-    ({ state, commands } = step(state, w, {
-      type: "settings",
-      settings: { route: "speaker" },
-      audioSec: 6,
-      wallAtMs: T0 + 6000,
-    }));
-    expect(state.lastEmitted.beacon).toBeNull();
+    expect(state.lastEmitted.chord).toBeNull();
+    const stop = commands.find((c) => c.type === "stopChord");
+    expect(stop).toMatchObject({ type: "stopChord", fadeMs: CHORD_FADE_MS });
   });
 });
 
 describe("7. budget under crossfade", () => {
-  it("pauses accents and beacon during crossfade; never exceeds 12 voices", () => {
+  it("pauses accents and chord during crossfade; never exceeds 12 voices", () => {
     expect(VOICE_BUDGET_TOTAL).toBe(12);
     const { state: s0, world: w } = boot();
 
@@ -718,7 +717,7 @@ describe("7. budget under crossfade", () => {
     expect(state.pendingGrowthCueId).toBe("cue-growth");
     expect(state.currentCueId).toBe("cue-day");
 
-    // After afterglow: cue switches with crossfade — accents + beacon pause
+    // After afterglow: cue switches with crossfade — accents + chord pause
     const switched = step(state, w, {
       type: "heartbeat",
       audioSec: 10,
@@ -727,7 +726,7 @@ describe("7. budget under crossfade", () => {
     expect(switched.state.currentCueId).toBe("cue-growth");
     expect(switched.state.crossfading).toBe(true);
     expect(switched.state.lastEmitted.accentsPending).toHaveLength(0);
-    expect(switched.state.lastEmitted.beacon).toBeNull();
+    expect(switched.state.lastEmitted.chord).toBeNull();
     expect(switched.state.activeVoiceIds.length).toBeLessThanOrEqual(12);
   });
 });
@@ -760,7 +759,7 @@ describe("8. mix ladder", () => {
     expect(shedLayers(state.mix)).toEqual([...MIX_SHED_ORDER]);
     expect(state.lastEmitted.narration).toBeTruthy();
     expect(state.lastEmitted.accentsPending).toHaveLength(0);
-    expect(state.lastEmitted.beacon).toBeNull();
+    expect(state.lastEmitted.chord).toBeNull();
 
     // Recover one step after MIX_RECOVER_STEP_MS of healthy clock
     ({ state } = step(state, w, {

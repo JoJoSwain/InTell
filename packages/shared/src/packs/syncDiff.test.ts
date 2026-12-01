@@ -96,6 +96,7 @@ function groveFixture(): GrovePack {
             durationMs: 1000,
             bytes: 100,
             transcript: "Hello.",
+            chordSha: sha(28),
           },
         ],
       },
@@ -142,6 +143,7 @@ function groveFixture(): GrovePack {
       { sha: sha(25), ext: "m4a", bytes: 40, kind: "music_moment" },
       { sha: sha(26), ext: "m4a", bytes: 40, kind: "music_moment" },
       { sha: sha(27), ext: "m4a", bytes: 40, kind: "beacon" },
+      { sha: sha(28), ext: "m4a", bytes: 40, kind: "beacon" },
     ],
   });
 }

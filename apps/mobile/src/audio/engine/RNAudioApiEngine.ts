@@ -8,6 +8,8 @@ import {
   type NowPlayingMeta,
   type VoiceHandle,
   BUS_DEFAULT_DB,
+  CHORD_FADE_MS,
+  CHORD_GAIN_RAMP_MS,
   DuckingPolicy,
   VoiceLedger,
   type VoiceLedgerStats,
@@ -48,6 +50,8 @@ type VoiceKind =
   | "bed"
   | "stem"
   | "heartbeat"
+  | "chord"
+  /** @deprecated SOUND-V2 — alias of chord */
   | "beacon";
 
 interface InternalBuffer extends BufferHandle {
@@ -1054,47 +1058,44 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
   }
 
   /**
-   * Beacon loop on surroundings with pan + lowpass (M7). Not on shared
-   * AudioEngine yet — admin WebAudioEngine has the same surface.
+   * Fragment chord loop on the music bus (SOUND-V2 / ADR 0008).
+   * Chain: source → gain → music (no panner / lowpass).
    */
-  startBeacon(
+  startChord(
     h: BufferHandle,
-    p: { id?: string; gainDb: number; pan: number; lowpassHz: number },
+    p: { id?: string; gainDb: number; fadeMs?: number },
   ): VoiceHandle {
     const ctx = this.requireContext();
-    const bus = this.buses.surroundings;
-    if (!bus) throw new Error("Unknown bus surroundings");
+    const bus = this.buses.music;
+    if (!bus) throw new Error("Unknown bus music");
     const internal = this.requireBuffer(h.sha);
 
+    const fadeMs = p.fadeMs ?? CHORD_FADE_MS;
     const gain = ctx.createGain();
-    gain.gain.value = dbToGain(p.gainDb);
-    const panner = ctx.createStereoPanner();
-    panner.pan.value = Math.max(-1, Math.min(1, p.pan));
-    const filter = ctx.createBiquadFilter();
-    filter.type = "lowpass";
-    filter.frequency.value = Math.max(200, p.lowpassHz);
-
-    gain.connect(panner);
-    panner.connect(filter);
-    filter.connect(bus);
+    gain.gain.value = 0.0001;
 
     const source = ctx.createBufferSource();
     source.buffer = internal.buffer;
     source.loop = true;
     source.connect(gain);
+    gain.connect(bus);
 
     const when = ctx.currentTime;
     source.start(when);
+    rampGainHeld(
+      gain.gain,
+      when,
+      Math.max(0.0001, dbToGain(p.gainDb)),
+      enforceMinFade(fadeMs),
+    );
 
-    const voiceId = p.id ?? id("beacon");
+    const voiceId = p.id ?? id("chord");
     const voice: VoiceState = {
       id: voiceId,
-      kind: "beacon",
-      bus: "surroundings",
+      kind: "chord",
+      bus: "music",
       source,
       gain,
-      panner,
-      filter,
       startedAtContextTime: when,
       offsetSec: 0,
       durationMs: internal.durationMs,
@@ -1107,7 +1108,7 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
       playbackRate: 1,
     };
     this.voices.set(voiceId, voice);
-    // Shared VoiceLedger has no "beacon" kind yet — book as looping oneshot.
+    // Shared VoiceLedger has no "chord" kind yet — book as looping oneshot.
     this.ledger.create(voiceId, "oneshot", null);
     this.ledger.markStarted(voiceId, when);
 
@@ -1121,31 +1122,47 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     return { id: voiceId };
   }
 
-  updateBeacon(
-    beaconId: string,
-    p: { gainDb: number; pan: number; lowpassHz: number },
+  updateChord(
+    chordId: string,
+    p: { gainDb: number; rampMs?: number },
   ): void {
     const ctx = this.context;
-    const voice = this.voices.get(beaconId);
-    if (!ctx || !voice || voice.kind !== "beacon") return;
-    rampGainHeld(voice.gain.gain, ctx.currentTime, dbToGain(p.gainDb), 200);
-    if (voice.panner) {
-      voice.panner.pan.setValueAtTime(
-        Math.max(-1, Math.min(1, p.pan)),
-        ctx.currentTime,
-      );
+    const voice = this.voices.get(chordId);
+    if (!ctx || !voice || (voice.kind !== "chord" && voice.kind !== "beacon")) {
+      return;
     }
-    if (voice.filter) {
-      voice.filter.frequency.setTargetAtTime(
-        Math.max(200, p.lowpassHz),
-        ctx.currentTime,
-        0.05,
-      );
-    }
+    const rampMs = p.rampMs ?? CHORD_GAIN_RAMP_MS;
+    rampGainHeld(
+      voice.gain.gain,
+      ctx.currentTime,
+      Math.max(0.0001, dbToGain(p.gainDb)),
+      enforceMinFade(rampMs),
+    );
   }
 
+  stopChord(chordId: string, fadeMs: number = CHORD_FADE_MS): void {
+    this.stop({ id: chordId }, fadeMs);
+  }
+
+  /** @deprecated SOUND-V2 — wraps startChord (music bus, no pan/filter). */
+  startBeacon(
+    h: BufferHandle,
+    p: { id?: string; gainDb: number; pan?: number; lowpassHz?: number },
+  ): VoiceHandle {
+    return this.startChord(h, { id: p.id, gainDb: p.gainDb });
+  }
+
+  /** @deprecated SOUND-V2 — wraps updateChord. */
+  updateBeacon(
+    beaconId: string,
+    p: { gainDb: number; pan?: number; lowpassHz?: number },
+  ): void {
+    this.updateChord(beaconId, { gainDb: p.gainDb });
+  }
+
+  /** @deprecated SOUND-V2 — wraps stopChord. */
   stopBeacon(beaconId: string, fadeMs: number): void {
-    this.stop({ id: beaconId }, fadeMs);
+    this.stopChord(beaconId, fadeMs);
   }
 
   setGain(

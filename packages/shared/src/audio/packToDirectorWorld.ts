@@ -126,6 +126,7 @@ function mapMusicCues(
       edgeFadeM: c.edgeFadeM ?? GROVE_MUSIC_EDGE_FADE_M,
       stems: c.stems.map((s) => ({
         assetSha: s.assetSha,
+        role: s.role,
         gainDb: s.gainDb,
         stateGains: s.stateGains,
       })),
@@ -149,6 +150,7 @@ function mapMusicCues(
       edgeFadeM: zone.edgeFadeM,
       stems: c.stems.map((s) => ({
         assetSha: s.assetSha,
+        role: s.role,
         gainDb: s.gainDb,
         stateGains: s.stateGains,
       })),
@@ -164,6 +166,10 @@ function mapFragments(grove: GrovePack): DirectorFragment[] {
     string,
     NonNullable<DirectorFragment["narrationShaByWindow"]>
   >();
+  const chordByFragment = new Map<
+    string,
+    NonNullable<DirectorFragment["chordShaByWindow"]>
+  >();
 
   for (const rev of grove.revisions) {
     for (const v of rev.versions) {
@@ -173,6 +179,15 @@ function mapFragments(grove: GrovePack): DirectorFragment[] {
       const existing = narrationByFragment.get(rev.fragmentId) ?? {};
       existing[v.timeWindow] = v.assetSha;
       narrationByFragment.set(rev.fragmentId, existing);
+      const chordSha =
+        "chordSha" in v
+          ? (v as { chordSha?: string }).chordSha
+          : undefined;
+      if (chordSha) {
+        const chords = chordByFragment.get(rev.fragmentId) ?? {};
+        chords[v.timeWindow] = chordSha;
+        chordByFragment.set(rev.fragmentId, chords);
+      }
     }
   }
 
@@ -185,6 +200,7 @@ function mapFragments(grove: GrovePack): DirectorFragment[] {
     visibility: f.visibility === "physical" ? "physical" : "standard",
     title: l10nEn(f.title) || f.id.slice(0, 8),
     beaconSha: f.beaconAssetSha ?? null,
+    chordShaByWindow: chordByFragment.get(f.id),
     teaserLockedSha: f.teaserLockedAssetSha ?? null,
     resolveSha: f.resolveAssetSha ?? null,
     breathPointsMs: breathByFragment.get(f.id),
@@ -247,6 +263,7 @@ export function packToDirectorWorld(
     (s) => s.kind === "threshold_motif_night",
   );
   const hush = region.uiCues.find((u) => u.key === "hush_listen");
+  const lockedCue = region.uiCues.find((u) => u.key === "locked_cue");
 
   return {
     groveId: grove.groveId,
@@ -264,6 +281,7 @@ export function packToDirectorWorld(
     motifDaySha: motifDay?.assetSha ?? null,
     motifNightSha: motifNight?.assetSha ?? null,
     groveBeaconByTier: groveBeaconByTier(grove),
+    lockedCueSha: lockedCue?.assetSha ?? null,
     hushListenSha: hush?.assetSha ?? null,
     engineCaps: options.engineCaps ?? {
       canStreamBeds: false,

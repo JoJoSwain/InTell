@@ -5,6 +5,8 @@
 import {
   BACK_SKIP_MS,
   BED_DURATION_WARN_MS,
+  CHORD_FADE_MS,
+  CHORD_GAIN_RAMP_MS,
   type AudioEngine,
   type BufferHandle,
   type DirectorCommand,
@@ -13,6 +15,19 @@ import {
 } from "@intell/shared";
 import { pushAudioBreadcrumb } from "../session/audioBreadcrumbs";
 
+export type ChordEngine = {
+  startChord: (
+    h: BufferHandle,
+    p: { id: string; gainDb: number; fadeMs?: number },
+  ) => VoiceHandle;
+  updateChord: (
+    id: string,
+    p: { gainDb: number; rampMs?: number },
+  ) => void;
+  stopChord: (id: string, fadeMs: number) => void;
+};
+
+/** @deprecated SOUND-V2 — prefer ChordEngine */
 export type BeaconEngine = {
   startBeacon: (
     h: BufferHandle,
@@ -36,7 +51,8 @@ export type CommandApplyDeps = {
     getContextSampleRate?: () => number;
     /** Decoded AudioBuffer.sampleRate for a cached sha, if known. */
     getBufferSampleRate?: (sha: string) => number | undefined;
-  } & Partial<BeaconEngine>;
+  } & Partial<ChordEngine> &
+    Partial<BeaconEngine>;
   resolveUri: (sha: string) => string | null;
   /** Pack asset durationMs for the decode-duration-mismatch guard. */
   resolveDurationMs?: (sha: string) => number | null;
@@ -51,13 +67,22 @@ type VoiceMap = Map<string, VoiceHandle | LoopGroupHandle>;
 /** Tracks bed buffer shas by director voice id for post-crossfade unload. */
 const bedShaByVoiceId = new Map<string, string>();
 
+/** Throttle chord gain breadcrumbs to once per 5 s. */
+let lastChordGainBreadcrumbAt = 0;
+const CHORD_GAIN_BREADCRUMB_MS = 5_000;
+
 function sha8(sha: string | undefined): string {
   return sha && sha.length > 0 ? sha.slice(0, 8) : "";
+}
+
+function id8(id: string): string {
+  return id.slice(0, 8);
 }
 
 /** Test helper — clear bed-sha tracking between suites. */
 export function resetBedShaTrackingForTests(): void {
   bedShaByVoiceId.clear();
+  lastChordGainBreadcrumbAt = 0;
 }
 
 function breadcrumbApplied(command: DirectorCommand): void {
@@ -74,8 +99,11 @@ function breadcrumbApplied(command: DirectorCommand): void {
     case "startLoopGroup":
       pushAudioBreadcrumb(`cmd startLoopGroup ${command.id.slice(0, 8)}`);
       break;
-    case "startBeacon":
-      pushAudioBreadcrumb(`cmd startBeacon ${sha8(command.sha)}`);
+    case "startChord":
+      pushAudioBreadcrumb(`chord start ${id8(command.id)} tier=${command.tier}`);
+      break;
+    case "stopChord":
+      pushAudioBreadcrumb(`chord stop ${id8(command.id)}`);
       break;
     case "stop":
       pushAudioBreadcrumb(`cmd stop ${command.id.slice(0, 8)}`);
@@ -90,6 +118,21 @@ function breadcrumbApplied(command: DirectorCommand): void {
   }
 }
 
+function maybeChordGainBreadcrumb(p: {
+  gainDb: number;
+  p: number;
+  distanceM: number;
+}): void {
+  const now = Date.now();
+  if (now - lastChordGainBreadcrumbAt < CHORD_GAIN_BREADCRUMB_MS) return;
+  lastChordGainBreadcrumbAt = now;
+  const gain =
+    Number.isFinite(p.gainDb) ? p.gainDb.toFixed(1) : String(p.gainDb);
+  pushAudioBreadcrumb(
+    `chord gainDb=${gain} p=${p.p.toFixed(2)} distanceM=${Math.round(p.distanceM)}`,
+  );
+}
+
 function commandSha(command: DirectorCommand): string | undefined {
   if (
     command.type === "load" ||
@@ -97,7 +140,7 @@ function commandSha(command: DirectorCommand): string | undefined {
     command.type === "playMoment" ||
     command.type === "playOneShot" ||
     command.type === "unload" ||
-    command.type === "startBeacon"
+    command.type === "startChord"
   ) {
     return "sha" in command ? command.sha : undefined;
   }
@@ -307,39 +350,74 @@ export async function applyDirectorCommands(
           );
           break;
         }
-        case "startBeacon": {
-          const startBeacon = deps.engine.startBeacon;
-          if (!startBeacon) {
-            pushAudioBreadcrumb(`beacon-unsupported ${sha8(command.sha)}`);
+        case "startChord": {
+          const startChord =
+            deps.engine.startChord ??
+            (deps.engine.startBeacon
+              ? (h: BufferHandle, p: { id: string; gainDb: number; fadeMs?: number }) =>
+                  deps.engine.startBeacon!(h, {
+                    id: p.id,
+                    gainDb: p.gainDb,
+                    pan: 0,
+                    lowpassHz: 20_000,
+                  })
+              : undefined);
+          if (!startChord) {
+            pushAudioBreadcrumb(`chord-unsupported ${sha8(command.sha)}`);
             break;
           }
           const uri = deps.resolveUri(command.sha);
           if (!uri) {
-            pushAudioBreadcrumb(`no-uri startBeacon ${sha8(command.sha)}`);
+            pushAudioBreadcrumb(`no-uri startChord ${sha8(command.sha)}`);
             break;
           }
           const handle = await loadAtContextRate(deps, command.sha, uri);
-          const voice = startBeacon.call(deps.engine, handle, {
+          const voice = startChord.call(deps.engine, handle, {
             id: command.id,
             gainDb: command.gainDb,
-            pan: command.pan,
-            lowpassHz: command.lowpassHz,
+            fadeMs: command.fadeMs ?? CHORD_FADE_MS,
           });
           next.set(command.id, voice);
           breadcrumbApplied(command);
-          break;
-        }
-        case "updateBeacon": {
-          deps.engine.updateBeacon?.(command.id, {
+          maybeChordGainBreadcrumb({
             gainDb: command.gainDb,
-            pan: command.pan,
-            lowpassHz: command.lowpassHz,
+            p: command.p,
+            distanceM: command.distanceM,
           });
           break;
         }
-        case "stopBeacon": {
-          deps.engine.stopBeacon?.(command.id, command.fadeMs);
+        case "updateChord": {
+          const updateChord =
+            deps.engine.updateChord ??
+            (deps.engine.updateBeacon
+              ? (id: string, p: { gainDb: number; rampMs?: number }) =>
+                  deps.engine.updateBeacon!(id, {
+                    gainDb: p.gainDb,
+                    pan: 0,
+                    lowpassHz: 20_000,
+                  })
+              : undefined);
+          updateChord?.call(deps.engine, command.id, {
+            gainDb: command.gainDb,
+            rampMs: command.rampMs ?? CHORD_GAIN_RAMP_MS,
+          });
+          maybeChordGainBreadcrumb({
+            gainDb: command.gainDb,
+            p: command.p,
+            distanceM: command.distanceM,
+          });
+          break;
+        }
+        case "stopChord": {
+          const stopChord =
+            deps.engine.stopChord ?? deps.engine.stopBeacon?.bind(deps.engine);
+          stopChord?.call(
+            deps.engine,
+            command.id,
+            command.fadeMs ?? CHORD_FADE_MS,
+          );
           next.delete(command.id);
+          breadcrumbApplied(command);
           break;
         }
         case "stop": {

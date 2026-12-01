@@ -254,7 +254,7 @@ describe("selectMusicCue", () => {
       now,
     });
     expect(selected.edgeGain).toBe(1);
-    expect(GROVE_MUSIC_EDGE_FADE_M).toBe(60);
+    expect(GROVE_MUSIC_EDGE_FADE_M).toBe(15);
   });
 });
 

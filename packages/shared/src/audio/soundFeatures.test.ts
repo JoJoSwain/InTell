@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { GROVE_BUFFER_M } from "../geo/groveShape";
 import { GrovePack, GrovePackDevice } from "../schemas/packs";
-import { beaconMix, beaconPanFromRelative, chooseBeacon } from "./beacon";
+import {
+  chooseChord,
+  chordGainDbFromP,
+  chordProximityP,
+  resolveChordSha,
+  type ChordCandidate,
+} from "./chord";
 import {
   accentAllowed,
   backSkipMs,
@@ -21,14 +27,12 @@ import {
 import { pickResolve } from "./resolve";
 import {
   BACK_SKIP_MS,
-  BEACON_GAIN_FAR_DB,
-  BEACON_GAIN_NEAR_DB,
-  BEACON_RANGE_M,
-  BEACON_TIER_NEAR_M,
   BEACONS_ENABLED_DEFAULT,
+  CHORD_SWITCH_HYSTERESIS_P,
   DEPTH_BLOOM_TEXTURE_M_DEFAULT,
   MIX_RECOVER_STEP_MS,
   MIX_SHED_AFTER_WINDOWS,
+  MIX_SHED_ORDER,
   MUSIC_GROWTH_STEPS_MAX,
   MUSIC_STEMS_PER_CUE_MAX,
   ONESHOT_CONCURRENT_GLOBAL_MAX,
@@ -37,7 +41,6 @@ import {
   TRANSIENT_CREST_DB,
   VOICE_BUDGET_TOTAL,
 } from "./soundFeatures";
-import { distanceMeters } from "../geo/polygon";
 import {
   initialThresholdMotifState,
   thresholdMotifStep,
@@ -48,7 +51,7 @@ describe("named constants", () => {
   it("exports Jordan's decided values", () => {
     expect(MUSIC_GROWTH_STEPS_MAX).toBe(4);
     expect(MUSIC_STEMS_PER_CUE_MAX).toBe(4);
-    expect(DEPTH_BLOOM_TEXTURE_M_DEFAULT).toBe(15);
+    expect(DEPTH_BLOOM_TEXTURE_M_DEFAULT).toBe(20);
     expect(GROVE_BUFFER_M.root).toBe(76.2);
     expect(THRESHOLD_MOTIF_DEPTH_M).toBe(10);
     expect(ONESHOT_CONCURRENT_GLOBAL_MAX).toBe(2);
@@ -56,6 +59,14 @@ describe("named constants", () => {
     expect(MIX_SHED_AFTER_WINDOWS).toBe(2);
     expect(MIX_RECOVER_STEP_MS).toBe(60_000);
     expect(VOICE_BUDGET_TOTAL).toBe(12);
+    expect(MIX_SHED_ORDER).toEqual([
+      "accents",
+      "chord",
+      "extraStems",
+      "secondBed",
+      "music",
+    ]);
+    expect(CHORD_SWITCH_HYSTERESIS_P).toBe(0.1);
     expect(BEACONS_ENABLED_DEFAULT).toBe(true);
     expect(BACK_SKIP_MS).toBe(10_000);
     expect(RESUME_PREROLL_MS).toBe(300);
@@ -128,148 +139,180 @@ describe("thresholdMotifStep", () => {
   });
 });
 
-describe("beacon", () => {
+describe("chord", () => {
   const listener = { lat: 40.98, lng: -111.9 };
+  const radiusM = 12;
 
   /** Offset north by metres (approx). */
   function northOf(m: number) {
     return { lat: listener.lat + m / 111_320, lng: listener.lng };
   }
 
-  it("gain is linear in dB from FAR at range to NEAR at 0 m", () => {
-    expect(BEACON_GAIN_FAR_DB).toBe(-24);
-    expect(BEACON_GAIN_NEAR_DB).toBe(-6);
-    const near = beaconMix(listener, 0, listener, 0);
-    expect(near.gainDb).toBeCloseTo(BEACON_GAIN_NEAR_DB, 5);
-    const midTarget = northOf(BEACON_RANGE_M / 2);
-    const mid = beaconMix(listener, 0, midTarget, 0);
-    expect(distanceMeters(listener, midTarget)).toBeCloseTo(
-      BEACON_RANGE_M / 2,
-      0,
+  function candidate(
+    id: string,
+    tier: ChordCandidate["tier"],
+    distanceM: number,
+  ): ChordCandidate {
+    return { id, tier, radiusM, ...northOf(distanceM) };
+  }
+
+  it("is silent at the circle edge (p=0) and full at the trigger (p=1)", () => {
+    const R = GROVE_BUFFER_M.root;
+    expect(chordProximityP({ distanceM: R, tier: "root", radiusM })).toBe(0);
+    expect(chordGainDbFromP(0)).toBe(Number.NEGATIVE_INFINITY);
+
+    expect(chordProximityP({ distanceM: radiusM, tier: "root", radiusM })).toBe(
+      1,
     );
-    expect(mid.gainDb).toBeCloseTo(
-      (BEACON_GAIN_NEAR_DB + BEACON_GAIN_FAR_DB) / 2,
-      0,
+    expect(chordProximityP({ distanceM: 0, tier: "root", radiusM })).toBe(1);
+    expect(chordGainDbFromP(1)).toBe(0);
+
+    const mid = chordProximityP({
+      distanceM: (R + radiusM) / 2,
+      tier: "root",
+      radiusM,
+    });
+    expect(mid).toBeCloseTo(0.5, 5);
+    expect(chordGainDbFromP(mid)).toBeCloseTo(
+      20 * Math.log10(Math.sin((mid * Math.PI) / 2)),
+      5,
     );
-    const farTarget = northOf(BEACON_RANGE_M);
-    const far = beaconMix(listener, 0, farTarget, 0);
-    expect(far.gainDb).toBeCloseTo(BEACON_GAIN_FAR_DB, 0);
   });
 
-  it("pans front half and mirrors the back half (180° centered)", () => {
-    expect(beaconPanFromRelative(0)).toBe(0);
-    expect(beaconPanFromRelative(45)).toBeCloseTo(0.5);
-    expect(beaconPanFromRelative(-45)).toBeCloseTo(-0.5);
-    expect(beaconPanFromRelative(90)).toBe(1);
-    expect(beaconPanFromRelative(-90)).toBe(-1);
-    expect(beaconPanFromRelative(135)).toBeCloseTo(0.5);
-    expect(beaconPanFromRelative(-135)).toBeCloseTo(-0.5);
-    expect(beaconPanFromRelative(180)).toBe(0);
-    expect(beaconPanFromRelative(-180)).toBe(0);
-
-    const ahead = beaconMix(listener, 0, northOf(50), 0);
-    expect(ahead.pan).toBeCloseTo(0, 1);
-    expect(ahead.lowpassHz).toBe(18_000);
-
-    const behind = beaconMix(
-      listener,
-      0,
-      { lat: listener.lat - 50 / 111_320, lng: listener.lng },
-      0,
-    );
-    expect(behind.pan).toBeCloseTo(0, 1);
-    expect(behind.lowpassHz).toBe(2_000);
-
-    const held = beaconMix(listener, null, northOf(50), 0.5);
-    expect(held.pan).toBe(0.5);
+  it("resolves version → fragment → tier fallback", () => {
+    expect(
+      resolveChordSha({
+        versionChordSha: "v".repeat(64),
+        fragmentBeaconSha: "f".repeat(64),
+        tierFallbackSha: "t".repeat(64),
+      }),
+    ).toBe("v".repeat(64));
+    expect(
+      resolveChordSha({
+        versionChordSha: null,
+        fragmentBeaconSha: "f".repeat(64),
+        tierFallbackSha: "t".repeat(64),
+      }),
+    ).toBe("f".repeat(64));
+    expect(
+      resolveChordSha({
+        versionChordSha: undefined,
+        fragmentBeaconSha: null,
+        tierFallbackSha: "t".repeat(64),
+      }),
+    ).toBe("t".repeat(64));
+    expect(resolveChordSha({})).toBeNull();
   });
 
-  it("chooses by nearest band then tier (stable), with switch hysteresis", () => {
-    // Old pairwise comparator was non-transitive for leaf@0 / root@9 / branch@15
-    // depending on input order. New rule: d0=0, band ≤10 → leaf+root → root.
-    const trio = [
-      { id: "leaf", tier: "leaf" as const, lat: listener.lat, lng: listener.lng },
-      {
-        id: "root",
-        tier: "root" as const,
-        ...northOf(9),
-      },
+  it("chooses deepest-in with Root>Branch>Leaf ties and 0.1 hysteresis", () => {
+    // Same p at co-located points → Root wins over Branch/Leaf (order-stable).
+    const colocated: ChordCandidate[] = [
+      { id: "leaf", tier: "leaf", lat: listener.lat, lng: listener.lng, radiusM },
+      { id: "root", tier: "root", lat: listener.lat, lng: listener.lng, radiusM },
       {
         id: "branch",
-        tier: "branch" as const,
-        ...northOf(15),
+        tier: "branch",
+        lat: listener.lat,
+        lng: listener.lng,
+        radiusM,
       },
     ];
     expect(
-      chooseBeacon({
-        listener,
-        playableUnexplored: trio,
-        currentId: null,
-        narrationPlaying: false,
-        beaconsEnabled: true,
-        headphones: true,
-      }),
+      chooseChord({ listener, eligible: colocated, currentId: null }),
     ).toBe("root");
     expect(
-      chooseBeacon({
+      chooseChord({
         listener,
-        playableUnexplored: [...trio].reverse(),
+        eligible: [...colocated].reverse(),
         currentId: null,
-        narrationPlaying: false,
-        beaconsEnabled: true,
-        headphones: true,
       }),
     ).toBe("root");
 
+    // Same tier + same p → lower id
     expect(
-      chooseBeacon({
+      chooseChord({
         listener,
-        playableUnexplored: [
-          { id: "leaf", tier: "leaf", lat: 40.9801, lng: -111.9 },
-          { id: "root", tier: "root", lat: 40.98015, lng: -111.9 },
+        eligible: [
+          {
+            id: "b",
+            tier: "root",
+            lat: listener.lat,
+            lng: listener.lng,
+            radiusM,
+          },
+          {
+            id: "a",
+            tier: "root",
+            lat: listener.lat,
+            lng: listener.lng,
+            radiusM,
+          },
         ],
         currentId: null,
-        narrationPlaying: false,
-        beaconsEnabled: true,
-        headphones: true,
       }),
-    ).toBe("root");
+    ).toBe("a");
 
-    // Hysteresis: stay on current unless best is > BEACON_TIER_NEAR_M closer
-    expect(BEACON_TIER_NEAR_M).toBe(10);
-    const currentNear = {
-      id: "cur",
-      tier: "leaf" as const,
-      ...northOf(8),
-    };
-    const slightlyCloserRoot = {
-      id: "root2",
-      tier: "root" as const,
-      ...northOf(5),
-    };
+    // Hysteresis: stay on current unless best.p − current.p ≥ 0.1
+    expect(CHORD_SWITCH_HYSTERESIS_P).toBe(0.1);
+    const R = GROVE_BUFFER_M.leaf;
+    const span = R - radiusM;
+    const dAt = (p: number) => R - p * span;
+    const current = candidate("cur", "leaf", dAt(0.5));
+    const nearChallenger = candidate("near", "leaf", dAt(0.55));
     expect(
-      chooseBeacon({
+      chordProximityP({
+        distanceM: dAt(0.55),
+        tier: "leaf",
+        radiusM,
+      }) -
+        chordProximityP({
+          distanceM: dAt(0.5),
+          tier: "leaf",
+          radiusM,
+        }),
+    ).toBeLessThan(CHORD_SWITCH_HYSTERESIS_P);
+    expect(
+      chooseChord({
         listener,
-        playableUnexplored: [currentNear, slightlyCloserRoot],
+        eligible: [current, nearChallenger],
         currentId: "cur",
-        narrationPlaying: false,
-        beaconsEnabled: true,
-        headphones: true,
       }),
     ).toBe("cur");
 
+    const farChallenger = candidate("far", "leaf", dAt(0.65));
     expect(
-      chooseBeacon({
+      chooseChord({
         listener,
-        playableUnexplored: [
-          { id: "leaf", tier: "leaf", lat: 40.9801, lng: -111.9 },
-        ],
-        currentId: null,
-        narrationPlaying: true,
-        beaconsEnabled: true,
-        headphones: true,
+        eligible: [current, farChallenger],
+        currentId: "cur",
       }),
-    ).toBeNull();
+    ).toBe("far");
+  });
+
+  it("keeps heard fragments eligible with no narration gate", () => {
+    // chooseChord has no narrationPlaying / headphones / beaconsEnabled inputs;
+    // heard fragments stay in the eligible list and still win by depth.
+    const heard: ChordCandidate = {
+      id: "heard-root",
+      tier: "root",
+      lat: listener.lat,
+      lng: listener.lng,
+      radiusM,
+    };
+    expect(
+      chooseChord({
+        listener,
+        eligible: [heard],
+        currentId: null,
+      }),
+    ).toBe("heard-root");
+    expect(
+      chooseChord({
+        listener,
+        eligible: [heard, candidate("far-leaf", "leaf", GROVE_BUFFER_M.leaf)],
+        currentId: null,
+      }),
+    ).toBe("heard-root");
   });
 });
 
@@ -368,17 +411,17 @@ describe("mixLevelFor / allocateVoices", () => {
     expect(shedLayers(s)).toEqual([]);
   });
 
-  it("pauses accents and beacon during crossfade", () => {
+  it("pauses accents and chord during crossfade", () => {
     const r = allocateVoices(
       [
         { kind: "stem", id: "s1" },
         { kind: "accent", id: "a1" },
-        { kind: "beacon", id: "b1" },
+        { kind: "chord", id: "c1" },
       ],
       true,
     );
     expect(r.granted).toContain("s1");
-    expect(r.denied).toEqual(expect.arrayContaining(["a1", "b1"]));
+    expect(r.denied).toEqual(expect.arrayContaining(["a1", "c1"]));
   });
 });
 

@@ -17,8 +17,8 @@ import {
   pickBed,
   type AmbienceLayerInput,
 } from "./ambience";
-import { beaconMix, chooseBeacon } from "./beacon";
 import { accentAllowed, resumePointMs } from "./breath";
+import { chooseChord, chordMix, resolveChordSha } from "./chord";
 import {
   AFTERGLOW_MS,
   computeDuckingLevels,
@@ -40,7 +40,7 @@ import { mixLevelFor, shedLayers } from "./mixHealth";
 import {
   selectMusicCue,
   selectMusicCueDeferred,
-  stemGainDb,
+  stemGainInfo,
   type StoryState,
 } from "./music";
 import {
@@ -49,6 +49,10 @@ import {
 } from "./oneshotSchedule";
 import { pickResolve } from "./resolve";
 import { createSeededRng, type SeededRng } from "./seededRng";
+import {
+  STEM_DEPTH_RAMP_MS,
+  STEM_GAIN_RAMP_MS,
+} from "./soundFeatures";
 import { thresholdMotifStep } from "./thresholdMotif";
 import { allocateVoices, type VoiceRequest } from "./voices";
 
@@ -287,13 +291,37 @@ function buildTargetMix(state: DirectorState, world: DirectorWorld): TargetMix {
               gainDb: Number.NEGATIVE_INFINITY,
               loopStartMs: 0,
               loopEndMs: 0,
+              rampMs: STEM_GAIN_RAMP_MS,
             };
           }
+          const info = stemGainInfo(s, state.story);
+          let gainDb = info.gainDb;
+          const isFoundation =
+            s.role === "foundation" ||
+            ((s.role == null || s.role === "") && i === 0);
+          if (isFoundation) {
+            const eg = state.musicEdgeGain;
+            gainDb =
+              eg <= 0
+                ? Number.NEGATIVE_INFINITY
+                : gainDb + 20 * Math.log10(eg);
+          }
+          const prevGain = state.lastEmitted.music?.stems[i]?.gainDb;
+          const gainDiffers =
+            prevGain === undefined ||
+            Number.isFinite(prevGain) !== Number.isFinite(gainDb) ||
+            (Number.isFinite(prevGain) &&
+              Number.isFinite(gainDb) &&
+              Math.abs(prevGain - gainDb) > 0.1);
           return {
             sha: s.assetSha,
-            gainDb: stemGainDb(s, state.story),
+            gainDb,
             loopStartMs: 0,
             loopEndMs: 0,
+            rampMs:
+              info.viaMinDepth && gainDiffers
+                ? STEM_DEPTH_RAMP_MS
+                : STEM_GAIN_RAMP_MS,
           };
         });
       music = {
@@ -301,7 +329,7 @@ function buildTargetMix(state: DirectorState, world: DirectorWorld): TargetMix {
         groupId: `music:${cue.id}`,
         stems,
         crossfadeMs: cue.crossfadeMs,
-        edgeGain: 1,
+        edgeGain: state.musicEdgeGain,
       };
     }
   }
@@ -348,38 +376,35 @@ function buildTargetMix(state: DirectorState, world: DirectorWorld): TargetMix {
       }));
   }
 
-  // Beacon
-  let beacon: TargetMix["beacon"] = null;
-  if (
-    !shed.has("beacon") &&
-    !hushActive &&
-    !state.narration.playing &&
-    state.currentBeaconId
-  ) {
-    const frag = world.fragments.find((f) => f.id === state.currentBeaconId);
-    const sha =
-      (frag?.beaconSha && usableSha(state, frag.beaconSha)
-        ? frag.beaconSha
-        : null) ??
-      (frag
-        ? world.groveBeaconByTier[frag.tier]
-        : undefined);
-    if (frag && sha && usableSha(state, sha)) {
-      const mix = beaconMix(
-        state.point,
-        state.courseDeg,
-        { lat: frag.lat, lng: frag.lng },
-        state.lastBeaconPan,
-      );
-      if (Number.isFinite(mix.gainDb)) {
-        beacon = {
-          id: `beacon:${frag.id}`,
-          fragmentId: frag.id,
-          sha,
-          gainDb: mix.gainDb,
-          pan: mix.pan,
-          lowpassHz: mix.lowpassHz,
-        };
+  // Chord (SOUND-V2) — shed only; no hush / narration gates
+  let chord: TargetMix["chord"] = null;
+  if (!shed.has("chord") && state.currentChordId) {
+    const frag = world.fragments.find((f) => f.id === state.currentChordId);
+    if (frag) {
+      const sha = resolveChordSha({
+        versionChordSha: frag.chordShaByWindow?.[state.timeWindow],
+        fragmentBeaconSha: frag.beaconSha,
+        tierFallbackSha: world.groveBeaconByTier[frag.tier],
+      });
+      if (sha && usableSha(state, sha)) {
+        const mix = chordMix(state.point, {
+          id: frag.id,
+          tier: frag.tier,
+          lat: frag.lat,
+          lng: frag.lng,
+          radiusM: frag.radiusM,
+        });
+        if (Number.isFinite(mix.gainDb)) {
+          chord = {
+            id: `chord:${frag.id}`,
+            fragmentId: frag.id,
+            sha,
+            gainDb: mix.gainDb,
+            p: mix.p,
+            tier: frag.tier,
+            distanceM: mix.distanceM,
+          };
+        }
       }
     }
   }
@@ -441,7 +466,7 @@ function buildTargetMix(state: DirectorState, world: DirectorWorld): TargetMix {
   if (music) for (const s of music.stems) desiredLoaded.add(s.sha);
   for (const b of beds) desiredLoaded.add(b.sha);
   for (const a of accentsPending) desiredLoaded.add(a.sha);
-  if (beacon) desiredLoaded.add(beacon.sha);
+  if (chord) desiredLoaded.add(chord.sha);
   if (moment) desiredLoaded.add(moment.sha);
   if (hushCue) desiredLoaded.add(hushCue.sha);
   if (state.teaserPlay && usableSha(state, state.teaserPlay.sha)) {
@@ -477,7 +502,7 @@ function buildTargetMix(state: DirectorState, world: DirectorWorld): TargetMix {
     music,
     beds,
     accentsPending,
-    beacon,
+    chord,
     narration,
     moment,
     hushCue,
@@ -500,7 +525,7 @@ function applyVoiceBudget(
   }
   for (const bed of mix.beds) requests.push({ kind: "bed", id: bed.id });
   for (const a of mix.accentsPending) requests.push({ kind: "accent", id: a.id });
-  if (mix.beacon) requests.push({ kind: "beacon", id: mix.beacon.id });
+  if (mix.chord) requests.push({ kind: "chord", id: mix.chord.id });
   if (mix.moment) requests.push({ kind: "moment", id: mix.moment.id });
 
   const alloc = allocateVoices(requests, crossfading);
@@ -519,7 +544,7 @@ function applyVoiceBudget(
       : null,
     beds: mix.beds.filter((b) => !denied.has(b.id)),
     accentsPending: mix.accentsPending.filter((a) => !denied.has(a.id)),
-    beacon: mix.beacon && !denied.has(mix.beacon.id) ? mix.beacon : null,
+    chord: mix.chord && !denied.has(mix.chord.id) ? mix.chord : null,
     moment: mix.moment && !denied.has(mix.moment.id) ? mix.moment : null,
     narration:
       mix.narration && !denied.has(mix.narration.id) ? mix.narration : null,
@@ -584,9 +609,10 @@ function evaluateContinuous(
     afterglowEndsAt: afterglowActive ? next.afterglowEndsAtMs : null,
     at: next.wallAtMs,
   });
+  next.musicEdgeGain = cueResult.edgeGain;
   if (cueResult.cue) {
     if (cueResult.cue.id !== next.currentCueId) {
-      // First start is not a crossfade — accents/beacon may play.
+      // First start is not a crossfade — accents/chord may play.
       next.crossfading =
         next.currentCueId != null && cueResult.crossfadeMs > 0;
       next.currentCueId = cueResult.cue.id;
@@ -700,43 +726,28 @@ function evaluateContinuous(
     next.accentSeq = filled.accentSeq;
   }
 
-  // Beacon
-  const headphones =
-    next.settings.route === "headphones" ||
-    next.settings.route === "bluetooth";
-  const playableUnexplored = world.fragments
+  // Chord: unlocked + playable in the current window + location (heard ok).
+  // No headphones / beaconsEnabled / narration gates.
+  const eligibleChords = world.fragments
     .filter(
       (f) =>
-        f.visibility !== "physical" &&
         f.visibility !== "locked" &&
-        !next.story.heard.has(f.id),
+        Number.isFinite(f.lat) &&
+        Number.isFinite(f.lng) &&
+        f.narrationShaByWindow?.[next.timeWindow] != null,
     )
     .map((f) => ({
       id: f.id,
       tier: f.tier,
       lat: f.lat,
       lng: f.lng,
+      radiusM: f.radiusM,
     }));
-  next.currentBeaconId = chooseBeacon({
+  next.currentChordId = chooseChord({
     listener: next.point,
-    playableUnexplored,
-    currentId: next.currentBeaconId,
-    narrationPlaying: next.narration.playing || hushActive,
-    beaconsEnabled: next.settings.beaconsEnabled,
-    headphones,
+    eligible: eligibleChords,
+    currentId: next.currentChordId,
   });
-  if (next.currentBeaconId) {
-    const frag = world.fragments.find((f) => f.id === next.currentBeaconId);
-    if (frag) {
-      const mix = beaconMix(
-        next.point,
-        next.courseDeg,
-        { lat: frag.lat, lng: frag.lng },
-        next.lastBeaconPan,
-      );
-      next.lastBeaconPan = mix.pan;
-    }
-  }
 
   // Motif tick
   const motif = thresholdMotifStep(next.motif, {
@@ -1026,7 +1037,8 @@ export function directorStep(
           dayKey,
           reason: effect.reason,
           fragmentId: effect.fragmentId,
-          teaserSha: frag?.teaserLockedSha ?? undefined,
+          teaserSha:
+            frag?.teaserLockedSha ?? world.lockedCueSha ?? undefined,
           narrationPlaying: next.narration.playing,
         });
         next.teaser = teaser.state;
@@ -1047,7 +1059,7 @@ export function directorStep(
           breathPointsMs: [],
           meta: null,
         };
-        next.currentBeaconId = null;
+        next.currentChordId = null;
         next.pendingAccents = [];
         next.afterglowEndsAtMs = null;
         next.pendingGrowthCueId = null;
