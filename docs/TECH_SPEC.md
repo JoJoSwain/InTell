@@ -216,8 +216,18 @@ Every mobile endpoint is zod-validated, rate limited per `device_id`, and return
 - Environments: `dev` (local Supabase), `staging` and `prod` (hosted Supabase + hosted admin), with separate EAS channels.
 - **Mobile** `extra`: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (`EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`), `GOOGLE_MAPS_API_KEY_IOS`, `GOOGLE_MAPS_API_KEY_ANDROID`, `GOOGLE_MAP_ID`, `SENTRY_DSN`, `LINK_DOMAIN`, `WEBSITE_URL`, `PRIVACY_URL`, `JOURNAL_GUIDE_URL`.
 - **Edge function secrets (names only):** `GOOGLE_ROUTES_API_KEY` (M5, for `embark`; Supabase secrets, never in the repo). Hosted projects inject `SUPABASE_URL`, `SUPABASE_SECRET_KEYS` / `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_PUBLISHABLE_KEYS` / `SUPABASE_ANON_KEY` automatically.
-- **Admin:** `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`, `NEXT_PUBLIC_GOOGLE_MAP_ID`, `NEXT_PUBLIC_LINK_DOMAIN`, `SENTRY_DSN`. No secret / service role key.
+- **Admin:** `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`, `NEXT_PUBLIC_GOOGLE_MAP_ID`, `NEXT_PUBLIC_LINK_DOMAIN`, `SENTRY_DSN` (server/edge), `NEXT_PUBLIC_SENTRY_DSN` (browser). No secret / service role key. No Sentry auth token in the repo.
 - **Universal links:** `LINK_DOMAIN` is on replaceplace.com (proposed `intell.replaceplace.com`). It serves `apple-app-site-association` and `assetlinks.json`, plus a fallback web page at `/f/{code}` that points to the app stores.
+
+### Monitoring (Sentry)
+
+- **What is sent:** Admin exception events and breadcrumbs when a DSN is set. Tracing and session replay are off. Edge functions do not report to Sentry yet (`safeLog` / truncated `device_id` only).
+- **What is scrubbed:** Shared scrubber in `@intell/shared` (`privacy/scrub`): coordinates and `origin`, marker `/f/{code}` paths and marker fields, `device_id` truncated to 8 characters, free text, emails, auth headers, query strings, request bodies, stack `vars` / context lines, and IP/geo fields. Fail-closed hooks drop the event if scrubbing throws. Marker codes and raw coordinates are never sent to Sentry (§6).
+- **Where the DSN lives:** Vercel env `SENTRY_DSN` and `NEXT_PUBLIC_SENTRY_DSN` (same project DSN; never the git repo). Mobile `SENTRY_DSN` stays reserved for Lane B. No source-map upload token in A9.
+- **Jordan setup (names only, no values in docs/chat):**
+  1. Create a Sentry project for the admin (Next.js).
+  2. Set `SENTRY_DSN` and `NEXT_PUBLIC_SENTRY_DSN` in Vercel to that project’s DSN.
+  3. In the Sentry project → **Security & Privacy**, turn on **Prevent Storing of IP Addresses** and keep server-side data scrubbing defaults on.
 
 ---
 
