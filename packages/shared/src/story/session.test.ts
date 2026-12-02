@@ -187,9 +187,17 @@ describe("session start", () => {
     expect(state.phase).toBe("exploring");
     expect(state.currentGroveId).toBe(GROVE_ID);
 
-    ({ state } = step(state, { type: "stop", at: 2_000 }, w));
+    let stopEffects: SessionEffect[] = [];
+    ({ state, effects: stopEffects } = step(
+      state,
+      { type: "stop", at: 2_000 },
+      w,
+    ));
     expect(state.phase).toBe("idle");
     expect(state.suppressStartInGroveIds).toEqual([GROVE_ID]);
+    expect(
+      stopEffects.find((e) => e.type === "sessionEnded"),
+    ).toMatchObject({ type: "sessionEnded", reason: "stop" });
 
     // Still inside — no auto-start.
     ({ state } = step(
@@ -270,6 +278,103 @@ describe("session start", () => {
     );
     expect(state.phase).toBe("exploring");
     expect(effects.some((e) => e.type === "play")).toBe(true);
+  });
+
+  it("manualStart starts while suppressed and clears the gate", () => {
+    const w = world();
+    const f = w.fragments[0]!;
+    let state = initialSessionState();
+    ({ state } = step(
+      state,
+      {
+        type: "fix",
+        at: 1_000,
+        lat: f.lat,
+        lng: f.lng,
+        accuracyM: 5,
+        sessionId: "s1",
+      },
+      w,
+    ));
+    ({ state } = step(state, { type: "stop", at: 2_000 }, w));
+    expect(state.suppressStartInGroveIds).toEqual([GROVE_ID]);
+
+    const started = step(
+      state,
+      {
+        type: "manualStart",
+        at: 3_000,
+        groveId: GROVE_ID,
+        sessionId: "s-manual",
+      },
+      w,
+    );
+    expect(started.state.phase).toBe("exploring");
+    expect(started.state.sessionId).toBe("s-manual");
+    expect(started.state.currentGroveId).toBe(GROVE_ID);
+    expect(started.state.suppressStartInGroveIds).toEqual([]);
+    expect(started.effects.some((e) => e.type === "sessionStarted")).toBe(
+      true,
+    );
+  });
+
+  it("manualStart is a no-op while exploring", () => {
+    const w = world();
+    const f = w.fragments[0]!;
+    let state = initialSessionState();
+    ({ state } = step(
+      state,
+      {
+        type: "fix",
+        at: 1_000,
+        lat: f.lat,
+        lng: f.lng,
+        accuracyM: 5,
+        sessionId: "s1",
+      },
+      w,
+    ));
+    const before = state.sessionId;
+    const again = step(
+      state,
+      {
+        type: "manualStart",
+        at: 2_000,
+        groveId: GROVE_ID,
+        sessionId: "s2",
+      },
+      w,
+    );
+    expect(again.state.phase).toBe("exploring");
+    expect(again.state.sessionId).toBe(before);
+    expect(again.effects.some((e) => e.type === "sessionStarted")).toBe(false);
+  });
+
+  it("manualStart is a no-op when locationAvailable is false", () => {
+    const w = world({
+      settings: {
+        accessibleTrigger: true,
+        locationAvailable: false,
+        accuracyToleranceM: 25,
+      },
+    });
+    const gated: SessionState = {
+      ...initialSessionState(),
+      suppressStartInGroveIds: [GROVE_ID],
+    };
+    const { state, effects } = step(
+      gated,
+      {
+        type: "manualStart",
+        at: 1_000,
+        groveId: GROVE_ID,
+        sessionId: "s-manual",
+      },
+      w,
+    );
+    expect(state.phase).toBe("idle");
+    expect(state.suppressStartInGroveIds).toEqual([GROVE_ID]);
+    expect(effects.some((e) => e.type === "sessionStarted")).toBe(false);
   });
 });
 
@@ -910,6 +1015,9 @@ describe("timeouts and visit", () => {
       sessionId: "s",
       groves: [{ groveId: GROVE_ID, fragmentsCompleted: 0 }],
     });
+    expect(
+      ended.effects.find((e) => e.type === "sessionEnded"),
+    ).toMatchObject({ type: "sessionEnded", reason: "outside" });
   });
 
   it("ends after SESSION_MAX_MS", () => {
@@ -935,7 +1043,9 @@ describe("timeouts and visit", () => {
       at: 1_000 + SESSION_MAX_MS,
     }, w);
     expect(ended.state.phase).toBe("idle");
-    expect(ended.effects.some((e) => e.type === "sessionEnded")).toBe(true);
+    expect(
+      ended.effects.find((e) => e.type === "sessionEnded"),
+    ).toMatchObject({ type: "sessionEnded", reason: "session_max" });
   });
 });
 
