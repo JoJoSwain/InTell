@@ -77,11 +77,15 @@ create table audio_assets (
   safe_for_walkers_checked boolean not null default false,  -- A5 upload checklist
   loop_start_ms int, loop_end_ms int,              -- beds, music stems, beacons
   title text not null, tags text[] not null default '{}',
+  provenance jsonb,                                -- SOUND-V2 / ADR 0009: { source: recorded|generated|mixed,
+                                                   -- tool?, model?, promptOrSession?, referenceFile?, date? (ISO),
+                                                   -- terms?, notes? }; optional at upload; archive export includes it
   staging_path text not null,                      -- staging-audio/{sha256}.{ext}
   is_public boolean not null default false,        -- mirrors public-media/a/{sha256}.{ext}; set only by the reconciler
   created_by uuid references auth.users(id),
   …ts
 );
+-- asset kind beacon = Fragment music (AAC stereo 160 kbps, −27 LUFS; AUDIO_SPEC §6)
 
 create table image_assets (                        -- character portraits (and later other artwork)
   id uuid pk,
@@ -110,6 +114,9 @@ create table groves (
   -- no boundary column: the grove's shape is derived from its fragments when packs build (ADR 0006, A2)
   depth_bloom_texture_m numeric(6,2) not null default 15,  -- A5 depth-bloom texture threshold (m)
   growth_cue_id uuid references audio_assets(id),  -- "This part grew from ideas listeners shared… including yours."
+  music_key text,                                  -- SOUND-V2 / ADR 0009: e.g. "D major"; pack grove.music.key
+  tempo_bpm numeric check (tempo_bpm is null or tempo_bpm between 40 and 200),  -- pack grove.music.tempoBpm
+  meter_beats int not null default 4 check (meter_beats > 0),                  -- pack grove.music.meterBeats
   status publish_status not null default 'draft',
   pack_version int not null default 0,
   published_at timestamptz,
@@ -168,9 +175,9 @@ create table fragments (
   marker_code text unique,                         -- required when physical; printed as a QR link
   story_order numeric not null,                    -- canonical narrative order (Chronicle views)
   indigeny_earth text, indigeny_world text, indigeny_body text,   -- Story Notes: the Indigeny note
-  beacon_asset_id uuid references audio_assets(id),           -- A5; else grove default by tier
-  resolve_asset_id uuid references audio_assets(id),          -- A5; overrides cue tier resolve
-  teaser_locked_asset_id uuid references audio_assets(id),    -- A5 whispered teaser (voice_cue)
+  beacon_asset_id uuid references audio_assets(id),           -- Fragment music (kind beacon); else grove tier fallback
+  resolve_asset_id uuid references audio_assets(id),          -- A5; overrides cue tier resolve (authoring hidden; ADR 0008)
+  teaser_locked_asset_id uuid references audio_assets(id),    -- A5 whispered teaser (voice_cue); else region locked_cue
   status publish_status not null default 'draft',  -- 'retired' hides from the map, keeps replay
   …ts,
   check (not is_ending or tier = 'root')
@@ -239,7 +246,8 @@ create table revision_versions (
   narration_asset_id uuid not null references audio_assets(id),
   transcript text not null, vtt text,
   breath_points_ms int[] not null default '{}',    -- A5; silences ≥ 350 ms (editable)
-  swell_cues_ms int[] not null default '{}',       -- A5
+  swell_cues_ms int[] not null default '{}',       -- A5 / ADR 0009: music lift marks under narration
+  chord_asset_id uuid references audio_assets(id), -- SOUND-V2: version Fragment music (kind beacon); pack chordSha
   other_time_hint jsonb not null default '{}',     -- L10n, public: the Chronicles line advertising THIS version to a listener
                                                    -- who has heard only the other time window (ADR 0005 §4); required when
                                                    -- the revision has both Day and Night versions
@@ -270,6 +278,8 @@ create table ambience_layers (                     -- one sound family within a 
   time_window time_window not null,                -- Day or Night (required)
   gain_db_min numeric(4,1) not null default -18, gain_db_max numeric(4,1) not null default -10,
   pan_min numeric(3,2) not null default -0.8, pan_max numeric(3,2) not null default 0.8,
+  pan_mode text not null default 'range' check (pan_mode in ('range','sides')),  -- ADR 0009 accents: sides → ±pan_amount
+  pan_amount numeric(3,2) not null default 0.80 check (pan_amount between 0 and 1),
   pitch_cents_min int not null default -100, pitch_cents_max int not null default 100,
   mean_interval_s int, min_interval_s int,
   max_concurrent smallint not null default 2,
@@ -310,9 +320,9 @@ create table landcover_grids (
 
 create table ui_cues (
   id uuid pk, region_id uuid references regions(id),
-  key text not null check (key in ('hush_listen')),
+  key text not null check (key in ('hush_listen','locked_cue')),  -- Hush "Listen."; ADR 0008 locked line
   language lang not null default 'en',
-  asset_id uuid not null references audio_assets(id),
+  asset_id uuid not null references audio_assets(id),            -- voice_cue
   status publish_status not null default 'draft',
   …ts, unique nulls not distinct (region_id, key, language)
 );
@@ -356,7 +366,7 @@ create table music_cue_stems (
   …ts
 );
 ```
-All stems in a cue must have equal `duration_ms` and loop points (enforced at publish). At most **4 stems per cue** (failure `STEMS_OVER_MAX`). Per grove and time window, the base cue plus cues whose conditions use only `heardAll` must total ≤ **4** (failure `GROWTH_STEPS_OVER_MAX`). Music conditions no longer reference rings, crossroads or time windows (AUDIO_SPEC §4.2).
+All stems in a cue must have equal `duration_ms` and loop points (enforced at publish). At most **4 stems per cue** (failure `STEMS_OVER_MAX`). `GROWTH_STEPS_OVER_MAX` is retired (ADR 0008). Music conditions no longer reference rings, crossroads or time windows (AUDIO_SPEC §4.2).
 
 ---
 
@@ -584,6 +594,11 @@ Removed in v3: `fn_asset_is_playable` (rights), `fn_site_ok`, `fn_date_unexpired
 | `NO_TIME_HINT` | error | When a revision has both Day and Night versions, each version has an other-time hint (ADR 0005 §4) |
 | `NO_ROOT` | error | Every grove has at least one root fragment, so it has an opening for Embark |
 | `STEM_MISMATCH` | error | Cue stems differ in duration or loop points |
+| `CHORD_MISSING` | warning | An unlocked-capable fragment has no fragment music (`beacon_asset_id`) and no grove tier fallback (`grove_sound_cues`) |
+| `CHORD_WRONG_KIND` | error | A version `chord_asset_id` is set but the asset is not kind `beacon` |
+| `MUSIC_NOT_WHOLE_BARS` | warning | A grove with `tempo_bpm` has a stem or fragment-music asset whose duration is not a whole number of bars (±20 ms) |
+| `LOCKED_CUE_MISSING` | error | A region with standard fragments has no `ui_cues.locked_cue` (message: record the standard locked line and set it on the Hush page) |
+| `LOCKED_CUE_WRONG_KIND` | error | A `locked_cue` asset is not kind `voice_cue` |
 | `WILDLIFE_SPEAKER` | error | A layer with `wildlife_call=true` and `speaker_safe=true` is not allowed |
 | `CONDITION_SCHEMA` | error | Cue `conditions` and `state_gains` validate against zod |
 | `NO_START` | warning | No fragment in the grove is open from the start (every one has at least one prerequisite group, including groves whose only starts depend on other groves) |
@@ -595,6 +610,8 @@ Removed in v3: `fn_asset_is_playable` (rights), `fn_site_ok`, `fn_date_unexpired
 | `PACK_BUILD_FAILED` | error | A `rebuild_pack` job for this release exhausted its retries; set on `releases.last_check` by `run-jobs` (release-level, not a row checklist item) |
 
 Removed in v3: `NARRATION_RIGHTS`, `CONSENT_APP`, `SITE_APPROVAL`, `PROTECTED_NO_CODE` (→ `PHYSICAL_NO_CODE`), `OUTCOME_REF`.
+
+Retired by ADR 0008 / SOUND-V2 Part 2: `RESOLVE_MISSING`, `RESOLVE_DURATION`, `GROWTH_STEPS_OVER_MAX`.
 
 ---
 
@@ -608,6 +625,7 @@ Removed in v3: `NARRATION_RIGHTS`, `CONSENT_APP`, `SITE_APPROVAL`, `PROTECTED_NO
   grove: { id, name, premise, websiteUrl?, gatheringsUrl?,
            boundary: GeoJSON.MultiPolygon,   // derived: union of circles around the published, non-retired fragments (ADR 0006)
            allowsSpeakerWildlifeSounds: boolean, growthCueAssetSha?: string,
+           music?: { key?: string, tempoBpm?: number, meterBeats?: number },  // SOUND-V2 / ADR 0009; optional
            openingFragmentId: string,                                   // first root by story order
            journeys: { walk?: L10n, bike?: L10n, transit?: L10n } },     // Embark passages, all optional
   characters: [{ id, publicName, publicIntro /* back story */, portraitSha, portraitAlt, homeGroveId }],   // characters linked to this grove's fragments
@@ -626,7 +644,7 @@ Removed in v3: `NARRATION_RIGHTS`, `CONSENT_APP`, `SITE_APPROVAL`, `PROTECTED_NO
                 changeTeaser?,     // from the revision numbered contingencyRevisionNo (the latest contingency), even if
                                    // corrections followed it; omitted when contingencyRevisionNo = 1
                 versions: [{ lang, timeWindow: 'day'|'night', assetSha, durationMs, bytes, transcript, vtt?,
-                             otherTimeHint?, breathPointsMs?, swellCuesMs? }] }],
+                             otherTimeHint?, chordSha?, breathPointsMs?, swellCuesMs? }] }],
   questions: [{ id, text, anchorFragmentId?, anchorCharacterId?, requiresCompleted, opensAt, closesAt }],
   music: { cues: [{ id, zone?: GeoJSON.Polygon, useGroveBoundary: boolean, edgeFadeM?, timeWindow, priority, conditions,
                     minDwellS, crossfadeMs,
@@ -641,7 +659,7 @@ Removed in v3: `NARRATION_RIGHTS`, `CONSENT_APP`, `SITE_APPROVAL`, `PROTECTED_NO
 Fragments also optionally carry `beaconAssetSha?`, `resolveAssetSha?`, `teaserLockedAssetSha?`. Grove may carry `depthBloomTextureM?` (default 15 when omitted on device).
 
 ### 12.2 Region pack
-`public-media/packs/region/{region_id}/{version}.json`, zod `RegionPack` (`schema: 3`, M8): `timezone`, `sunReference: {lat, lng}`, `ambienceProfiles` with their layers (each with `timeWindow`) and asset shas — A5 optionally carries layer `months`, nesting months, gain/pan/pitch ranges, intervals, `noRepeatLast`, `crossfadeMs`, asset weights, and profile `density` — `landcover: {gridSha, h3Resolution, classes} | null`, region-wide `ambienceZones` and `musicZones`/cues not tied to a grove, `uiCues`, `chronicles`, `assets`. Profile and layer names are plain strings (staff-facing), as in SQL. Device parsers still accept legacy schema `2` (no `chronicles`).
+`public-media/packs/region/{region_id}/{version}.json`, zod `RegionPack` (`schema: 3`, M8): `timezone`, `sunReference: {lat, lng}`, `ambienceProfiles` with their layers (each with `timeWindow`) and asset shas — A5 optionally carries layer `months`, nesting months, gain/pan/pitch ranges, intervals, `noRepeatLast`, `crossfadeMs`, asset weights, and profile `density`; SOUND-V2 adds optional layer `panMode` (`range`|`sides`) and `panAmount` (0–1) — `landcover: {gridSha, h3Resolution, classes} | null`, region-wide `ambienceZones` and `musicZones`/cues not tied to a grove, `uiCues` (`hush_listen`, `locked_cue`), `chronicles`, `assets`. Profile and layer names are plain strings (staff-facing), as in SQL. Device parsers still accept legacy schema `2` (no `chronicles`).
 
 **`chronicles` (CHRONICLES_SPEC):** `{ characters: [{ id, publicName, cardDescription, portraitSha, portraitAlt, homeGroveId, leitmotifSha?, leitmotifDescription, highlights: [{ slot, fragmentId, groveId, title, teaser, retired }] }] }`, listing every carded character whose home grove is in the region, that is published and introduced by at least one published, non-retired fragment, in story order of its first introduction. Highlights whose fragment is **retired** stay with `retired: true`; draft and unpublished highlights are left out. Portrait and leitmotif assets join the pack's `assets`. A change to a character, a highlighted fragment (teaser / retire / unpublish), or an introducing fragment's link or status rebuilds the region pack. Grove packs drop `cardLine` from character links.
 

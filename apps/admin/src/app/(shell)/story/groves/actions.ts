@@ -111,6 +111,25 @@ export async function saveGrove(formData: FormData) {
     String(formData.get("gatherings_url") ?? "").trim() || null;
   const wildlife = formData.get("allows_speaker_wildlife_sounds") === "on";
   const slugInput = String(formData.get("slug") ?? "").trim();
+  const musicKey = String(formData.get("music_key") ?? "").trim() || null;
+  const tempoRaw = String(formData.get("tempo_bpm") ?? "").trim();
+  const meterRaw = String(formData.get("meter_beats") ?? "").trim();
+  let tempoBpm: number | null = null;
+  if (tempoRaw) {
+    const n = Number(tempoRaw);
+    if (!Number.isFinite(n) || n < 40 || n > 200) {
+      return serverActionError("tempo_bpm must be between 40 and 200");
+    }
+    tempoBpm = n;
+  }
+  let meterBeats = 4;
+  if (meterRaw) {
+    const n = Number(meterRaw);
+    if (!Number.isInteger(n) || n <= 0) {
+      return serverActionError("meter_beats must be a positive integer");
+    }
+    meterBeats = n;
+  }
 
   if (!regionId || !nameEn) return serverActionError("region and name required");
 
@@ -129,6 +148,9 @@ export async function saveGrove(formData: FormData) {
         gatherings_url: gatheringsUrl,
         allows_speaker_wildlife_sounds: wildlife,
         slug,
+        music_key: musicKey,
+        tempo_bpm: tempoBpm,
+        meter_beats: meterBeats,
       })
       .eq("id", id);
     if (error) return serverActionError(error.message);
@@ -148,6 +170,9 @@ export async function saveGrove(formData: FormData) {
       gatherings_url: gatheringsUrl,
       allows_speaker_wildlife_sounds: wildlife,
       slug,
+      music_key: musicKey,
+      tempo_bpm: tempoBpm,
+      meter_beats: meterBeats,
     })
     .select("id")
     .single();
@@ -187,8 +212,7 @@ export async function saveFragment(formData: FormData) {
     String(formData.get("indigeny_body") ?? "").trim() || null;
   const beaconAssetId =
     String(formData.get("beacon_asset_id") ?? "").trim() || null;
-  const resolveAssetId =
-    String(formData.get("resolve_asset_id") ?? "").trim() || null;
+  // resolve_asset_id authoring is hidden (ADR 0008); never clear existing rows.
   const teaserLockedAssetId =
     String(formData.get("teaser_locked_asset_id") ?? "").trim() || null;
 
@@ -246,7 +270,6 @@ export async function saveFragment(formData: FormData) {
         indigeny_world: indigenyWorld,
         indigeny_body: indigenyBody,
         beacon_asset_id: beaconAssetId,
-        resolve_asset_id: resolveAssetId,
         teaser_locked_asset_id: teaserLockedAssetId,
       })
       .eq("id", id);
@@ -285,7 +308,6 @@ export async function saveFragment(formData: FormData) {
       indigeny_world: indigenyWorld,
       indigeny_body: indigenyBody,
       beacon_asset_id: beaconAssetId,
-      resolve_asset_id: resolveAssetId,
       teaser_locked_asset_id: teaserLockedAssetId,
     })
     .select("id")

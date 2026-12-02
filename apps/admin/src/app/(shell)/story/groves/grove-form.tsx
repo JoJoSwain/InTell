@@ -27,6 +27,9 @@ export function GroveForm({
     website_url: string;
     gatherings_url: string;
     allows_speaker_wildlife_sounds: boolean;
+    music_key?: string | null;
+    tempo_bpm?: number | null;
+    meter_beats?: number | null;
   };
   canEdit: boolean;
   derivedShapeJson?: string;
@@ -117,6 +120,48 @@ export function GroveForm({
         />
         <span>Allows speaker wildlife sounds</span>
       </label>
+
+      <fieldset className="space-y-3 rounded-md border border-border p-4">
+        <legend className="px-1 text-sm font-medium">Grove music</legend>
+        <p className="text-xs text-textMuted">
+          Key, tempo and meter for fragment music and whole-bar loops (ADR 0009).
+        </p>
+        <label className="block text-sm">
+          <span className="text-textMuted">Key</span>
+          <input
+            name="music_key"
+            defaultValue={initial?.music_key ?? ""}
+            placeholder="D major"
+            aria-label="Grove music key"
+            className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
+          />
+        </label>
+        <label className="block text-sm">
+          <span className="text-textMuted">Tempo (BPM, 40–200)</span>
+          <input
+            name="tempo_bpm"
+            type="number"
+            min={40}
+            max={200}
+            step="any"
+            defaultValue={initial?.tempo_bpm ?? ""}
+            aria-label="Grove tempo BPM"
+            className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
+          />
+        </label>
+        <label className="block text-sm">
+          <span className="text-textMuted">Meter (beats per bar)</span>
+          <input
+            name="meter_beats"
+            type="number"
+            min={1}
+            step={1}
+            defaultValue={initial?.meter_beats ?? 4}
+            aria-label="Grove meter beats"
+            className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
+          />
+        </label>
+      </fieldset>
 
       {farPieceWarning ? (
         <p

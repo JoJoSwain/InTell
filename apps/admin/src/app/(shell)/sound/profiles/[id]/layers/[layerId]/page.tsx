@@ -133,7 +133,34 @@ export default async function AmbienceLayerPage({ params }: Props) {
           </div>
           <div className="grid grid-cols-2 gap-4">
             <label className="block text-sm">
-              <span className="text-textMuted">Pan min</span>
+              <span className="text-textMuted">Pan mode</span>
+              <select
+                name="pan_mode"
+                defaultValue={String(l.pan_mode ?? "range")}
+                aria-label="Pan mode"
+                className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
+              >
+                <option value="range">range</option>
+                <option value="sides">sides</option>
+              </select>
+            </label>
+            <label className="block text-sm">
+              <span className="text-textMuted">Pan amount (sides)</span>
+              <input
+                name="pan_amount"
+                type="number"
+                step="0.01"
+                min={0}
+                max={1}
+                defaultValue={String(l.pan_amount ?? 0.8)}
+                aria-label="Pan amount"
+                className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
+              />
+            </label>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <label className="block text-sm">
+              <span className="text-textMuted">Pan min (range)</span>
               <input
                 name="pan_min"
                 type="number"
@@ -144,7 +171,7 @@ export default async function AmbienceLayerPage({ params }: Props) {
               />
             </label>
             <label className="block text-sm">
-              <span className="text-textMuted">Pan max</span>
+              <span className="text-textMuted">Pan max (range)</span>
               <input
                 name="pan_max"
                 type="number"

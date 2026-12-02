@@ -42,7 +42,7 @@ describe("condition builder validation", () => {
     ).toBeNull();
   });
 
-  it("refuses more than 4 growth steps per grove+window", () => {
+  it("does not refuse >4 heardAll cues (GROWTH_STEPS_OVER_MAX retired)", () => {
     expect(
       validateMusicConditionAdmin(
         {},
@@ -51,7 +51,7 @@ describe("condition builder validation", () => {
           heardAllLengthsInWindow: [1, 2, 1, 2, 1],
         },
       ),
-    ).toMatch(/GROWTH_STEPS_OVER_MAX/);
+    ).toBeNull();
   });
 
   it("refuses negative minDepthM", () => {

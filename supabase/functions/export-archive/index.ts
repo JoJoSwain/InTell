@@ -47,6 +47,7 @@ function toManifestAssets(rows: AssetRefRow[]): ManifestAssetInput[] {
     media: a.media,
     isPublic: a.is_public,
     ext: a.ext,
+    ...(a.provenance != null ? { provenance: a.provenance } : {}),
   }));
 }
 
@@ -153,7 +154,7 @@ async function buildArchiveFiles(
   const { data: audioAssets, error: aErr } = await svc
     .from("audio_assets")
     .select(
-      "id, sha256, kind, staging_path, duration_ms, bytes, title, is_public, ext",
+      "id, sha256, kind, staging_path, duration_ms, bytes, title, is_public, ext, provenance",
     );
   if (aErr) throw new Error(aErr.message);
 
@@ -388,6 +389,7 @@ async function buildArchiveFiles(
       is_public: Boolean(a.is_public),
       ext: a.ext as string,
       media: "audio" as const,
+      provenance: (a as { provenance?: unknown }).provenance ?? undefined,
     })),
     ...(imageAssets ?? []).map((a) => ({
       id: a.id as string,

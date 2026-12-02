@@ -30,6 +30,8 @@ export type ManifestAssetInput = {
   media: "audio" | "image";
   isPublic: boolean;
   ext: string;
+  /** SOUND-V2 / ADR 0009 — audio only when set. */
+  provenance?: unknown;
 };
 
 export type SignedManifestAsset = ManifestAssetInput & {
@@ -285,6 +287,7 @@ export type AssetRefRow = {
   is_public: boolean;
   ext: string;
   media: "audio" | "image";
+  provenance?: unknown;
 };
 
 /**

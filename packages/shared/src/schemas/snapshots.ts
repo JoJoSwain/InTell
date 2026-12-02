@@ -42,6 +42,10 @@ export const GroveSnapshot = z
     growthCueAssetId: Uuid.nullable().optional(),
     growthCueAssetSha: Sha256.nullable().optional(),
     depthBloomTextureM: z.number().positive().optional(),
+    /** SOUND-V2 / ADR 0009 — optional grove music identity. */
+    musicKey: z.string().min(1).nullable().optional(),
+    tempoBpm: z.number().positive().nullable().optional(),
+    meterBeats: z.number().int().positive().optional(),
     status: PublishStatus,
     journeys: z
       .object({
@@ -176,6 +180,9 @@ export const AmbienceLayerSnapshot = z
     gainDbMax: z.number().optional(),
     panMin: z.number().optional(),
     panMax: z.number().optional(),
+    /** SOUND-V2 / ADR 0009 — accent sides vs range. */
+    panMode: z.enum(["range", "sides"]).optional(),
+    panAmount: z.number().min(0).max(1).optional(),
     pitchCentsMin: z.number().int().optional(),
     pitchCentsMax: z.number().int().optional(),
     meanIntervalS: z.number().nullable().optional(),

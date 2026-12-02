@@ -138,6 +138,7 @@ declare
   c_stem_br_layer_n_id     constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-0000000000a2';
 
   c_ui_cue_id              constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-0000000000a0';
+  c_ui_locked_cue_id       constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-0000000000a1';
 
   c_pg_f2_0                constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-0000000000b0';
   c_pg_f3_0                constant uuid := 'aaaaaaaa-bbbb-4ccc-8ddd-0000000000b1';
@@ -860,6 +861,13 @@ begin
     'en',
     c_asset_hush_id,
     'draft'
+  ), (
+    c_ui_locked_cue_id,
+    c_region_id,
+    'locked_cue',
+    'en',
+    c_asset_hush_id,
+    'draft'
   );
 
   insert into public.grove_sound_cues (id, grove_id, kind, asset_id) values
@@ -965,7 +973,8 @@ begin
     (c_release_published_id, 'music_cue', c_music_cue_br_night_id),
     (c_release_published_id, 'music_cue', c_music_cue_m7_day_id),
     (c_release_published_id, 'music_cue', c_music_cue_m7_night_id),
-    (c_release_published_id, 'ui_cue', c_ui_cue_id);
+    (c_release_published_id, 'ui_cue', c_ui_cue_id),
+    (c_release_published_id, 'ui_cue', c_ui_locked_cue_id);
 
   ---------------------------------------------------------------------------
   -- Publish commit (snapshots + queued rebuild_pack jobs)

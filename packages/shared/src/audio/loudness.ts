@@ -33,7 +33,7 @@ export const LOUDNESS_TARGETS: Readonly<Record<LoudnessAssetKind, number>> = {
   sfx_bed: -30,
   music_stem: -23,
   music_moment: -20,
-  beacon: -30,
+  beacon: -27,
   voice_cue: -18,
   growth_cue: -18,
 };
@@ -45,7 +45,7 @@ export const BITRATE_TARGETS: Readonly<Record<LoudnessAssetKind, number>> = {
   sfx_bed: 128,
   music_stem: 160,
   music_moment: 160,
-  beacon: 96,
+  beacon: 160,
   voice_cue: 96,
   growth_cue: 96,
 };

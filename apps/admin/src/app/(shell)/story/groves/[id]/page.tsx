@@ -50,7 +50,7 @@ export default async function GroveDetailPage({ params, searchParams }: Props) {
   const { data: grove } = await supabase
     .from("groves")
     .select(
-      "id, region_id, slug, name, premise, website_url, gatherings_url, allows_speaker_wildlife_sounds, status",
+      "id, region_id, slug, name, premise, website_url, gatherings_url, allows_speaker_wildlife_sounds, music_key, tempo_bpm, meter_beats, status",
     )
     .eq("id", id)
     .maybeSingle();
@@ -279,6 +279,10 @@ export default async function GroveDetailPage({ params, searchParams }: Props) {
               gatherings_url: grove.gatherings_url ?? "",
               allows_speaker_wildlife_sounds:
                 grove.allows_speaker_wildlife_sounds,
+              music_key: (grove as { music_key?: string | null }).music_key ?? null,
+              tempo_bpm: (grove as { tempo_bpm?: number | null }).tempo_bpm ?? null,
+              meter_beats:
+                (grove as { meter_beats?: number | null }).meter_beats ?? 4,
             }}
           />
         </div>

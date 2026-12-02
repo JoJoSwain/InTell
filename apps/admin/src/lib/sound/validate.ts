@@ -3,7 +3,7 @@ import {
   MUSIC_STEMS_PER_CUE_MAX,
   type MusicCondition,
 } from "@intell/shared";
-import { bedMonoRejectedMessage, growthStepCountHint } from "./helpers";
+import { bedMonoRejectedMessage } from "./helpers";
 
 /** Expected asset_kind for grove sound cue rows. */
 export function expectedKindForGroveCue(
@@ -103,10 +103,8 @@ export function validateMusicConditionAdmin(
     }
   }
 
-  const growthHint = growthStepCountHint(opts.heardAllLengthsInWindow);
-  if (growthHint.startsWith("GROWTH_STEPS_OVER_MAX")) {
-    return growthHint;
-  }
+  // GROWTH_STEPS_OVER_MAX retired with ADR 0008 — no longer blocks save.
+  void opts.heardAllLengthsInWindow;
   return null;
 }
 
