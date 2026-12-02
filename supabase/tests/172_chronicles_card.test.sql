@@ -140,9 +140,9 @@ select ok(
   'FIELD_NOTE_INCOMPLETE fires when quote set without fragment'
 );
 
--- FIELD_NOTE_NOT_FEATURED (frag2 features Keeper, not River)
+-- FIELD_NOTE_NOT_FEATURED (frag2 / …031 features Keeper only, not River)
 update public.characters
-   set card_quote_fragment_id = 'aaaaaaaa-bbbb-4ccc-8ddd-000000000032'
+   set card_quote_fragment_id = 'aaaaaaaa-bbbb-4ccc-8ddd-000000000031'
  where id = 'aaaaaaaa-bbbb-4ccc-8ddd-000000000020';
 
 select ok(
