@@ -24,10 +24,10 @@ Bar clock, Day/Night breath on **loop-group + chord gains** (not the music bus),
 | `apps/admin/.../simulate/harness.ts` | Simulator feeds `0` |
 | Briefs `A5`/`A6` docs | Spec notes only |
 
-## CI / tests (local, review fixes)
-- `@intell/shared` test **406**, lint/typecheck green
-- `@intell/mobile` test **236**, lint (warnings only) / typecheck green
-- `@intell/admin` lint/typecheck green
+## CI / tests (review fixes)
+- Local: shared **406**, mobile **236**, admin harness green; lint/typecheck green
+- PR **#75** CI green on `3727d86` (`check` + `db` + Vercel)
+- Extra: admin `harness.test.ts` Day/Night assertion advances through breath (shared behavior change)
 
 ## Code vs spec
 - Breath multiplies with the music bus (group/chord fades) so ducking/swell/Hush do not fight.
