@@ -227,18 +227,18 @@ describe("applyDirectorCommands (M7 layers)", () => {
     clearAudioBreadcrumbs();
   });
 
-  it("applies crossfadeBed, surroundings oneshot, startLoopGroup, and beacon", async () => {
+  it("applies crossfadeBed, surroundings oneshot, startLoopGroup, and chord", async () => {
     const engine = new FakeExploringEngine();
     engine.contextSampleRate = 48_000;
     const bedSha = "d".repeat(64);
     const oneshotSha = "e".repeat(64);
     const stemSha = "f".repeat(64);
-    const beaconSha = "1".repeat(64);
+    const chordSha = "1".repeat(64);
     const uris: Record<string, string> = {
       [bedSha]: "file:///tmp/bed.m4a",
       [oneshotSha]: "file:///tmp/accent.m4a",
       [stemSha]: "file:///tmp/stem.m4a",
-      [beaconSha]: "file:///tmp/beacon.m4a",
+      [chordSha]: "file:///tmp/chord.m4a",
     };
 
     await applyDirectorCommands(
@@ -278,12 +278,14 @@ describe("applyDirectorCommands (M7 layers)", () => {
           ],
         },
         {
-          type: "startBeacon",
-          id: "be1",
-          sha: beaconSha,
+          type: "startChord",
+          id: "chord-frag-1",
+          sha: chordSha,
           gainDb: -12,
-          pan: -0.5,
-          lowpassHz: 800,
+          p: 0.5,
+          tier: "branch",
+          distanceM: 40,
+          fadeMs: 4000,
         },
       ],
       {
@@ -297,8 +299,12 @@ describe("applyDirectorCommands (M7 layers)", () => {
     ]);
     expect(engine.oneshots.some((o) => o.bus === "surroundings")).toBe(true);
     expect(engine.loopStarts).toEqual([{ bus: "music", stemCount: 1 }]);
-    expect(engine.beacons).toEqual([{ id: "be1", sha: beaconSha }]);
+    expect(engine.chords).toEqual([{ id: "chord-frag-1", sha: chordSha }]);
     expect(engine.loadCalls.every((c) => c.sampleRate === 48_000)).toBe(true);
+    const crumbs = getAudioBreadcrumbs().map((c) => c.message);
+    expect(crumbs.some((m) => m.startsWith("chord start chord-fr tier=branch"))).toBe(
+      true,
+    );
   });
 
   it("breadcrumbs long beds above 120s", async () => {

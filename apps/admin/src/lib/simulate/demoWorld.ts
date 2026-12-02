@@ -90,6 +90,7 @@ export const DEMO_FRAGMENTS: SimFragment[] = [
     visibility: "standard",
     title: "Beginning",
     beaconAssetSha: "beacon-root-sha",
+    narrationShaByWindow: { day: "narration-root-day", night: "narration-root-night" },
   },
   {
     id: "frag-branch",
@@ -101,6 +102,10 @@ export const DEMO_FRAGMENTS: SimFragment[] = [
     title: "Buildings 1",
     beaconAssetSha: "beacon-branch-sha",
     resolveAssetSha: "resolve-branch-override-sha",
+    narrationShaByWindow: {
+      day: "narration-branch-day",
+      night: "narration-branch-night",
+    },
   },
   {
     id: "frag-leaf",
@@ -110,6 +115,7 @@ export const DEMO_FRAGMENTS: SimFragment[] = [
     tier: "leaf",
     visibility: "standard",
     title: "Parking Lot 1",
+    narrationShaByWindow: { day: "narration-leaf-day", night: "narration-leaf-night" },
   },
   {
     id: "frag-locked",

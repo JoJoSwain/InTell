@@ -43,6 +43,8 @@ export type SimFragment = {
   beaconAssetSha?: string | null;
   teaserLockedSha?: string | null;
   resolveAssetSha?: string | null;
+  /** Required for chord eligibility (SOUND-V2): unlocked + narratable in window. */
+  narrationShaByWindow?: Partial<Record<TimeWindow, string>>;
 };
 
 export type SimMusicCue = {
@@ -71,7 +73,7 @@ export type SimEvent =
   | { type: "wildlife_silenced"; silenced: boolean }
   | { type: "depth_bloom"; inside: boolean; depthM: number }
   | { type: "buffer"; tiers: ("root" | "branch" | "leaf")[] }
-  | { type: "beacon"; fragmentId: string | null; pan: number; gainDb: number }
+  | { type: "chord"; fragmentId: string | null; p: number; gainDb: number }
   | { type: "motif"; playSha?: string }
   | { type: "resolve"; kind: "asset" | "pause"; detail: string }
   | { type: "locked_teaser"; playSha?: string }
@@ -130,8 +132,7 @@ export type SimulatorHarnessState = {
   cueStartedAt: number | null;
   depthBloomInside: boolean;
   bufferTiers: ("root" | "branch" | "leaf")[];
-  currentBeaconId: string | null;
-  lastBeaconPan: number;
+  currentChordId: string | null;
   timeZone: string;
   events: SimEvent[];
   director: DirectorState;
@@ -183,6 +184,7 @@ function toDirectorWorld(world: SimulatorWorld): DirectorWorld {
       beaconSha: f.beaconAssetSha,
       teaserLockedSha: f.teaserLockedSha,
       resolveSha: f.resolveAssetSha,
+      narrationShaByWindow: f.narrationShaByWindow,
     })),
     musicCues: world.cues.map((c) => ({
       id: c.id,
@@ -250,8 +252,7 @@ function mirrorFromDirector(
     cueStartedAt: d.cueStartedAtMs,
     depthBloomInside: d.depthBloomInside,
     bufferTiers: [...d.bufferTiers],
-    currentBeaconId: d.currentBeaconId,
-    lastBeaconPan: d.lastBeaconPan,
+    currentChordId: d.currentChordId,
     completed: new Set(d.story.heard),
     activeOneshots: d.pendingAccents.length,
     events,
@@ -313,8 +314,7 @@ export function createHarnessState(
     cueStartedAt: null,
     depthBloomInside: false,
     bufferTiers: [],
-    currentBeaconId: null,
-    lastBeaconPan: 0,
+    currentChordId: null,
     timeZone,
     events: [],
     director,
@@ -726,19 +726,19 @@ export function simulatorTick(
     });
   }
 
-  const beacon = director.lastEmitted.beacon;
-  if (beacon) {
+  const chord = director.lastEmitted.chord;
+  if (chord) {
     events.push({
-      type: "beacon",
-      fragmentId: beacon.fragmentId,
-      pan: beacon.pan,
-      gainDb: beacon.gainDb,
+      type: "chord",
+      fragmentId: chord.fragmentId,
+      p: chord.p,
+      gainDb: chord.gainDb,
     });
   } else {
     events.push({
-      type: "beacon",
+      type: "chord",
       fragmentId: null,
-      pan: director.lastBeaconPan,
+      p: 0,
       gainDb: Number.NEGATIVE_INFINITY,
     });
   }
@@ -767,7 +767,7 @@ export function simulatorTick(
     { kind: "stem" as const, id: "s2" },
     { kind: "bed" as const, id: "b1" },
     { kind: "accent" as const, id: "a1" },
-    { kind: "beacon" as const, id: "be1" },
+    { kind: "chord" as const, id: "ch1" },
     { kind: "moment" as const, id: "m1" },
   ];
   const alloc = allocateVoices(requests, patch.crossfading === true);

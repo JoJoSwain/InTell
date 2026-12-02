@@ -67,7 +67,8 @@ A dark-to-light ramp, so the tiers stay distinct for every type of color vision.
 5. **The grove name,** top center, **only while the listener is inside a grove.** Tapping it opens the grove sheet: **Embark** (primary), then — while exploring — **Stop exploring** as a quieter secondary action (confirm first). When idle inside a grove whose auto-start is gated after a Stop, the sheet also shows **Start exploring here** (primary) for that same grove only.
 
 Everything else is transient:
-- **Recenter** appears only after the listener pans away from their location.
+- **Recenter** appears after the listener pans away from their location. After a north-up recenter it stays **armed** (still visible while centered) so a second tap can enter compass mode; a third tap, or a finger pan, returns to north-up. While compass mode is on, the button shows the compass state.
+- **Compass needle** (top right, under Settings; 32 pt glyph in a 44 pt tap target) appears for the whole time compass mode is on (including when heading is ~0°) and hides in north-up mode. Tapping it returns to north-up.
 - The Embark route bar, teaser pop-ups and the playing overlay appear only while in use.
 
 ### 2.2 Controls
@@ -94,6 +95,16 @@ The plan-drawing and blueprint styles (and the aerial option) are retired. The m
 - **Tilted:** default pitch **45°** (M5f spike confirmed; changing pitch must keep the current center and zoom).
 - Listeners can't change the pitch in v1 (`pitchEnabled` off). Recenter restores the default view (pitch 45° with the current center and zoom intent).
 - **3D buildings appear at zoom 17 and closer** (Google's rule). The default listener zoom is close enough that a Root's grove circle spans roughly 100–140 pt. JSON `customMapStyle` is enough — **no Map ID**.
+
+#### Compass mode (opt-in)
+- Off by default; never turns on by itself; not remembered across launches. `rotateEnabled` stays false — compass mode is the only way the map rotates.
+- **Enter:** Recenter once (north-up), then tap Recenter again while centered.
+- **Leave:** tap Recenter or the compass needle, or a **finger** pan (`onPanDrag` / `onRegionChangeComplete` with `isGesture === true`). Programmatic camera moves (heading updates, follow-me) must never exit compass mode. Heading and follow center go in **one** camera call.
+- While on: keep pitch **45°** and the current zoom; stay centered on the listener; map heading follows the phone.
+- **Smoothing:** ignore changes under **5°**; ease each turn over **~250 ms**; update at most **5 Hz**; shortest path around the wrap (359°→1° is 2°). Prefer true heading, else magnetic. If accuracy is 0, hold the last good heading; if accuracy stays 0 for more than **3 s** straight, accept readings anyway.
+- **Reduce Motion:** snap in **15°** steps, at most once per second, no easing.
+- Subscribe to heading only while compass mode is on, the home map is focused, and the app is active; stop in the background.
+- **Privacy:** heading is never stored, sent, or logged (same rule as coordinates).
 
 ### 3.2 Colors (Google map styling)
 

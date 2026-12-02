@@ -6,10 +6,14 @@
 export const MUSIC_GROWTH_STEPS_MAX = 4;
 export const MUSIC_STEMS_PER_CUE_MAX = 4;
 
-export const DEPTH_BLOOM_TEXTURE_M_DEFAULT = 15;
-/** Alias used by pack→world and mobile (Claude M7-A1: default 15 everywhere). */
+export const DEPTH_BLOOM_TEXTURE_M_DEFAULT = 20;
+/** Alias used by pack→world and mobile. */
 export const DEFAULT_DEPTH_BLOOM_TEXTURE_M = DEPTH_BLOOM_TEXTURE_M_DEFAULT;
 export const DEPTH_BLOOM_HYSTERESIS_M = 5;
+/** Stem gain ramp when a minDepthM rule enters/leaves (SOUND-V2). */
+export const STEM_DEPTH_RAMP_MS = 8_000;
+/** Default stem / state-gain ramp. */
+export const STEM_GAIN_RAMP_MS = 2_000;
 
 /** Default Hush quiet-interval minutes (A6 plan; not a DB field). */
 export const DEFAULT_HUSH_INTERVAL_MIN = 7;
@@ -28,11 +32,20 @@ export const ONESHOT_CONCURRENT_GLOBAL_MAX = 2;
 export const BED_DURATION_WARN_MS = 120_000;
 export const REGION_AMBIENCE_BUDGET_BYTES = 40 * 1024 * 1024;
 
+/** Fragment-chord start/stop crossfade (SOUND-V2 / ADR 0008). */
+export const CHORD_FADE_MS = 4_000;
+/** Gain updates while walking (~one fix interval). */
+export const CHORD_GAIN_RAMP_MS = 1_000;
+/** Switch only when another chord’s p is this much higher. */
+export const CHORD_SWITCH_HYSTERESIS_P = 0.1;
+
+/** @deprecated SOUND-V2 chords replace beacons; kept for old test imports. */
 export const BEACON_RANGE_M = 100;
+/** @deprecated */
 export const BEACON_TIER_NEAR_M = 10;
-/** Gain at the range edge (faint). */
+/** @deprecated */
 export const BEACON_GAIN_FAR_DB = -24;
-/** Gain at 0 m (still under narration). */
+/** @deprecated */
 export const BEACON_GAIN_NEAR_DB = -6;
 
 export const BREATH_SILENCE_MIN_MS = 350;
@@ -56,7 +69,10 @@ export const VOICE_SLOT_NARRATION = 1;
 export const VOICE_SLOT_STEMS = 4;
 export const VOICE_SLOT_BEDS = 2;
 export const VOICE_SLOT_ACCENTS = 2;
-export const VOICE_SLOT_BEACON = 1;
+/** Chord voice (2 while crossfading — budgeted as 1 steady). */
+export const VOICE_SLOT_CHORD = 1;
+/** @deprecated alias — SOUND-V2 */
+export const VOICE_SLOT_BEACON = VOICE_SLOT_CHORD;
 export const VOICE_SLOT_MOMENT = 1;
 export const VOICE_SLOT_SPARE = 1;
 export const VOICE_BUDGET_TOTAL =
@@ -64,14 +80,14 @@ export const VOICE_BUDGET_TOTAL =
   VOICE_SLOT_STEMS +
   VOICE_SLOT_BEDS +
   VOICE_SLOT_ACCENTS +
-  VOICE_SLOT_BEACON +
+  VOICE_SLOT_CHORD +
   VOICE_SLOT_MOMENT +
   VOICE_SLOT_SPARE;
 
 /** Shed order under stress (first shed first). */
 export const MIX_SHED_ORDER = [
   "accents",
-  "beacon",
+  "chord",
   "extraStems",
   "secondBed",
   "music",
@@ -79,4 +95,5 @@ export const MIX_SHED_ORDER = [
 
 export type MixShedLayer = (typeof MIX_SHED_ORDER)[number];
 
+/** @deprecated chords follow Music; setting ignored. */
 export const BEACONS_ENABLED_DEFAULT = true;

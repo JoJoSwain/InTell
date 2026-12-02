@@ -34,6 +34,8 @@ type Props = {
   onSelectMarker: (id: string) => void;
   onPressMap: () => void;
   onUserMoved: (away: boolean) => void;
+  /** Finger pan / gesture only — never for programmatic camera moves. */
+  onUserGesture?: () => void;
   onUserLocation: (point: { latitude: number; longitude: number }) => void;
   user: { latitude: number; longitude: number } | null;
 };
@@ -54,6 +56,7 @@ export function HomeMap(props: Props) {
     onSelectMarker,
     onPressMap,
     onUserMoved,
+    onUserGesture,
     onUserLocation,
     user,
     routeCoordinates = [],
@@ -152,9 +155,15 @@ export function HomeMap(props: Props) {
           longitude: coordinate.longitude,
         });
       }}
-      onRegionChangeComplete={(next) => {
+      onPanDrag={() => {
+        onUserGesture?.();
+      }}
+      onRegionChangeComplete={(next, details) => {
         setRegion(next);
         zoomRef.current = zoomFromLatitudeDelta(next.latitudeDelta);
+        if (details?.isGesture === true) {
+          onUserGesture?.();
+        }
         if (!user) {
           onUserMoved(false);
           return;
@@ -400,6 +409,8 @@ export function animateHomeCamera(
   map: MapView,
   center: { latitude: number; longitude: number },
   zoom = DEFAULT_MAP_ZOOM,
+  heading = 0,
+  durationMs = 250,
 ): void {
   map.animateCamera(
     cameraPitchOnly({
@@ -407,7 +418,8 @@ export function animateHomeCamera(
       longitude: center.longitude,
       zoom,
       pitch: DEFAULT_MAP_PITCH,
+      heading,
     }),
-    { duration: 250 },
+    { duration: durationMs },
   );
 }

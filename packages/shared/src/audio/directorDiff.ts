@@ -3,6 +3,11 @@
  */
 import type { AudioRoute, BusId, NowPlayingMeta } from "./AudioEngine";
 import type { DirectorCommand } from "./directorTypes";
+import {
+  CHORD_FADE_MS,
+  CHORD_GAIN_RAMP_MS,
+  STEM_GAIN_RAMP_MS,
+} from "./soundFeatures";
 
 export const GAIN_EPS_DB = 0.1;
 
@@ -35,19 +40,21 @@ export type TargetMix = {
       gainDb: number;
       loopStartMs: number;
       loopEndMs: number;
+      rampMs?: number;
     }[];
     crossfadeMs: number;
     edgeGain: number;
   };
   beds: TargetBed[];
   accentsPending: TargetAccent[];
-  beacon: null | {
+  chord: null | {
     id: string;
     fragmentId: string;
     sha: string;
     gainDb: number;
-    pan: number;
-    lowpassHz: number;
+    p: number;
+    tier: "root" | "branch" | "leaf";
+    distanceM: number;
   };
   narration: null | {
     id: string;
@@ -83,7 +90,7 @@ export function emptyTargetMix(route: AudioRoute = "headphones"): TargetMix {
     music: null,
     beds: [],
     accentsPending: [],
-    beacon: null,
+    chord: null,
     narration: null,
     moment: null,
     hushCue: null,
@@ -131,8 +138,8 @@ export function diffMix(
   if (prev.moment && (!next.moment || prev.moment.id !== next.moment.id)) {
     commands.push({ type: "stop", id: prev.moment.id, fadeMs: 100 });
   }
-  if (prev.beacon && (!next.beacon || prev.beacon.id !== next.beacon.id)) {
-    commands.push({ type: "stopBeacon", id: prev.beacon.id, fadeMs: 300 });
+  if (prev.chord && (!next.chord || prev.chord.id !== next.chord.id)) {
+    commands.push({ type: "stopChord", id: prev.chord.id, fadeMs: CHORD_FADE_MS });
   }
   if (prev.music && (!next.music || prev.music.groupId !== next.music.groupId)) {
     commands.push({ type: "stop", id: prev.music.groupId, fadeMs: prev.music.crossfadeMs || 500 });
@@ -193,7 +200,7 @@ export function diffMix(
             groupId: next.music!.groupId,
             index,
             gainDb: stem.gainDb,
-            rampMs: 2000,
+            rampMs: stem.rampMs ?? STEM_GAIN_RAMP_MS,
           });
         }
       });
@@ -239,27 +246,30 @@ export function diffMix(
     }
   }
 
-  if (next.beacon) {
-    if (!prev.beacon || prev.beacon.id !== next.beacon.id) {
+  if (next.chord) {
+    if (!prev.chord || prev.chord.id !== next.chord.id) {
       commands.push({
-        type: "startBeacon",
-        id: next.beacon.id,
-        sha: next.beacon.sha,
-        gainDb: next.beacon.gainDb,
-        pan: next.beacon.pan,
-        lowpassHz: next.beacon.lowpassHz,
+        type: "startChord",
+        id: next.chord.id,
+        sha: next.chord.sha,
+        gainDb: next.chord.gainDb,
+        p: next.chord.p,
+        tier: next.chord.tier,
+        distanceM: next.chord.distanceM,
+        fadeMs: CHORD_FADE_MS,
       });
     } else if (
-      gainChanged(prev.beacon.gainDb, next.beacon.gainDb) ||
-      Math.abs(prev.beacon.pan - next.beacon.pan) > 0.01 ||
-      prev.beacon.lowpassHz !== next.beacon.lowpassHz
+      gainChanged(prev.chord.gainDb, next.chord.gainDb) ||
+      Math.abs(prev.chord.p - next.chord.p) > 0.01 ||
+      prev.chord.distanceM !== next.chord.distanceM
     ) {
       commands.push({
-        type: "updateBeacon",
-        id: next.beacon.id,
-        gainDb: next.beacon.gainDb,
-        pan: next.beacon.pan,
-        lowpassHz: next.beacon.lowpassHz,
+        type: "updateChord",
+        id: next.chord.id,
+        gainDb: next.chord.gainDb,
+        p: next.chord.p,
+        distanceM: next.chord.distanceM,
+        rampMs: CHORD_GAIN_RAMP_MS,
       });
     }
   }

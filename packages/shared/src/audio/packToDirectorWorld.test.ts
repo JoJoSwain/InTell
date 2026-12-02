@@ -5,7 +5,10 @@ import {
   DEFAULT_DEPTH_BLOOM_TEXTURE_M,
   DEFAULT_HUSH_INTERVAL_MIN,
 } from "./soundFeatures";
-import { packToDirectorWorld } from "./packToDirectorWorld";
+import {
+  directorFragmentVisibility,
+  packToDirectorWorld,
+} from "./packToDirectorWorld";
 
 const sha =
   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -209,5 +212,27 @@ describe("packToDirectorWorld", () => {
     expect(world.landcoverCells).toHaveLength(7);
     expect(world.landcoverCells[0]).toBe("41");
     expect(world.classToProfile.get("41")).toBe("forest");
+  });
+
+  it("marks fragments not in unlockedIds as locked (including pack-physical)", () => {
+    expect(directorFragmentVisibility("physical", false)).toBe("locked");
+    expect(directorFragmentVisibility("physical", true)).toBe("physical");
+    const physicalGrove = {
+      ...grove,
+      fragments: [
+        {
+          ...grove.fragments[0]!,
+          visibility: "physical" as const,
+        },
+      ],
+    };
+    const locked = packToDirectorWorld(physicalGrove, region, {
+      unlockedIds: new Set(),
+    });
+    expect(locked.fragments[0]?.visibility).toBe("locked");
+    const unlocked = packToDirectorWorld(physicalGrove, region, {
+      unlockedIds: new Set([fragId]),
+    });
+    expect(unlocked.fragments[0]?.visibility).toBe("physical");
   });
 });

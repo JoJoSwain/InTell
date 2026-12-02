@@ -23,6 +23,7 @@ import {
   type SessionState,
   type StoryState,
   type TimeWindow,
+  unlockedFragmentIds,
 } from "@intell/shared";
 import type { SqlDriver } from "../db/driver";
 import {
@@ -244,6 +245,12 @@ export class ExploringRuntime {
     const listener = this.lastFixPoint
       ? { lat: this.lastFixPoint.lat, lng: this.lastFixPoint.lng }
       : null;
+    const unlockedIds = unlockedFragmentIds(
+      this.packed.world.fragments,
+      this.packed.world.externalPrerequisites,
+      this.packed.world.completions,
+      this.packed.world.unlocks,
+    );
     const req: M7WorldRequest = {
       packed: this.packed,
       groveId,
@@ -252,6 +259,7 @@ export class ExploringRuntime {
       narrationDecodeHz,
       listener,
       landcoverUri,
+      unlockedIds,
     };
     try {
       return await this.m7World.getWorld(req);
@@ -262,6 +270,7 @@ export class ExploringRuntime {
         this.packed,
         groveId,
         narrationDecodeHz,
+        unlockedIds,
       );
     }
   }
@@ -1196,6 +1205,10 @@ export class ExploringRuntime {
       )
     ) {
       await this.reloadPacksNow();
+      // Rebuild director world with new unlocks so chords unlock mid-session.
+      if (this.session.phase === "exploring" && !this.endingSession) {
+        await this.feedDirectorLocationNow(event.at);
+      }
     }
   }
 

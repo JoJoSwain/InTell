@@ -140,6 +140,7 @@ export {
   markerState,
   memberSatisfied,
   pickVersion,
+  unlockedFragmentIds,
   unlocksToWrite,
   type CompletionRow,
   type ExternalPrerequisite,
@@ -280,6 +281,7 @@ export {
   selectMusicCue,
   selectMusicCueDeferred,
   stemGainDb,
+  stemGainInfo,
   type MusicCueInput,
   type MusicStemInput,
   type MusicStoryState,
@@ -313,6 +315,16 @@ export {
   type ThresholdMotifState,
 } from "./audio/thresholdMotif";
 export { beaconMix, chooseBeacon } from "./audio/beacon";
+export {
+  chordProximityP,
+  chordGainDbFromP,
+  chordMix,
+  chordVoiceId,
+  chooseChord,
+  resolveChordSha,
+  type ChordCandidate,
+  type ChordTier,
+} from "./audio/chord";
 export {
   accentAllowed,
   backSkipMs,

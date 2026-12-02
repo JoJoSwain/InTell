@@ -56,17 +56,19 @@ export function poolBreathOpacity(
   return 0.75 - 0.3 * dip;
 }
 
-/** Camera update that changes pitch only — keeps center and zoom. */
+/** Camera update that changes pitch (and optional heading) — keeps center and zoom. */
 export function cameraPitchOnly(args: {
   latitude: number;
   longitude: number;
   zoom: number;
   pitch?: number;
+  /** Compass mode only; north-up is 0. Never log this value. */
+  heading?: number;
 }): { center: { latitude: number; longitude: number }; pitch: number; heading: number; zoom: number } {
   return {
     center: { latitude: args.latitude, longitude: args.longitude },
     pitch: args.pitch ?? DEFAULT_MAP_PITCH,
-    heading: 0,
+    heading: args.heading ?? 0,
     zoom: args.zoom,
   };
 }

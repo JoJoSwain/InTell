@@ -209,6 +209,8 @@ function makePackSchemas(mode: PackObjMode) {
                   transcript: z.string().min(1),
                   vtt: z.string().optional(),
                   otherTimeHint: L10n.optional(),
+                  /** Version chord (SOUND-V2); Part 2 fills. Additive. */
+                  chordSha: Sha256.optional(),
                   breathPointsMs: z
                     .array(z.number().int().nonnegative())
                     .optional(),

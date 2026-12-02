@@ -6,7 +6,6 @@ import { dataLayer } from "../../src/runtime/dataLayer";
 import { useExploringRuntime } from "../../src/session/ExploringProvider";
 import {
   ACCESSIBLE_TRIGGER_KEY,
-  BEACONS_ENABLED_KEY,
   CHIME_ON_KEY,
   HUSH_ON_KEY,
   LOCATION_AVAILABLE_KEY,
@@ -30,7 +29,6 @@ export default function SettingsHome() {
   const [preference, setPreference] = useState<AppearancePreference>("story");
   const [accessible, setAccessible] = useState(false);
   const [locationOn, setLocationOn] = useState(true);
-  const [beacons, setBeacons] = useState(true);
   const [hushOn, setHushOn] = useState(true);
   const [chimeOn, setChimeOn] = useState(false);
   const [musicDb, setMusicDb] = useState(0);
@@ -45,7 +43,6 @@ export default function SettingsHome() {
         const appearance = parseAppearance(await getKv(db, APPEARANCE_KEY));
         const a = parseBoolKv(await getKv(db, ACCESSIBLE_TRIGGER_KEY), false);
         const loc = parseBoolKv(await getKv(db, LOCATION_AVAILABLE_KEY), true);
-        const b = parseBoolKv(await getKv(db, BEACONS_ENABLED_KEY), true);
         const hush = parseBoolKv(await getKv(db, HUSH_ON_KEY), true);
         const chime = parseBoolKv(await getKv(db, CHIME_ON_KEY), false);
         const music = parseGainDbKv(await getKv(db, MUSIC_GAIN_DB_KEY), 0);
@@ -57,7 +54,6 @@ export default function SettingsHome() {
         setPreference(appearance);
         setAccessible(a);
         setLocationOn(loc);
-        setBeacons(b);
         setHushOn(hush);
         setChimeOn(chime);
         setMusicDb(music);
@@ -184,11 +180,6 @@ export default function SettingsHome() {
           onPress={() => void toggle(CHIME_ON_KEY, !chimeOn, setChimeOn)}
         />
       ) : null}
-      <Choice
-        label={strings.beaconsPref}
-        selected={beacons}
-        onPress={() => void toggle(BEACONS_ENABLED_KEY, !beacons, setBeacons)}
-      />
 
       <Text maxFontSizeMultiplier={2} style={[styles.body, { color: palette.textMuted }]}>
         {strings.settingsLater}

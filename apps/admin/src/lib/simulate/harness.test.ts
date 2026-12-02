@@ -204,21 +204,25 @@ describe("A5 features — Simulator", () => {
     expect(motifs).toHaveLength(1);
   });
 
-  it("beacon choice and pan", () => {
+  it("chord choice and proximity gain", () => {
     const { world, state: s0 } = start();
     let state = simulatorTick(s0, world, {
       lat: DEMO_ORIGIN.lat,
       lng: DEMO_ORIGIN.lng,
       route: "headphones",
-      beaconsEnabled: true,
     });
-    const beacon = lastEvent(state, "beacon")!;
-    expect(beacon.fragmentId).toBeTruthy();
-    expect(Number.isFinite(beacon.pan)).toBe(true);
-    expect(beacon.gainDb).toBeGreaterThan(Number.NEGATIVE_INFINITY);
+    const chord = lastEvent(state, "chord")!;
+    expect(chord.fragmentId).toBeTruthy();
+    expect(chord.p).toBeGreaterThanOrEqual(0);
+    expect(chord.p).toBeLessThanOrEqual(1);
+    expect(chord.gainDb).toBeGreaterThan(Number.NEGATIVE_INFINITY);
 
-    state = simulatorTick(state, world, { beaconsEnabled: false });
-    expect(lastEvent(state, "beacon")!.fragmentId).toBeNull();
+    // Far from every fragment circle → no chord
+    state = simulatorTick(state, world, {
+      lat: DEMO_ORIGIN.lat + 0.05,
+      lng: DEMO_ORIGIN.lng + 0.05,
+    });
+    expect(lastEvent(state, "chord")!.fragmentId).toBeNull();
   });
 
   it("accents only in breath gaps", () => {

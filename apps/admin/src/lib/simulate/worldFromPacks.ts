@@ -92,6 +92,9 @@ export function worldFromPacks(
     beaconAssetSha: f.beaconSha ?? null,
     teaserLockedSha: f.teaserLockedSha ?? null,
     resolveAssetSha: f.resolveSha ?? null,
+    narrationShaByWindow: f.narrationShaByWindow
+      ? { ...f.narrationShaByWindow }
+      : undefined,
   }));
 
   const cues: SimMusicCue[] = director.musicCues.map((c) => ({

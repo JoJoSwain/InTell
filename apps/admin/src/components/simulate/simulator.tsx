@@ -162,7 +162,7 @@ export function ListeningSimulator({
     );
   }, [state.route]);
 
-  // Play motif / resolve / teaser / beacon when those events appear
+  // Play motif / resolve / teaser / chord when those events appear
   useEffect(() => {
     const motif = lastEvent(state, "motif");
     if (motif?.playSha) void playSha(motif.playSha, "moment");
@@ -170,10 +170,10 @@ export function ListeningSimulator({
     if (resolve?.kind === "asset") void playSha(resolve.detail, "moment");
     const teaser = lastEvent(state, "locked_teaser");
     if (teaser?.playSha) void playSha(teaser.playSha, "ui");
-    const beaconEv = lastEvent(state, "beacon");
-    if (beaconEv?.fragmentId) {
-      const frag = world.fragments.find((f) => f.id === beaconEv.fragmentId);
-      void playSha(frag?.beaconAssetSha, "ui");
+    const chordEv = lastEvent(state, "chord");
+    if (chordEv?.fragmentId) {
+      const frag = world.fragments.find((f) => f.id === chordEv.fragmentId);
+      void playSha(frag?.beaconAssetSha, "music");
     }
     // Only react to the latest event batch length as a cheap signal
     // eslint-disable-next-line react-hooks/exhaustive-deps -- event-driven
@@ -206,7 +206,7 @@ export function ListeningSimulator({
 
   const weights = lastEvent(state, "profile_weights")?.weights ?? [];
   const cue = lastEvent(state, "music_cue");
-  const beacon = lastEvent(state, "beacon");
+  const chord = lastEvent(state, "chord");
   const depth = lastEvent(state, "depth_bloom");
   const buffers = lastEvent(state, "buffer");
   const hush = lastEvent(state, "hush");
@@ -465,10 +465,10 @@ export function ListeningSimulator({
             {(buffers?.tiers ?? []).join(", ") || "—"}
           </p>
           <p>
-            <span className="text-textMuted">Beacon: </span>
-            {beacon?.fragmentId ?? "—"} · pan {beacon?.pan?.toFixed(2) ?? "—"} ·{" "}
-            {beacon && Number.isFinite(beacon.gainDb)
-              ? `${beacon.gainDb.toFixed(1)} dB`
+            <span className="text-textMuted">Chord: </span>
+            {chord?.fragmentId ?? "—"} · p {chord?.p?.toFixed(2) ?? "—"} ·{" "}
+            {chord && Number.isFinite(chord.gainDb)
+              ? `${chord.gainDb.toFixed(1)} dB`
               : "silent"}
           </p>
           <p>

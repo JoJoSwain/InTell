@@ -107,7 +107,7 @@ function hadResolve(
 }
 
 describe("director Farmington walk", () => {
-  it("one resolve after each natural completion; voice/beacon/motif/suspend invariants", () => {
+  it("one resolve after each natural completion; voice/chord/motif/suspend invariants", () => {
     const gpx = parseGpx(readFileSync(GPX_PATH, "utf8"));
     expect(gpx.length).toBeGreaterThan(100);
     const t0 = gpx[0]!.t;
@@ -122,7 +122,7 @@ describe("director Farmington walk", () => {
 
     let motifPlays = 0;
     let maxVoices = 0;
-    let maxBeacons = 0;
+    let maxChords = 0;
     let accentWhileNarrating = 0;
     const completions = ["f1", "f2", "f3"] as const;
     const resolveByCompletion: Record<string, boolean> = {
@@ -259,7 +259,7 @@ describe("director Farmington walk", () => {
       );
       director = r.state;
       maxVoices = Math.max(maxVoices, director.activeVoiceIds.length);
-      maxBeacons = Math.max(maxBeacons, director.lastEmitted.beacon ? 1 : 0);
+      maxChords = Math.max(maxChords, director.lastEmitted.chord ? 1 : 0);
     }
 
     {
@@ -281,13 +281,13 @@ describe("director Farmington walk", () => {
             c.type === "playNarration" ||
             c.type === "playOneShot" ||
             c.type === "startLoopGroup" ||
-            c.type === "startBeacon",
+            c.type === "startChord",
         ),
       ).toBe(false);
     }
 
     expect(maxVoices).toBeLessThanOrEqual(12);
-    expect(maxBeacons).toBeLessThanOrEqual(1);
+    expect(maxChords).toBeLessThanOrEqual(1);
     expect(motifPlays).toBeLessThanOrEqual(1);
     expect(accentWhileNarrating).toBe(0);
     expect(resolveByCompletion.f1).toBe(true);
