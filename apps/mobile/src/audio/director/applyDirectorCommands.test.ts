@@ -298,13 +298,141 @@ describe("applyDirectorCommands (M7 layers)", () => {
       { toSha: bedSha, bus: "surroundings" },
     ]);
     expect(engine.oneshots.some((o) => o.bus === "surroundings")).toBe(true);
-    expect(engine.loopStarts).toEqual([{ bus: "music", stemCount: 1 }]);
-    expect(engine.chords).toEqual([{ id: "chord-frag-1", sha: chordSha }]);
+    expect(engine.loopStarts).toEqual([
+      { bus: "music", stemCount: 1, id: "music1#1" },
+    ]);
+    expect(engine.chords).toEqual([
+      { id: "chord-frag-1#1", sha: chordSha, logicalId: "chord-frag-1" },
+    ]);
     expect(engine.loadCalls.every((c) => c.sampleRate === 48_000)).toBe(true);
     const crumbs = getAudioBreadcrumbs().map((c) => c.message);
     expect(crumbs.some((m) => m.startsWith("chord start chord-fr tier=branch"))).toBe(
       true,
     );
+  });
+
+  it("out-and-back within 4s chord fade: two incarnations, no cmd-fail", async () => {
+    const engine = new FakeExploringEngine();
+    engine.contextSampleRate = 48_000;
+    const chordSha = "3".repeat(64);
+    const logical = "chord:frag:dab44f1b";
+    const deps = {
+      engine: engine as never,
+      resolveUri: () => "file:///tmp/chord.m4a",
+    };
+
+    await applyDirectorCommands(
+      [
+        {
+          type: "startChord",
+          id: logical,
+          sha: chordSha,
+          gainDb: -12,
+          p: 0.8,
+          tier: "root",
+          distanceM: 10,
+          fadeMs: 4000,
+        },
+      ],
+      deps,
+    );
+    const firstId = engine.chords[0]!.id;
+    expect(firstId).toBe(`${logical}#1`);
+
+    // Step out: 4 s fade begins; instance stays fading.
+    await applyDirectorCommands(
+      [{ type: "stopChord", id: logical, fadeMs: 4000, whenSec: 10 }],
+      deps,
+    );
+    expect(engine.stops[0]?.id).toBe(firstId);
+    expect(engine.fadingInstances.has(firstId)).toBe(true);
+
+    // Step back in within the fade — new incarnation must coexist.
+    await applyDirectorCommands(
+      [
+        {
+          type: "startChord",
+          id: logical,
+          sha: chordSha,
+          gainDb: -6,
+          p: 1,
+          tier: "root",
+          distanceM: 5,
+          fadeMs: 4000,
+          whenSec: 11,
+        },
+      ],
+      deps,
+    );
+    expect(engine.chords.map((c) => c.id)).toEqual([
+      `${logical}#1`,
+      `${logical}#2`,
+    ]);
+    expect(engine.cmdFails).toEqual([]);
+    expect(engine.liveInstances.has(`${logical}#2`)).toBe(true);
+    expect(engine.fadingInstances.has(firstId)).toBe(true);
+
+    engine.releaseFading(firstId);
+    expect(engine.cmdFails).toEqual([]);
+  });
+
+  it("remount during scheduled breath fade-out: loop incarnations, no cmd-fail", async () => {
+    const engine = new FakeExploringEngine();
+    engine.contextSampleRate = 48_000;
+    const stemSha = "4".repeat(64);
+    const logical = "music:cccccccc-dddd-4eee-8fff-000000000830";
+    const deps = {
+      engine: engine as never,
+      resolveUri: () => "file:///tmp/stem.m4a",
+    };
+    const stem = {
+      sha: stemSha,
+      gainDb: 0,
+      loopStartMs: 0,
+      loopEndMs: 8000,
+    };
+
+    let voices = new Map();
+    voices = await applyDirectorCommands(
+      [
+        {
+          type: "startLoopGroup",
+          id: logical,
+          bus: "music",
+          stems: [stem],
+        },
+      ],
+      deps,
+      voices,
+    );
+    const firstGroup = voices.get(logical) as { id: string; stemCount: number };
+    expect(firstGroup.id).toBe(`${logical}#1`);
+
+    // Same batch as director breath emit: scheduled stop of #1 + start of #2.
+    voices = await applyDirectorCommands(
+      [
+        { type: "stop", id: logical, fadeMs: 0, whenSec: 6 },
+        {
+          type: "startLoopGroup",
+          id: logical,
+          bus: "music",
+          stems: [stem],
+          whenSec: 8,
+          fadeInMs: 6000,
+        },
+      ],
+      deps,
+      voices,
+    );
+    expect(engine.loopStarts.map((l) => l.id)).toEqual([
+      `${logical}#1`,
+      `${logical}#2`,
+    ]);
+    expect(engine.stops[0]?.id).toBe(`${logical}#1`);
+    expect(engine.cmdFails).toEqual([]);
+    expect(voices.get(logical)?.id).toBe(`${logical}#2`);
+    expect(engine.fadingInstances.has(`${logical}#1`)).toBe(true);
+    expect(engine.liveInstances.has(`${logical}#2`)).toBe(true);
   });
 
   it("breadcrumbs long beds above 120s", async () => {

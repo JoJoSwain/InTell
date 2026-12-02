@@ -1,6 +1,7 @@
 import { PackIndexEntry } from "@intell/shared";
 import {
   installableGrovesFromIndex,
+  missingGrovesFromIndex,
   needsGroveInstall,
 } from "./emptyState";
 import { formatBytes } from "./formatBytes";
@@ -65,6 +66,39 @@ test("installableGrovesFromIndex lists groves by name", () => {
   const list = installableGrovesFromIndex([a, region, b]);
   expect(list.map((g) => g.name)).toEqual(["Aspen", "Cedar"]);
   expect(list[0]?.bytesTotal).toBe(800_000);
+});
+
+test("missingGrovesFromIndex omits installed grove packs", () => {
+  const a = PackIndexEntry.parse({
+    scope: "grove",
+    id: "aaaaaaaa-bbbb-4ccc-8ddd-000000000001",
+    version: 1,
+    manifestPath: "g/a/manifest.json",
+    manifestSha256: "a".repeat(64),
+    bytesTotal: 1_500_000,
+    name: { en: "Cedar" },
+    bbox: [-112, 40, -111, 41],
+  });
+  const b = PackIndexEntry.parse({
+    scope: "grove",
+    id: "aaaaaaaa-bbbb-4ccc-8ddd-000000000002",
+    version: 1,
+    manifestPath: "g/b/manifest.json",
+    manifestSha256: "b".repeat(64),
+    bytesTotal: 800_000,
+    name: { en: "Aspen" },
+    bbox: [-112, 40, -111, 41],
+  });
+  const missing = missingGrovesFromIndex([a, b], [
+    {
+      scope: "grove",
+      id: a.id,
+      version: 1,
+      manifest_json: "{}",
+      installed_at: "",
+    },
+  ]);
+  expect(missing.map((g) => g.name)).toEqual(["Aspen"]);
 });
 
 test("formatBytes", () => {

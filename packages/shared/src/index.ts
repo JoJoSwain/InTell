@@ -434,6 +434,12 @@ export {
   type VoiceKind,
   type VoiceLedgerStats,
 } from "./audio/voiceLedger";
+export {
+  logicalVoiceId,
+  mintVoiceIncarnation,
+  nextIncarnationSeq,
+  type VoiceIncarnation,
+} from "./audio/voiceIncarnation";
 
 export {
   audioFormatOffTarget,

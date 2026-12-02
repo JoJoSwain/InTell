@@ -31,6 +31,7 @@
 import { z } from "zod";
 import { AFTERGLOW_MS } from "../audio/DuckingPolicy";
 import type { StoryState } from "../audio/music";
+import { GROVE_SWITCH_HYSTERESIS_M } from "../audio/soundFeatures";
 import {
   distanceInsideMeters,
   distanceMeters,
@@ -661,6 +662,17 @@ function emitPlay(
     heardOlderEpoch(f, world.completions) && !completedEpoch(f, world.completions)
       ? metaOf(world, fragmentId).changeTeaser
       : undefined;
+
+  // Story owns music context: force active grove to the fragment's grove
+  // (bypass location hysteresis) so stems/chords match the narration.
+  let next = state;
+  if (f.groveId && f.groveId !== next.currentGroveId) {
+    const groveIds = next.groveIds.includes(f.groveId)
+      ? next.groveIds
+      : [...next.groveIds, f.groveId];
+    next = noteGroveCurrent({ ...next, groveIds }, f.groveId, effects);
+  }
+
   effects.push({
     type: "play",
     fragmentId,
@@ -676,13 +688,13 @@ function emitPlay(
     props: { trigger: via, time_window: version.timeWindow },
     refs: {
       fragmentId,
-      ...(state.sessionId ? { sessionId: state.sessionId } : {}),
+      ...(next.sessionId ? { sessionId: next.sessionId } : {}),
       ...(f.groveId ? { groveId: f.groveId } : {}),
       ...(meta.revisionId ? { revisionId: meta.revisionId } : {}),
     },
   });
   return {
-    ...state,
+    ...next,
     playing: {
       fragmentId,
       revisionNo,
@@ -803,9 +815,28 @@ function updateContainingGroves(
     groveIds,
     lastInsideGroveAt: at,
   };
-  const deepest = containing[0]!.id;
-  if (deepest !== next.currentGroveId) {
-    next = noteGroveCurrent(next, deepest, effects);
+
+  const deepest = containing[0]!;
+  const currentId = next.currentGroveId;
+  const currentStillInside =
+    currentId != null && containing.some((c) => c.id === currentId);
+
+  let nextGroveId = deepest.id;
+  if (currentStillInside && currentId) {
+    const currentDepth =
+      containing.find((c) => c.id === currentId)?.depth ?? 0;
+    // Hysteresis: stay on the active grove until another is clearly deeper.
+    if (deepest.id !== currentId) {
+      if (deepest.depth < currentDepth + GROVE_SWITCH_HYSTERESIS_M) {
+        nextGroveId = currentId;
+      }
+    } else {
+      nextGroveId = currentId;
+    }
+  }
+
+  if (nextGroveId !== next.currentGroveId) {
+    next = noteGroveCurrent(next, nextGroveId, effects);
   }
   return next;
 }

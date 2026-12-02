@@ -32,8 +32,22 @@ export class VoiceLedger {
   private missedEnded = 0;
 
   create(id: string, kind: VoiceKind, expectedEndSec: number | null): void {
-    if (this.entries.has(id)) {
-      throw new Error(`VoiceLedger: duplicate create for id ${id}`);
+    const existing = this.entries.get(id);
+    if (existing) {
+      // Live id must stay unique. A released id may be reincarnated (same
+      // stable logical key after stop) — preferred path is unique incarnation
+      // ids in the engine; this keeps balance if a released key is reused.
+      if (!existing.released) {
+        throw new Error(`VoiceLedger: duplicate create for id ${id}`);
+      }
+      this.entries.set(id, {
+        kind,
+        startSec: null,
+        expectedEndSec,
+        released: false,
+      });
+      this.created += 1;
+      return;
     }
     this.entries.set(id, {
       kind,

@@ -536,9 +536,14 @@ export async function applyDirectorCommands(
         case "stopChord": {
           const stopChord =
             deps.engine.stopChord ?? deps.engine.stopBeacon?.bind(deps.engine);
+          // Prefer the stored incarnation handle so a remount can coexist
+          // while this instance finishes its fade (Part 3 whenSec / 4 s).
+          const existing = next.get(command.id);
+          const instanceId =
+            existing && "id" in existing ? existing.id : command.id;
           stopChord?.call(
             deps.engine,
-            command.id,
+            instanceId,
             command.fadeMs ?? CHORD_FADE_MS,
             command.whenSec,
           );

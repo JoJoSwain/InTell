@@ -10,7 +10,13 @@ import type {
   NowPlayingMeta,
   VoiceHandle,
 } from "@intell/shared";
-import { BUS_DEFAULT_DB } from "@intell/shared";
+import {
+  BUS_DEFAULT_DB,
+  VoiceLedger,
+  mintVoiceIncarnation,
+  nextIncarnationSeq,
+  logicalVoiceId,
+} from "@intell/shared";
 import type { AudioSessionController } from "../audio/session/AudioSessionController";
 import type { ExploringEngine, VoiceEndedEvent } from "./enginePort";
 
@@ -441,10 +447,20 @@ export class FakeExploringEngine implements ExploringEngine {
   /** Test log of bed crossfades. */
   bedCrossfades: { toSha: string; bus: BusId }[] = [];
   /** Test log of loop group starts. */
-  loopStarts: { bus: BusId; stemCount: number }[] = [];
+  loopStarts: { bus: BusId; stemCount: number; id: string }[] = [];
   /** Test log of chords (SOUND-V2). */
-  chords: { id: string; sha: string }[] = [];
+  chords: { id: string; sha: string; logicalId: string }[] = [];
   oneshots: { sha: string; bus: BusId }[] = [];
+  /** Test log of stops (loop / chord instance ids). */
+  stops: { id: string; kind: "loop" | "chord"; whenSec?: number }[] = [];
+  /** Live instances (incarnation ids) — fading ones stay until releaseFading. */
+  liveInstances = new Set<string>();
+  /** Instances scheduled to fade (still in ledger until released). */
+  fadingInstances = new Set<string>();
+  readonly voiceLedger = new VoiceLedger();
+  private incarnationCounters = new Map<string, number>();
+  private logicalCurrent = new Map<string, string>();
+  cmdFails: string[] = [];
 
   startLoopGroup(
     bus: BusId = "music",
@@ -456,10 +472,32 @@ export class FakeExploringEngine implements ExploringEngine {
     }[] = [],
     opts?: { whenSec?: number; fadeInMs?: number; id?: string },
   ): LoopGroupHandle {
-    this.loopStarts.push({ bus, stemCount: stems.length });
-    void opts;
+    const logicalId = opts?.id ?? `loop-${this.loopStarts.length + 1}`;
+    const incarnation = mintVoiceIncarnation(
+      logicalId,
+      nextIncarnationSeq(this.incarnationCounters, logicalId),
+    );
+    try {
+      for (let i = 0; i < Math.max(stems.length, 1); i += 1) {
+        const stemId = incarnation.stemId(i);
+        this.voiceLedger.create(stemId, "stem", null);
+        this.voiceLedger.markStarted(stemId, opts?.whenSec ?? 0);
+        this.liveInstances.add(stemId);
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      this.cmdFails.push(`startLoopGroup ${msg}`);
+      throw e;
+    }
+    this.logicalCurrent.set(logicalId, incarnation.id);
+    this.liveInstances.add(incarnation.id);
+    this.loopStarts.push({
+      bus,
+      stemCount: stems.length,
+      id: incarnation.id,
+    });
     return {
-      id: opts?.id ?? `loop-${this.loopStarts.length}`,
+      id: incarnation.id,
       stemCount: stems.length,
     };
   }
@@ -516,19 +554,66 @@ export class FakeExploringEngine implements ExploringEngine {
 
   startChord(
     h: BufferHandle,
-    p: { id?: string; gainDb: number; fadeMs?: number },
+    p: { id?: string; gainDb: number; fadeMs?: number; whenSec?: number },
   ): VoiceHandle {
-    const id = p.id ?? `chord-${this.chords.length + 1}`;
-    this.chords.push({ id, sha: h.sha });
-    return { id };
+    const logicalId = p.id ?? `chord-${this.chords.length + 1}`;
+    const incarnation = mintVoiceIncarnation(
+      logicalId,
+      nextIncarnationSeq(this.incarnationCounters, logicalId),
+    );
+    try {
+      this.voiceLedger.create(incarnation.id, "oneshot", null);
+      this.voiceLedger.markStarted(incarnation.id, p.whenSec ?? 0);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      this.cmdFails.push(`startChord ${msg}`);
+      throw e;
+    }
+    this.logicalCurrent.set(logicalId, incarnation.id);
+    this.liveInstances.add(incarnation.id);
+    this.chords.push({ id: incarnation.id, sha: h.sha, logicalId });
+    return { id: incarnation.id };
   }
 
   updateChord(_id: string, _p: { gainDb: number; rampMs?: number }): void {
     // no-op
   }
 
-  stopChord(_id: string, _fadeMs: number, _whenSec?: number): void {
-    // no-op
+  stopChord(id: string, _fadeMs: number, whenSec?: number): void {
+    const instanceId =
+      this.liveInstances.has(id) || this.fadingInstances.has(id)
+        ? id
+        : (this.logicalCurrent.get(logicalVoiceId(id)) ?? id);
+    this.stops.push({ id: instanceId, kind: "chord", whenSec });
+    this.liveInstances.delete(instanceId);
+    this.fadingInstances.add(instanceId);
+    const logical = logicalVoiceId(id);
+    if (this.logicalCurrent.get(logical) === instanceId) {
+      this.logicalCurrent.delete(logical);
+    }
+    try {
+      this.voiceLedger.setExpectedEnd(instanceId, (whenSec ?? 0) + 4);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      this.cmdFails.push(`stopChord ${msg}`);
+    }
+  }
+
+  /** Finish a fading instance (simulates onEnded after fade). */
+  releaseFading(instanceId: string): void {
+    this.fadingInstances.delete(instanceId);
+    this.voiceLedger.markReleased(instanceId);
+    const logical = logicalVoiceId(instanceId);
+    const seqMatch = instanceId.match(/#(\d+)$/);
+    const seq = seqMatch?.[1];
+    if (seq) {
+      for (let i = 0; i < 8; i += 1) {
+        const stemId = `${logical}-stem-${i}#${seq}`;
+        this.fadingInstances.delete(stemId);
+        this.liveInstances.delete(stemId);
+        this.voiceLedger.markReleased(stemId);
+      }
+    }
   }
 
   /** @deprecated SOUND-V2 */
@@ -552,8 +637,44 @@ export class FakeExploringEngine implements ExploringEngine {
     this.stopChord(id, fadeMs);
   }
 
-  stop(): void {
-    // no-op
+  stop(
+    target?: VoiceHandle | LoopGroupHandle,
+    _fadeMs?: number,
+    whenSec?: number,
+  ): void {
+    if (!target || typeof target === "string") return;
+    const instanceId = target.id;
+    this.stops.push({
+      id: instanceId,
+      kind: "stemCount" in target ? "loop" : "chord",
+      whenSec,
+    });
+    this.liveInstances.delete(instanceId);
+    this.fadingInstances.add(instanceId);
+    const logical = logicalVoiceId(instanceId);
+    if (this.logicalCurrent.get(logical) === instanceId) {
+      this.logicalCurrent.delete(logical);
+    }
+    if ("stemCount" in target) {
+      for (let i = 0; i < target.stemCount; i += 1) {
+        const stemId = `${logical}-stem-${i}#${instanceId.split("#").pop()}`;
+        this.liveInstances.delete(stemId);
+        this.fadingInstances.add(stemId);
+        try {
+          this.voiceLedger.setExpectedEnd(stemId, (whenSec ?? 0) + 1);
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          this.cmdFails.push(`stop ${msg}`);
+        }
+      }
+    } else {
+      try {
+        this.voiceLedger.setExpectedEnd(instanceId, (whenSec ?? 0) + 1);
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        this.cmdFails.push(`stop ${msg}`);
+      }
+    }
   }
 
   async stopAll(fadeMs: number): Promise<void> {

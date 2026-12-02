@@ -63,6 +63,8 @@ export const strings = {
   emptyStateRefresh: "Try again",
   emptyStateInstall: "Install",
   emptyStateInstallFailed: "Couldn't install that grove. Try again.",
+  missingGrovesTitle: "More places",
+  missingGrovesBody: "A new grove is ready to install.",
   recenter: "Recenter on your location",
   enterCompass: "Turn on compass mode",
   exitCompass: "Return map to north up",

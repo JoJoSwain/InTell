@@ -18,6 +18,7 @@ import {
   pointInPolygon,
   resumePointMs,
   shortestTurnDeg,
+  storyStateOf,
   type AudioRoute,
   type DirectorSessionEffect,
   type DirectorSettings,
@@ -426,6 +427,18 @@ export class ExploringRuntime {
     }
 
     await this.dispatchWindowIfNeeded(Date.now(), true);
+
+    // Cold start mid-session: rebind grove tracking for walk crumbs / director
+    // without re-firing analytics grove_entered (enteredCurrentGroveIds persists).
+    if (this.session.phase === "exploring" && this.session.currentGroveId) {
+      pushAudioBreadcrumb("sessionResumed");
+      const groveId = this.session.currentGroveId;
+      pushAudioBreadcrumb(`groveEntered ${tail8(groveId)}`);
+      if (this.packed) {
+        const story = storyStateOf(this.session, this.packed.world);
+        await this.directorSessionEffect({ type: "groveEntered", groveId }, story);
+      }
+    }
 
     // C1: resume while exploring — restart the session clock
     if (this.session.phase === "exploring") {
