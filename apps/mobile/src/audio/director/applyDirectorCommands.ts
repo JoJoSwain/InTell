@@ -62,6 +62,7 @@ export type SoundV2Engine = {
     groupId: string,
     p: { peakPan: number; settleMs: number },
   ) => void;
+  cancelScheduledLoopGroup?: (id: string) => void;
   startLoopGroup: (
     bus: Parameters<AudioEngine["startLoopGroup"]>[0],
     stems: Parameters<AudioEngine["startLoopGroup"]>[1],
@@ -422,6 +423,10 @@ export async function applyDirectorCommands(
         case "cancelSwells":
           deps.engine.cancelSwells?.();
           break;
+        case "cancelScheduledLoopGroup":
+          deps.engine.cancelScheduledLoopGroup?.(command.id);
+          next.delete(command.id);
+          break;
         case "kickFoundationWobble":
           if (
             foundationWobbleAllowed({
@@ -544,7 +549,13 @@ export async function applyDirectorCommands(
         case "stop": {
           const voice = next.get(command.id);
           if (voice) {
-            deps.engine.stop(voice, command.fadeMs);
+            (
+              deps.engine.stop as (
+                t: VoiceHandle | LoopGroupHandle,
+                fadeMs: number,
+                whenSec?: number,
+              ) => void
+            )(voice, command.fadeMs, command.whenSec);
             next.delete(command.id);
           }
           breadcrumbApplied(command);

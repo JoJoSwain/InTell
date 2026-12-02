@@ -20,7 +20,6 @@ import {
 import { accentAllowed, resumePointMs } from "./breath";
 import { nextBarBoundarySec } from "./barClock";
 import { breathStep } from "./dayNightBreath";
-import { foundationWobbleKick } from "./foundationWobble";
 import { chooseChord, chordMix, chordVoiceId, resolveChordSha } from "./chord";
 import {
   AFTERGLOW_MS,
@@ -56,6 +55,7 @@ import { scheduleSwells } from "./swellSchedule";
 import {
   DAYNIGHT_FADE_IN_MS,
   DAYNIGHT_FADE_OUT_MS,
+  DAYNIGHT_REST_MS,
   STEM_DEPTH_RAMP_MS,
   STEM_GAIN_RAMP_MS,
 } from "./soundFeatures";
@@ -108,11 +108,6 @@ function makeRng(state: DirectorState): { rng: SeededRng; used: () => number } {
 function usableSha(state: DirectorState, sha: string | null | undefined): boolean {
   if (!sha) return false;
   return !state.failedShas.includes(sha);
-}
-
-function shortestTurnDeg(from: number, to: number): number {
-  const d = ((to - from) % 360 + 540) % 360;
-  return d - 180;
 }
 
 function chordBarWhenSec(state: DirectorState, world: DirectorWorld): number {
@@ -658,28 +653,113 @@ function evaluateContinuous(
   next.breath = breathResult.breath;
   next.musicWindow = breathResult.musicWindow;
 
-  if (breathResult.scheduleFadeOut && next.musicGroupId) {
-    extras.push({
-      type: "setLoopGroupGain",
-      groupId: next.musicGroupId,
-      gainDb: Number.NEGATIVE_INFINITY,
-      rampMs: DAYNIGHT_FADE_OUT_MS,
-    });
+  if (breathResult.cancelScheduledStart) {
+    if (next.pendingBreathStartId) {
+      extras.push({
+        type: "cancelScheduledLoopGroup",
+        id: next.pendingBreathStartId,
+      });
+      next.pendingBreathStartId = null;
+    }
+    if (next.musicGroupId) {
+      extras.push({
+        type: "setLoopGroupGain",
+        groupId: next.musicGroupId,
+        gainDb: 0,
+        rampMs: 200,
+      });
+    }
+  }
+
+  if (breathResult.scheduleFadeOut) {
+    const fadeOutStart =
+      breathResult.fadeOutStartSec ?? next.audioClockSec;
+    const newCueStart =
+      breathResult.newCueStartSec ??
+      fadeOutStart +
+        DAYNIGHT_FADE_OUT_MS / 1000 +
+        DAYNIGHT_REST_MS / 1000;
+    const oldGroupId = next.musicGroupId;
+    if (oldGroupId) {
+      extras.push({
+        type: "setLoopGroupGain",
+        groupId: oldGroupId,
+        gainDb: Number.NEGATIVE_INFINITY,
+        rampMs: DAYNIGHT_FADE_OUT_MS,
+      });
+      extras.push({
+        type: "stop",
+        id: oldGroupId,
+        fadeMs: 0,
+        whenSec: fadeOutStart + DAYNIGHT_FADE_OUT_MS / 1000,
+      });
+    }
     const chordInMix = state.lastEmitted.chord;
     if (chordInMix) {
       extras.push({
         type: "stopChord",
         id: chordInMix.id,
         fadeMs: DAYNIGHT_FADE_OUT_MS,
+        whenSec: fadeOutStart,
       });
     }
+
+    // Pre-schedule the new cue on the audio clock (hearing must not wait on ticks).
+    const targetWindow =
+      next.breath.targetWindow ?? next.timeWindow;
+    const targetStory: StoryState = {
+      ...next.story,
+      timeWindow: targetWindow,
+    };
+    const incoming = selectMusicCue({
+      cues: world.musicCues,
+      point: next.point,
+      story: targetStory,
+      current: null,
+      now: new Date(next.wallAtMs),
+    });
+    if (incoming.cue) {
+      const newGroupId = `music:${incoming.cue.id}`;
+      const stems = incoming.cue.stems
+        .filter((s) => usableSha(next, s.assetSha))
+        .map((s) => {
+          const info = stemGainInfo(s, targetStory);
+          return {
+            sha: s.assetSha,
+            gainDb: info.gainDb,
+            loopStartMs: 0,
+            loopEndMs: 0,
+          };
+        });
+      if (stems.length > 0) {
+        extras.push({
+          type: "startLoopGroup",
+          id: newGroupId,
+          bus: "music",
+          stems,
+          whenSec: newCueStart,
+          fadeInMs: DAYNIGHT_FADE_IN_MS,
+        });
+        next.pendingBreathStartId = newGroupId;
+      }
+    }
   }
+
   if (breathResult.hushSwapNow) {
     next.musicLoopAnchorSec = null;
     next.crossfading = false;
+    next.pendingBreathStartId = null;
   }
   if (breathResult.scheduleFadeIn && breathResult.newCueStartSec != null) {
     next.musicLoopAnchorSec = breathResult.newCueStartSec;
+    if (next.pendingBreathStartId) {
+      const cueId = next.pendingBreathStartId.replace(/^music:/, "");
+      next.currentCueId = cueId;
+      next.musicGroupId = next.pendingBreathStartId;
+      next.cueStartedAtMs = next.wallAtMs;
+      next.pendingBreathStartId = null;
+      next.crossfading = false;
+    }
   }
 
   const musicStory: StoryState = {
@@ -715,18 +795,14 @@ function evaluateContinuous(
       !breathBlocksCueChange || breathResult.scheduleFadeIn;
     if (allowCueChange && cueResult.cue.id !== next.currentCueId) {
       // First start is not a crossfade — accents/chord may play.
-      next.crossfading =
-        next.currentCueId != null && cueResult.crossfadeMs > 0;
-      next.currentCueId = cueResult.cue.id;
-      next.cueStartedAtMs = next.wallAtMs;
-      if (breathResult.scheduleFadeIn) {
-        next.crossfading = false;
+      // During breath fade-in, currentCueId was already set from pendingBreathStartId.
+      if (!breathResult.scheduleFadeIn) {
+        next.crossfading =
+          next.currentCueId != null && cueResult.crossfadeMs > 0;
+        next.currentCueId = cueResult.cue.id;
+        next.cueStartedAtMs = next.wallAtMs;
       }
     } else if (!allowCueChange && next.currentCueId) {
-      const held = world.musicCues.find((c) => c.id === next.currentCueId);
-      if (held) {
-        next.musicEdgeGain = cueResult.edgeGain;
-      }
       next.crossfading = false;
     } else {
       next.crossfading = false;
@@ -970,7 +1046,38 @@ function emit(
 
   const budgeted = applyVoiceBudget(mix, state.crossfading);
   mix = budgeted.mix;
-  let commands = [...diffMix(prevEmitted, mix), ...extra, ...extras];
+  // Day/Night breath already scheduled stop/start on the audio clock at fade-out.
+  // On fade-in bookkeeping, currentCueId flips — don't remount via diffMix.
+  let diffPrev = prevEmitted;
+  if (
+    state.breath.phase === "fadingIn" &&
+    mix.music &&
+    prevEmitted.music &&
+    prevEmitted.music.groupId !== mix.music.groupId
+  ) {
+    diffPrev = { ...prevEmitted, music: mix.music };
+  }
+  let commands = [...diffMix(diffPrev, mix), ...extra, ...extras];
+  // Prefer extras' scheduled stop/start over any immediate duplicates from diff.
+  const scheduledStopIds = new Set(
+    extras.filter((c) => c.type === "stop").map((c) => c.id),
+  );
+  const scheduledStartIds = new Set(
+    extras
+      .filter((c) => c.type === "startLoopGroup")
+      .map((c) => c.id),
+  );
+  if (scheduledStopIds.size > 0 || scheduledStartIds.size > 0) {
+    const fromExtras = new Set(extras);
+    commands = commands.filter((c) => {
+      if (fromExtras.has(c)) return true;
+      if (c.type === "stop" && scheduledStopIds.has(c.id)) return false;
+      if (c.type === "startLoopGroup" && scheduledStartIds.has(c.id)) {
+        return false;
+      }
+      return true;
+    });
+  }
 
   const hushActive =
     state.hush.phase === "fadingOut" ||
@@ -1005,7 +1112,6 @@ function emit(
       swellCuesMs,
       narrationStartSec: state.audioClockSec,
       fromPositionMs: state.narration.positionMs,
-      userMusicGainDb: state.settings.busGainDb.music ?? 0,
       narrationActive: true,
     });
     if (segments.length > 0) {
@@ -1051,8 +1157,7 @@ export function directorStep(
         },
       };
       break;
-    case "location": {
-      const prevCourse = state.courseDeg;
+    case "location":
       next = {
         ...next,
         point: { ...input.point },
@@ -1062,25 +1167,7 @@ export function directorStep(
         timeWindow: input.timeWindow,
         insideGrove: input.insideGrove,
       };
-      if (
-        prevCourse != null &&
-        input.courseDeg != null &&
-        next.musicGroupId
-      ) {
-        const kick = foundationWobbleKick(
-          shortestTurnDeg(prevCourse, input.courseDeg),
-        );
-        if (kick) {
-          extras.push({
-            type: "kickFoundationWobble",
-            groupId: next.musicGroupId,
-            peakPan: kick.peakPan,
-            settleMs: kick.settleMs,
-          });
-        }
-      }
       break;
-    }
     case "settings":
       next = {
         ...next,

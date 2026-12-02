@@ -347,11 +347,13 @@ export {
 export {
   foundationWobbleAllowed,
   foundationWobbleKick,
+  foundationWobblePanCurve,
+  shortestTurnDeg,
   type FoundationWobbleKick,
 } from "./audio/foundationWobble";
 export {
   scheduleSwells,
-  swellBusLevels,
+  swellLiftDb,
   type SwellSegment,
 } from "./audio/swellSchedule";
 export {

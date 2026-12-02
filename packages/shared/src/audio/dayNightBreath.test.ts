@@ -100,14 +100,14 @@ describe("dayNightBreath", () => {
     const fadeOutStart = 0;
     const newStart =
       fadeOutStart + DAYNIGHT_FADE_OUT_MS / 1000 + DAYNIGHT_REST_MS / 1000;
-  let breath = {
-    ...initialBreathState(),
-    phase: "resting" as const,
-    targetWindow: "night" as const,
-    fadeOutStartSec: fadeOutStart,
-    newCueStartSec: newStart,
-    phaseStartedAtMs: 0,
-  };
+    let breath = {
+      ...initialBreathState(),
+      phase: "resting" as const,
+      targetWindow: "night" as const,
+      fadeOutStartSec: fadeOutStart,
+      newCueStartSec: newStart,
+      phaseStartedAtMs: 0,
+    };
     const before = breathStep({
       breath,
       musicWindow: "day",
@@ -145,5 +145,31 @@ describe("dayNightBreath", () => {
       wallAtMs: 3000,
     });
     expect(done.breath.phase).toBe("idle");
+  });
+
+  it("cancels a pre-scheduled start when the window flips back", () => {
+    const fade = breathStep({
+      breath: initialBreathState(),
+      musicWindow: "day",
+      timeWindow: "night",
+      narrationPlaying: false,
+      afterglowActive: false,
+      hush: hushIdle,
+      audioSec: 10,
+      wallAtMs: 10_000,
+    });
+    expect(fade.scheduleFadeOut).toBe(true);
+    const back = breathStep({
+      breath: fade.breath,
+      musicWindow: "day",
+      timeWindow: "day",
+      narrationPlaying: false,
+      afterglowActive: false,
+      hush: hushIdle,
+      audioSec: 12,
+      wallAtMs: 12_000,
+    });
+    expect(back.cancelScheduledStart).toBe(true);
+    expect(back.breath.phase).toBe("idle");
   });
 });

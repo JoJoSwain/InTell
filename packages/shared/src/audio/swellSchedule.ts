@@ -1,6 +1,7 @@
 /**
  * Narration swell points (SOUND-V2 Part 3 / ADR 0009).
- * Pure schedule math — engine applies AudioParam automation on the music bus.
+ * Pure schedule math — engine applies automation on a dedicated swell GainNode
+ * (unity normally), never on the music-bus ducking node.
  */
 
 import {
@@ -9,7 +10,7 @@ import {
   SWELL_LIFT_DB,
   SWELL_RELEASE_MS,
 } from "./soundFeatures";
-import { BUS_DEFAULT_DB, DUCK_AMOUNT_DB } from "./DuckingPolicy";
+import { DUCK_AMOUNT_DB } from "./DuckingPolicy";
 
 export type SwellSegment = {
   /** Narration mark (ms from start of version). */
@@ -19,26 +20,18 @@ export type SwellSegment = {
   attackMs: number;
   holdMs: number;
   releaseMs: number;
-  /** Absolute music-bus target during the hold (dB). */
-  peakDb: number;
-  /** Music-bus level before the swell (ducked, with user offset). */
-  baseDb: number;
-  /** Cap (unducked music + user offset). */
-  unduckedDb: number;
+  /**
+   * Relative lift on the swell GainNode (dB above unity).
+   * `min(SWELL_LIFT_DB, current duck amount)` so the audible bus never exceeds unducked.
+   */
+  liftDb: number;
 };
 
-/**
- * Music bus dB with duck + user slider; swell lifts from ducked toward unducked.
- */
-export function swellBusLevels(input: {
-  userMusicGainDb: number;
-  narrationActive: boolean;
-}): { baseDb: number; unduckedDb: number; peakDb: number } {
-  const unduckedDb = BUS_DEFAULT_DB.music + input.userMusicGainDb;
-  const duck = input.narrationActive ? (DUCK_AMOUNT_DB.music ?? 0) : 0;
-  const baseDb = unduckedDb + duck;
-  const peakDb = Math.min(unduckedDb, baseDb + SWELL_LIFT_DB);
-  return { baseDb, unduckedDb, peakDb };
+/** Lift capped by how much ducking is in effect (never above unducked). */
+export function swellLiftDb(narrationActive: boolean): number {
+  if (!narrationActive) return 0;
+  const duckAmount = Math.abs(DUCK_AMOUNT_DB.music ?? 0);
+  return Math.min(SWELL_LIFT_DB, duckAmount);
 }
 
 /**
@@ -49,14 +42,10 @@ export function scheduleSwells(input: {
   swellCuesMs: readonly number[];
   narrationStartSec: number;
   fromPositionMs: number;
-  userMusicGainDb: number;
   narrationActive?: boolean;
 }): SwellSegment[] {
-  const levels = swellBusLevels({
-    userMusicGainDb: input.userMusicGainDb,
-    narrationActive: input.narrationActive !== false,
-  });
-  if (!(levels.peakDb > levels.baseDb)) return [];
+  const liftDb = swellLiftDb(input.narrationActive !== false);
+  if (!(liftDb > 0)) return [];
 
   const out: SwellSegment[] = [];
   for (const markMs of input.swellCuesMs) {
@@ -67,9 +56,7 @@ export function scheduleSwells(input: {
       attackMs: SWELL_ATTACK_MS,
       holdMs: SWELL_HOLD_MS,
       releaseMs: SWELL_RELEASE_MS,
-      peakDb: levels.peakDb,
-      baseDb: levels.baseDb,
-      unduckedDb: levels.unduckedDb,
+      liftDb,
     });
   }
   return out;

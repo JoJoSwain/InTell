@@ -138,6 +138,8 @@ export type DirectorState = {
   breath: BreathState;
   /** Active `music:*` loop group id for group-gain commands. */
   musicGroupId: string | null;
+  /** Pre-scheduled Day/Night startLoopGroup id (cancel if window flips back). */
+  pendingBreathStartId: string | null;
   insideGrove: boolean;
   story: StoryState;
   queuedFragment: boolean;
@@ -315,7 +317,9 @@ export type DirectorCommand =
       peakPan: number;
       settleMs: number;
     }
-  | { type: "stop"; id: string; fadeMs: number }
+  | { type: "stop"; id: string; fadeMs: number; whenSec?: number }
+  /** Cancel a startLoopGroup that has not yet reached its whenSec. */
+  | { type: "cancelScheduledLoopGroup"; id: string }
   | { type: "suspend" }
   | { type: "resume" };
 
@@ -390,6 +394,7 @@ export function initialDirectorState(opts: {
     musicLoopAnchorSec: null,
     breath: initialBreathState(),
     musicGroupId: null,
+    pendingBreathStartId: null,
     insideGrove: false,
     story: emptyStory("day"),
     queuedFragment: false,
@@ -589,6 +594,7 @@ const DirectorStateSchema = z.object({
     })
     .optional(),
   musicGroupId: z.string().nullable().optional(),
+  pendingBreathStartId: z.string().nullable().optional(),
   insideGrove: z.boolean(),
   story: z.object({
     groveId: z.string().optional(),
@@ -657,6 +663,7 @@ export function parseDirectorState(raw: unknown): DirectorState {
     musicLoopAnchorSec: parsed.musicLoopAnchorSec ?? null,
     breath: parsed.breath ?? initialBreathState(),
     musicGroupId: parsed.musicGroupId ?? null,
+    pendingBreathStartId: parsed.pendingBreathStartId ?? null,
     story: {
       ...parsed.story,
       heard: new Set(parsed.story.heard),

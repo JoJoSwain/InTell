@@ -24,6 +24,7 @@ import {
 } from "./oneshotSchedule";
 import {
   CHORD_FADE_MS,
+  DAYNIGHT_FADE_IN_MS,
   DAYNIGHT_FADE_OUT_MS,
   DAYNIGHT_REST_MS,
   MIX_RECOVER_STEP_MS,
@@ -828,6 +829,74 @@ describe("6. chord lifecycle", () => {
       expect(start.whenSec).toBeDefined();
       expect(start.whenSec).toBeGreaterThanOrEqual(1 + breathOut);
     }
+  });
+
+  it("pre-schedules music stop+start at fade-out; hearing does not need ticks", () => {
+    const point = { lat: 40.961, lng: -111.929 };
+    const dayNightWorld = world({
+      musicCues: [
+        {
+          id: "cue-day",
+          timeWindow: "day",
+          priority: 50,
+          conditions: {},
+          minDwellS: 0,
+          crossfadeMs: 1000,
+          boundary: zone.boundary,
+          edgeFadeM: 60,
+          stems: [{ assetSha: "stem-a", gainDb: 0, stateGains: [] }],
+        },
+        {
+          id: "cue-night",
+          timeWindow: "night",
+          priority: 50,
+          conditions: {},
+          minDwellS: 0,
+          crossfadeMs: 1000,
+          boundary: zone.boundary,
+          edgeFadeM: 60,
+          stems: [{ assetSha: "stem-night", gainDb: 0, stateGains: [] }],
+        },
+      ],
+    });
+    const { state: dayState } = boot({ point, world: dayNightWorld });
+    expect(dayState.currentCueId).toBe("cue-day");
+
+    const fadeAt = 2;
+    const { state: fading, commands: outCmds } = step(dayState, dayNightWorld, {
+      type: "location",
+      point,
+      courseDeg: null,
+      depthM: 12,
+      month: 6,
+      timeWindow: "night",
+      insideGrove: true,
+      audioSec: fadeAt,
+      wallAtMs: T0 + fadeAt * 1000,
+    });
+    expect(fading.breath.phase).toBe("fadingOut");
+    expect(fading.pendingBreathStartId).toBe("music:cue-night");
+    const stopOld = outCmds.find(
+      (c) => c.type === "stop" && c.id === "music:cue-day",
+    );
+    expect(stopOld).toMatchObject({
+      type: "stop",
+      id: "music:cue-day",
+      whenSec: fadeAt + DAYNIGHT_FADE_OUT_MS / 1000,
+    });
+    const startNew = outCmds.find(
+      (c) => c.type === "startLoopGroup" && c.id === "music:cue-night",
+    );
+    expect(startNew).toMatchObject({
+      type: "startLoopGroup",
+      id: "music:cue-night",
+      whenSec: fadeAt + DAYNIGHT_FADE_OUT_MS / 1000 + DAYNIGHT_REST_MS / 1000,
+      fadeInMs: DAYNIGHT_FADE_IN_MS,
+    });
+    // No ticks until well after the scheduled start — commands already issued.
+    expect(startNew && startNew.type === "startLoopGroup" && startNew.whenSec).toBe(
+      fadeAt + 8,
+    );
   });
 
   it("ignores a deeper chordless fragment so a sha-bearing neighbor can win", () => {

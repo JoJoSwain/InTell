@@ -480,6 +480,10 @@ export class FakeExploringEngine implements ExploringEngine {
     // no-op
   }
 
+  cancelScheduledLoopGroup(): void {
+    // no-op
+  }
+
   crossfadeBed(
     bus: BusId,
     _from: VoiceHandle | null,
@@ -523,7 +527,7 @@ export class FakeExploringEngine implements ExploringEngine {
     // no-op
   }
 
-  stopChord(_id: string, _fadeMs: number): void {
+  stopChord(_id: string, _fadeMs: number, _whenSec?: number): void {
     // no-op
   }
 

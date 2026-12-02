@@ -55,12 +55,17 @@ export type BreathStepInput = {
 export type BreathStepResult = {
   breath: BreathState;
   musicWindow: TimeWindow;
-  /** True once when fade-out should be scheduled on group+chords. */
+  /** True once when fade-out (+ pre-scheduled stop/start) should be issued. */
   scheduleFadeOut: boolean;
   /** True once when hush-quiet swap should retarget cue. */
   hushSwapNow: boolean;
-  /** True once when new cue should start (pre-scheduled whenSec). */
+  /**
+   * Bookkeeping only: audio clock has reached the pre-scheduled new-cue start.
+   * Hearing does not depend on this flag — start was issued at scheduleFadeOut.
+   */
   scheduleFadeIn: boolean;
+  /** Window flipped back to musicWindow during fade/rest — cancel pre-scheduled start. */
+  cancelScheduledStart: boolean;
   fadeOutStartSec: number | null;
   newCueStartSec: number | null;
 };
@@ -78,6 +83,7 @@ export function breathStep(input: BreathStepInput): BreathStepResult {
   let scheduleFadeOut = false;
   let hushSwapNow = false;
   let scheduleFadeIn = false;
+  let cancelScheduledStart = false;
 
   const want = input.timeWindow;
   const needsBreath = want !== musicWindow || breath.phase !== "idle";
@@ -89,6 +95,7 @@ export function breathStep(input: BreathStepInput): BreathStepResult {
       scheduleFadeOut: false,
       hushSwapNow: false,
       scheduleFadeIn: false,
+      cancelScheduledStart: false,
       fadeOutStartSec: null,
       newCueStartSec: null,
     };
@@ -186,6 +193,13 @@ export function breathStep(input: BreathStepInput): BreathStepResult {
       break;
     }
     case "fadingOut": {
+      // Window flipped back before the new cue — cancel pre-scheduled start.
+      if (want === musicWindow) {
+        cancelScheduledStart = true;
+        breath = initialBreathState();
+        break;
+      }
+      breath.targetWindow = want;
       const start = breath.fadeOutStartSec ?? input.audioSec;
       if (input.audioSec >= start + DAYNIGHT_FADE_OUT_MS / 1000) {
         enterPhase("resting");
@@ -193,6 +207,12 @@ export function breathStep(input: BreathStepInput): BreathStepResult {
       break;
     }
     case "resting": {
+      if (want === musicWindow) {
+        cancelScheduledStart = true;
+        breath = initialBreathState();
+        break;
+      }
+      breath.targetWindow = want;
       const newStart =
         breath.newCueStartSec ??
         (breath.fadeOutStartSec ?? input.audioSec) +
@@ -200,7 +220,7 @@ export function breathStep(input: BreathStepInput): BreathStepResult {
           DAYNIGHT_REST_MS / 1000;
       breath.newCueStartSec = newStart;
       if (input.audioSec >= newStart - 0.05) {
-        // Schedule fade-in (may fire slightly early so engine has whenSec)
+        // Bookkeeping only — startLoopGroup was already issued at fade-out.
         scheduleFadeIn = true;
         musicWindow = breath.targetWindow ?? want;
         enterPhase("fadingIn");
@@ -224,6 +244,7 @@ export function breathStep(input: BreathStepInput): BreathStepResult {
     scheduleFadeOut,
     hushSwapNow,
     scheduleFadeIn,
+    cancelScheduledStart,
     fadeOutStartSec: breath.fadeOutStartSec,
     newCueStartSec: breath.newCueStartSec,
   };

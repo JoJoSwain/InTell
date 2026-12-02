@@ -11,10 +11,13 @@ import {
   directorStep,
   distanceInsideMeters,
   emptyTargetMix,
+  foundationWobbleAllowed,
+  foundationWobbleKick,
   initialDirectorState,
   localDayKey,
   pointInPolygon,
   resumePointMs,
+  shortestTurnDeg,
   type AudioRoute,
   type DirectorSessionEffect,
   type DirectorSettings,
@@ -151,8 +154,12 @@ export class ExploringRuntime {
    * director's location / Day·Night / depth current for preloads and motifs.
    */
   private lastFixPoint: { lat: number; lng: number } | null = null;
-  /** Compass heading for foundation wobble; never logged or persisted. */
-  private courseDeg: number | null = null;
+  /**
+   * Last compass heading for foundation wobble kicks only.
+   * Never logged, stored, or sent to the director as courseDeg.
+   */
+  private lastHeadingDeg: number | null = null;
+  private lastWobbleKickAtMs = 0;
   private unsubHeading: (() => void) | null = null;
   /** Serialises every public entry and engine callback (MOB-1). */
   private chain: Promise<void> = Promise.resolve();
@@ -1112,7 +1119,7 @@ export class ExploringRuntime {
       }
       if (!this.unsubHeading) {
         this.unsubHeading = subscribeHeading((deg) => {
-          this.courseDeg = deg;
+          this.onHeadingDeg(deg);
         });
       }
     }
@@ -1222,7 +1229,8 @@ export class ExploringRuntime {
       this.pauseOwner = null;
       this.deferredInterruptionEnded = false;
       this.lastFixPoint = null;
-      this.courseDeg = null;
+      this.lastHeadingDeg = null;
+      this.lastWobbleKickAtMs = 0;
       this.unsubHeading?.();
       this.unsubHeading = null;
       // C1: stop silent heartbeats
@@ -1853,7 +1861,8 @@ export class ExploringRuntime {
       {
         type: "location",
         point,
-        courseDeg: this.courseDeg,
+        // Location course stays null (pre–SOUND-V2). Heading drives wobble separately.
+        courseDeg: null,
         depthM,
         month,
         timeWindow,
@@ -1865,6 +1874,51 @@ export class ExploringRuntime {
     );
     this.director = result.state;
     await this.applyCommands(result.commands);
+  }
+
+  /**
+   * HeadingService → foundation wobble (never logs heading; never feeds courseDeg).
+   * Deadband 5°, at most 4 kicks/sec; gated by speaker route and Reduce Motion.
+   */
+  private onHeadingDeg(deg: number): void {
+    const prev = this.lastHeadingDeg;
+    this.lastHeadingDeg = deg;
+    if (prev == null) return;
+    if (this.session.phase !== "exploring" || this.endingSession) return;
+    const turn = shortestTurnDeg(prev, deg);
+    if (Math.abs(turn) < 5) return;
+    const now = Date.now();
+    if (now - this.lastWobbleKickAtMs < 250) return;
+    this.lastWobbleKickAtMs = now;
+    const kick = foundationWobbleKick(turn);
+    if (!kick) return;
+    const diagRoute = this.deps.engine.getDiagnostics().route;
+    const route: "headphones" | "speaker" | "external" =
+      diagRoute === "speaker"
+        ? "speaker"
+        : diagRoute === "bluetooth"
+          ? "external"
+          : "headphones";
+    if (
+      !foundationWobbleAllowed({
+        route,
+        reduceMotion: getReduceMotionCached(),
+      })
+    ) {
+      return;
+    }
+    const groupId = this.director.musicGroupId;
+    if (!groupId) return;
+    const engine = this.deps.engine as ExploringEngine & {
+      kickFoundationWobble?: (
+        id: string,
+        p: { peakPan: number; settleMs: number },
+      ) => void;
+    };
+    engine.kickFoundationWobble?.(groupId, {
+      peakPan: kick.peakPan,
+      settleMs: kick.settleMs,
+    });
   }
 
   /** B5: Day/Night from region sun reference. */
