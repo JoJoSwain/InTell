@@ -308,6 +308,23 @@ describe("M6 GPX acceptance (shell)", () => {
 
   it("locked marker scan shows teaser only", async () => {
     let { world } = buildWorld();
+    // ADR 0010: locked cue only when revealed — AND-prereqs with one done.
+    world = {
+      ...world,
+      fragments: world.fragments.map((f) =>
+        f.id === "frag9"
+          ? { ...f, requires: [["frag8"], ["need-b"]] }
+          : f,
+      ),
+      completions: [
+        {
+          fragmentId: "frag8",
+          revisionNo: 1,
+          timeWindow: "day",
+          onSite: true,
+        },
+      ],
+    };
     const db = openNodeSqlite();
     await migrate(db);
     let state = initialSessionState();

@@ -12,3 +12,4 @@
 | [0007](./0007-map-overhaul.md) | Map overhaul: a tilted 3D map, story beacons and a brand-blue base map (Accepted) |
 | [0008](./0008-grove-sound-model.md) | The grove sound model: a key, a foundation, chords at each fragment (Accepted; amended by 0009) |
 | [0009](./0009-sound-production-system.md) | The sound production system: one framework, every grove (Accepted) |
+| [0010](./0010-progressive-reveal.md) | Progressive reveal of groves on the map (Accepted) |

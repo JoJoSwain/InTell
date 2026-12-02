@@ -404,10 +404,47 @@ describe("demo grove", () => {
     expect(byCard.get("L1 teaser")).toMatchObject({ pulse: "tier", locked: false });
     expect(byCard.get("B3 teaser")).toMatchObject({ pulse: "none", locked: false });
     expect(byCard.get("L2 teaser")).toMatchObject({ pulse: "none", locked: false });
-    expect(byCard.get("R2 teaser")).toMatchObject({ pulse: "none", locked: true });
-    expect(byCard.get("B4 teaser")).toMatchObject({ pulse: "none", locked: true });
-    expect(byCard.get("L3 teaser")).toMatchObject({ pulse: "none", locked: true });
+    // ADR 0010: R2/B4/L3 need a completed prerequisite — unrevealed, not drawn.
+    expect(byCard.get("R2 teaser")).toBeUndefined();
+    expect(byCard.get("B4 teaser")).toBeUndefined();
+    expect(byCard.get("L3 teaser")).toBeUndefined();
     expect(byCard.get("R1 teaser")?.label).toContain(strings.stateUnexplored);
+    // Drawn pool uses revealed fragments only; pack boundary stays for inside checks.
+    expect(model.groves[0]?.shapeFragments.map((f) => f.id).sort()).toEqual(
+      model.markers.map((m) => m.id).sort(),
+    );
+    expect(model.groves[0]?.boundary).toEqual(demo.grove.grove.boundary);
+  });
+
+  it("ADR 0010: completing a prerequisite reveals a locked child marker", () => {
+    const demo = buildDemo();
+    const r1 = demo.grove.fragments.find((f) => f.teaser.en === "R1 teaser")!;
+    const r2 = demo.grove.fragments.find((f) => f.teaser.en === "R2 teaser")!;
+    const model = modelsFromPacks(
+      [
+        {
+          scope: "grove",
+          id: demo.grove.groveId,
+          version: 1,
+          manifest_json: JSON.stringify(demo.grove),
+          installed_at: "2026-11-23T00:00:00Z",
+        },
+      ],
+      [
+        ...demo.completions,
+        {
+          fragment_id: r1.id,
+          revision_no: 1,
+          time_window: "day",
+          on_site: 1,
+        },
+      ],
+      [],
+      "day",
+    );
+    const marker = model.markers.find((m) => m.id === r2.id);
+    expect(marker).toMatchObject({ locked: false, pulse: "tier" });
+    expect(model.groves[0]?.shapeFragments.some((f) => f.id === r2.id)).toBe(true);
   });
 
   it("R2b: day-only unlocked fragment at night shows the time message, not the hint", () => {

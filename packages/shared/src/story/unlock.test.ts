@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   chronicleReplay,
+  isRevealed,
   isUnlocked,
   markerState,
   memberSatisfied,
   pickVersion,
+  revealedFragmentIds,
   unlockedFragmentIds,
   unlocksToWrite,
   type CompletionRow,
@@ -154,6 +156,63 @@ describe("isUnlocked and unlocksToWrite", () => {
       "either",
     ]);
     expect(unlocksToWrite(fragments, [], [], [{ fragmentId: "a" }])).toEqual([]);
+  });
+});
+
+describe("revealedFragmentIds (ADR 0010)", () => {
+  const root = fragment({ id: "root", tier: "root", requires: [] });
+  const branch = fragment({ id: "branch", tier: "branch", requires: [["root"]] });
+  const andLeaf = fragment({
+    id: "and-leaf",
+    tier: "leaf",
+    requires: [["root"], ["branch"]],
+  });
+  const cross = fragment({
+    id: "cross",
+    groveId: "grove-2",
+    tier: "branch",
+    requires: [["bridge"]],
+  });
+
+  it("always reveals roots with no prerequisites", () => {
+    expect(isRevealed(root, [root], [], [])).toBe(true);
+    expect([...revealedFragmentIds([root, branch], [], [])]).toEqual(["root"]);
+  });
+
+  it("reveals a simple child when its parent is completed", () => {
+    const done = [completion("root", 1)];
+    expect(isRevealed(branch, [root, branch], [], done)).toBe(true);
+    expect(isUnlocked(branch, [root, branch], [], done, []).unlocked).toBe(true);
+  });
+
+  it("AND-prerequisites: one parent completed → revealed but locked", () => {
+    const frags = [root, branch, andLeaf];
+    const done = [completion("root", 1)];
+    expect(isRevealed(andLeaf, frags, [], done)).toBe(true);
+    expect(isUnlocked(andLeaf, frags, [], done, []).unlocked).toBe(false);
+    expect([...revealedFragmentIds(frags, [], done)].sort()).toEqual([
+      "and-leaf",
+      "branch",
+      "root",
+    ]);
+  });
+
+  it("a story stopped early (no completion) reveals nothing further", () => {
+    // No completion row for root — branch stays unrevealed.
+    expect(isRevealed(branch, [root, branch], [], [])).toBe(false);
+    expect([...revealedFragmentIds([root, branch, andLeaf], [], [])]).toEqual([
+      "root",
+    ]);
+  });
+
+  it("cross-grove prerequisites use external epochs", () => {
+    const external = [
+      { fragmentId: "bridge", groveId: "grove-1", contingencyRevisionNo: 1 },
+    ];
+    expect(isRevealed(cross, [cross], external, [])).toBe(false);
+    expect(
+      isRevealed(cross, [cross], external, [completion("bridge", 1)]),
+    ).toBe(true);
   });
 });
 

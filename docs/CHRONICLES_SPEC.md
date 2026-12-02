@@ -68,9 +68,9 @@ No number, rarity mark, stats or artist credit (the data model has no credits).
 ## 7. Highlights
 
 - Writers choose **up to three** highlight fragments per carded character, in slots 1–3 (`character_highlights`), each with a short title. Every highlight must be a fragment the character appears in (`fragment_characters`).
-- The buttons appear as soon as the card is face up, **including highlights the listener hasn't heard yet.** That's the foreshadowing.
+- The buttons appear as soon as the card is face up. **Only revealed highlights** show title/grove/teaser (ADR 0010); unrevealed highlight slots appear as **"?"** placeholders until a prerequisite is completed.
 - **Heard highlight** (replayable by the existing rule, DATA_MODEL §14: an on-site completion of the current revision's contingency epoch in that time window): tapping plays the fragment in the exploring player (pause, back 10 seconds, transcript). Off site, narration only. If only one of Day/Night has been heard, the button plays that one and the writers' other-time hint for the other shows under it (ADR 0005 §4).
-- **Unheard highlight:** the button shows the highlight's title and "Not heard yet · found in [grove name]". Tapping it shows the fragment's teaser text and a "Show on map" link. **No audio plays** until the fragment is completed on site.
+- **Unheard but revealed highlight:** the button shows the highlight's title and "Not heard yet · found in [grove name]". Tapping it shows the fragment's teaser text and a "Show on map" link. **No audio plays** until the fragment is completed on site.
 - After a Story Contingency, a highlight shows as unheard until the new version is completed on site (the superseded version leaves replay, as today).
 - A **retired** highlight fragment still replays if the listener heard it (retired fragments stay in packs for replay); otherwise its button is hidden. A highlight whose fragment isn't published never reaches the phone.
 - Replays keep one voice at a time: a story that triggers during a replay waits in the queue of one, as today.

@@ -2,11 +2,14 @@ import {
   GrovePackDevice,
   RegionPackDevice,
   currentTimeWindow,
+  groveShape,
   isUnlocked,
   markerState,
   pickL10n,
   pickVersion,
+  revealedFragmentIds,
   type CompletionRow,
+  type ExternalPrerequisite,
   type FragmentInput,
   type GeoJsonMultiPolygon,
   type PulseKind,
@@ -24,7 +27,9 @@ export type HomeGrove = {
   id: string;
   name: string;
   premise: string;
+  /** Pack boundary — session enter / chip / edge (whole grove, ADR 0010). */
   boundary: GeoJsonMultiPolygon;
+  /** Drawn pool pieces from revealed fragments only (ADR 0010). */
   pieces: GrovePiece[];
   centroid: MapPoint | null;
   shapeFragments: { id: string; tier: WebTier; lat: number; lng: number }[];
@@ -83,6 +88,14 @@ export function modelsFromPacks(
   let sunReference: HomeModel["sunReference"] = null;
   let timeZone: string | null = null;
 
+  // Collect all installed grove fragments for cross-grove reveal (ADR 0010).
+  const allInputs: FragmentInput[] = [];
+  const allExternal: ExternalPrerequisite[] = [];
+  const parsedGroves: {
+    pack: GrovePackData;
+    inputs: FragmentInput[];
+  }[] = [];
+
   for (const row of packs) {
     if (row.scope === "region") {
       const region = RegionPackDevice.safeParse(JSON.parse(row.manifest_json));
@@ -95,15 +108,27 @@ export function modelsFromPacks(
     const parsed = GrovePackDevice.safeParse(JSON.parse(row.manifest_json));
     if (!parsed.success) continue;
     const pack = parsed.data;
-    const pieces = piecesFromBoundary(pack.grove.boundary);
-    const shapeFragments = pack.fragments
-      .filter((fragment) => !fragment.retired)
+    const inputs = pack.fragments.map((fragment) =>
+      toInput(pack.groveId, fragment, pack.revisions),
+    );
+    allInputs.push(...inputs);
+    allExternal.push(...pack.externalPrerequisites);
+    parsedGroves.push({ pack, inputs });
+  }
+
+  const revealed = revealedFragmentIds(allInputs, allExternal, done);
+
+  for (const { pack, inputs } of parsedGroves) {
+    const revealedShape = pack.fragments
+      .filter((fragment) => !fragment.retired && revealed.has(fragment.id))
       .map((fragment) => ({
         id: fragment.id,
         tier: fragment.tier,
         lat: fragment.lat,
         lng: fragment.lng,
       }));
+    const drawnBoundary = groveShape(revealedShape) ?? pack.grove.boundary;
+    const pieces = piecesFromBoundary(drawnBoundary);
     groves.push({
       id: pack.groveId,
       name: pickL10n(pack.grove.name, "en") ?? "",
@@ -111,17 +136,17 @@ export function modelsFromPacks(
       boundary: pack.grove.boundary,
       pieces,
       centroid: ringCentroid(pieces[0]?.outer ?? []),
-      shapeFragments,
+      shapeFragments: revealedShape,
     });
 
-    const inputs = pack.fragments.map((fragment) => toInput(pack.groveId, fragment, pack.revisions));
     for (const fragment of pack.fragments) {
+      if (!revealed.has(fragment.id)) continue;
       const input = inputs.find((item) => item.id === fragment.id);
       if (!input) continue;
       const state = markerState({
         fragment: input,
-        fragments: inputs,
-        external: pack.externalPrerequisites,
+        fragments: allInputs,
+        external: allExternal,
         completions: done,
         unlocks: unlocked,
         timeWindow,
@@ -133,8 +158,8 @@ export function modelsFromPacks(
       const locked = markerLocked(state);
       const prereqsMet = isUnlocked(
         input,
-        inputs,
-        pack.externalPrerequisites,
+        allInputs,
+        allExternal,
         done,
         unlocked,
       ).unlocked;

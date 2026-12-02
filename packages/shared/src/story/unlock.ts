@@ -144,6 +144,40 @@ export function unlockedFragmentIds(
   return set;
 }
 
+/**
+ * Progressive reveal (ADR 0010): roots always; others when any prerequisite
+ * story has been completed (heard to the end). Unlock still requires all
+ * prerequisite groups.
+ */
+export function isRevealed(
+  fragment: FragmentInput,
+  fragments: readonly FragmentInput[],
+  external: readonly ExternalPrerequisite[],
+  completions: readonly CompletionRow[],
+): boolean {
+  if (fragment.requires.length === 0) return true;
+  return fragment.requires.some((group) =>
+    group.some((memberId) =>
+      memberSatisfied(memberId, fragments, external, completions),
+    ),
+  );
+}
+
+/** Map / locked-cue reveal set (ADR 0010). */
+export function revealedFragmentIds(
+  fragments: readonly FragmentInput[],
+  external: readonly ExternalPrerequisite[],
+  completions: readonly CompletionRow[],
+): Set<string> {
+  const set = new Set<string>();
+  for (const fragment of fragments) {
+    if (isRevealed(fragment, fragments, external, completions)) {
+      set.add(fragment.id);
+    }
+  }
+  return set;
+}
+
 /** Fragment ids whose unlock row should be written, in input order. */
 export function unlocksToWrite(
   fragments: readonly FragmentInput[],
