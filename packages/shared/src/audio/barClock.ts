@@ -32,6 +32,37 @@ export function nextBarBoundarySec(input: {
   return input.anchorSec + bars * bar;
 }
 
+/**
+ * Bar phase in [0, bars) relative to the loop anchor (0 = on the bar).
+ * Null when tempo is unusable.
+ */
+export function barPhase(input: {
+  anchorSec: number;
+  whenSec: number;
+  tempoBpm?: number | null;
+  meterBeats?: number | null;
+}): number | null {
+  const meter = input.meterBeats ?? 4;
+  const bar = input.tempoBpm != null ? barDurationSec(input.tempoBpm, meter) : null;
+  if (bar == null || !(bar > 0)) return null;
+  const elapsed = input.whenSec - input.anchorSec;
+  if (elapsed <= 0) return 0;
+  const phase = (elapsed / bar) % 1;
+  return phase < 1e-9 || phase > 1 - 1e-9 ? 0 : phase;
+}
+
+/** Ideal PCM sample count for `bars` at `tempoBpm` / `meterBeats` and `sampleRate`. */
+export function exactBarSampleCount(input: {
+  bars: number;
+  tempoBpm: number;
+  meterBeats?: number;
+  sampleRate: number;
+}): number | null {
+  const bar = barDurationSec(input.tempoBpm, input.meterBeats ?? 4);
+  if (bar == null || !(input.bars > 0) || !(input.sampleRate > 0)) return null;
+  return Math.round(input.bars * bar * input.sampleRate);
+}
+
 /** True when duration is a whole number of bars (± tolMs). */
 export function isWholeBarsDurationMs(
   durationMs: number,

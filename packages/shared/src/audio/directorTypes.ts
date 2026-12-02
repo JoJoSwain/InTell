@@ -122,8 +122,17 @@ export type DirectorState = {
   accentSeq: number;
   activeVoiceIds: string[];
   currentChordId: string | null;
+  /** chooseChord winner waiting for ≥1 bar dwell before commit. */
+  chordCandidateId: string | null;
+  /** audioClockSec when chordCandidateId was first observed. */
+  chordCandidateSinceSec: number | null;
   /** Grove-edge fade multiplier for the music foundation stem (0..1). */
   musicEdgeGain: number;
+  /**
+   * audioClockSec when the listener first left the music hull while a cue
+   * was active; null while inside. Grace keeps music until MUSIC_EDGE_GRACE_S.
+   */
+  musicOutsideSinceSec: number | null;
   lastOneShotAtSec: number | null;
   failedShas: string[];
   point: { lat: number; lng: number };
@@ -382,7 +391,10 @@ export function initialDirectorState(opts: {
     accentSeq: 0,
     activeVoiceIds: [],
     currentChordId: null,
+    chordCandidateId: null,
+    chordCandidateSinceSec: null,
     musicEdgeGain: 1,
+    musicOutsideSinceSec: null,
     lastOneShotAtSec: null,
     failedShas: [],
     point: opts.point ?? { lat: 0, lng: 0 },
@@ -485,6 +497,7 @@ const TargetMixSchema = z.object({
       tier: z.enum(["root", "branch", "leaf"]),
       distanceM: z.number(),
       whenSec: z.number().optional(),
+      fadeMs: z.number().optional(),
     })
     .nullable(),
   narration: z
@@ -566,7 +579,10 @@ const DirectorStateSchema = z.object({
   accentSeq: z.number(),
   activeVoiceIds: z.array(z.string()),
   currentChordId: z.string().nullable(),
+  chordCandidateId: z.string().nullable().optional(),
+  chordCandidateSinceSec: z.number().nullable().optional(),
   musicEdgeGain: z.number().default(1),
+  musicOutsideSinceSec: z.number().nullable().optional(),
   lastOneShotAtSec: z.number().nullable(),
   failedShas: z.array(z.string()),
   point: z.object({ lat: z.number(), lng: z.number() }),
@@ -664,6 +680,9 @@ export function parseDirectorState(raw: unknown): DirectorState {
     breath: parsed.breath ?? initialBreathState(),
     musicGroupId: parsed.musicGroupId ?? null,
     pendingBreathStartId: parsed.pendingBreathStartId ?? null,
+    chordCandidateId: parsed.chordCandidateId ?? null,
+    chordCandidateSinceSec: parsed.chordCandidateSinceSec ?? null,
+    musicOutsideSinceSec: parsed.musicOutsideSinceSec ?? null,
     story: {
       ...parsed.story,
       heard: new Set(parsed.story.heard),

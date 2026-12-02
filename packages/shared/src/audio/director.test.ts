@@ -820,9 +820,10 @@ describe("6. chord lifecycle", () => {
     expect(nightState.musicWindow).toBe("night");
     expect(nightState.lastEmitted.chord?.sha).toContain("chord-night");
     const start = commands.find((c) => c.type === "startChord");
+    // 120 bpm 4/4 → 1 bar = 2 s crossfade
     expect(start).toMatchObject({
       type: "startChord",
-      fadeMs: CHORD_FADE_MS,
+      fadeMs: 2000,
     });
     if (start && start.type === "startChord") {
       expect(start.sha).toContain("chord-night");

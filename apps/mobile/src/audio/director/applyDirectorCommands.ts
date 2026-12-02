@@ -6,6 +6,7 @@ import {
   ACCENT_SIDE_BREADCRUMB_MS,
   BACK_SKIP_MS,
   BED_DURATION_WARN_MS,
+  barPhase,
   CHORD_FADE_MS,
   CHORD_GAIN_RAMP_MS,
   foundationWobbleAllowed,
@@ -110,6 +111,8 @@ export type CommandApplyDeps = {
   reduceMotion?: boolean;
   tempoBpm?: number | null;
   meterBeats?: number | null;
+  /** Grove bar-clock anchor (audio-clock sec of stem sample 0). */
+  musicLoopAnchorSec?: number | null;
 };
 
 type VoiceMap = Map<string, VoiceHandle | LoopGroupHandle>;
@@ -237,6 +240,22 @@ export async function loadAtContextRate(
       deps.engine.invalidateBuffer?.(sha);
       handle = await deps.engine.load(sha, uri, ctxRate);
     }
+  }
+
+  // Pad near-bar music loops to exact sample counts (WALK-HOME-FIXES-2).
+  // Skip narration-rate decodes (decodeHz set on the load command path).
+  const padder = deps.engine as unknown as {
+    padBufferToExactBars?: (
+      s: string,
+      o: { tempoBpm: number; meterBeats?: number },
+    ) => BufferHandle | null;
+  };
+  if (deps.tempoBpm != null && deps.tempoBpm > 0 && padder.padBufferToExactBars) {
+    const padded = padder.padBufferToExactBars(sha, {
+      tempoBpm: deps.tempoBpm,
+      meterBeats: deps.meterBeats ?? 4,
+    });
+    if (padded) handle = padded;
   }
   return handle;
 }
@@ -498,8 +517,20 @@ export async function applyDirectorCommands(
             barAtSec: command.whenSec,
           });
           if (command.whenSec != null) {
+            const anchor = deps.musicLoopAnchorSec;
+            const phase =
+              anchor != null && deps.tempoBpm != null
+                ? barPhase({
+                    anchorSec: anchor,
+                    whenSec: command.whenSec,
+                    tempoBpm: deps.tempoBpm,
+                    meterBeats: deps.meterBeats ?? 4,
+                  })
+                : null;
+            const phaseStr =
+              phase == null ? "n/a" : phase.toFixed(2);
             pushAudioBreadcrumb(
-              `chord start ${id8(command.id)} bar=${command.whenSec.toFixed(2)}`,
+              `chord start ${id8(command.id)} phase=${phaseStr} anchor=${anchor != null ? anchor.toFixed(2) : "none"}`,
             );
           }
           next.set(command.id, voice);

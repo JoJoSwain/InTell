@@ -699,6 +699,87 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     return { sha, durationMs: handle.durationMs };
   }
 
+  /**
+   * Pad (or trim) a decoded music buffer to an exact whole-bar sample count
+   * so native looping cannot drift from the grove bar clock.
+   */
+  padBufferToExactBars(
+    sha: string,
+    opts: { tempoBpm: number; meterBeats?: number; maxBars?: number },
+  ): BufferHandle | null {
+    const ctx = this.context;
+    const internal = this.buffers.get(sha);
+    const cache = this.cache;
+    if (!ctx || !internal || !cache) return null;
+    const src = internal.buffer;
+    const meter = opts.meterBeats ?? 4;
+    const barSec = (60 / opts.tempoBpm) * meter;
+    if (!(barSec > 0) || !(src.sampleRate > 0)) return null;
+    const maxBars = opts.maxBars ?? 16;
+    const bars = Math.max(
+      1,
+      Math.min(maxBars, Math.round(src.duration / barSec)),
+    );
+    const targetSamples = Math.round(bars * barSec * src.sampleRate);
+    if (targetSamples === src.length) {
+      return { sha, durationMs: internal.durationMs };
+    }
+    if (Math.abs(targetSamples - src.length) > src.sampleRate) {
+      // More than 1 s off — not a near-bar loop; leave alone.
+      return { sha, durationMs: internal.durationMs };
+    }
+    const padded = ctx.createBuffer(
+      src.numberOfChannels,
+      targetSamples,
+      src.sampleRate,
+    );
+    const copy = Math.min(src.length, targetSamples);
+    for (let ch = 0; ch < src.numberOfChannels; ch += 1) {
+      const from = src.getChannelData(ch);
+      const to = padded.getChannelData(ch);
+      to.set(from.subarray(0, copy));
+    }
+    cache.set(sha, padded);
+    const handle: InternalBuffer = {
+      sha,
+      durationMs: padded.duration * 1000,
+      buffer: padded,
+    };
+    this.buffers.set(sha, handle);
+    return { sha, durationMs: handle.durationMs };
+  }
+
+  /**
+   * Stem playhead vs bar-clock offset in ms (0 = in phase). Null if no group.
+   */
+  stemClockOffsetMs(
+    groupId: string,
+    anchorSec: number,
+    nowSec?: number,
+  ): number | null {
+    const ctx = this.context;
+    const group = this.resolveLoopGroup(groupId);
+    if (!ctx || !group) return null;
+    const stemId = group.stemVoiceIds[0];
+    if (!stemId) return null;
+    const voice = this.voices.get(stemId);
+    if (!voice || !voice.looping) return null;
+    const now = nowSec ?? ctx.currentTime;
+    const loopLen = Math.max(
+      1e-6,
+      (voice.loopEndSec ?? voice.buffer.duration) -
+        (voice.loopStartSec ?? 0),
+    );
+    const playhead =
+      ((now - voice.startedAtContextTime) % loopLen + loopLen) % loopLen;
+    const clockPhase =
+      ((now - anchorSec) % loopLen + loopLen) % loopLen;
+    let delta = playhead - clockPhase;
+    if (delta > loopLen / 2) delta -= loopLen;
+    if (delta < -loopLen / 2) delta += loopLen;
+    return delta * 1000;
+  }
+
   /** Native AudioContext for spike helpers (MediaElement bed). */
   getNativeContext(): AudioContext {
     return this.requireContext();
@@ -1148,12 +1229,18 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
         ? Math.max(p.whenSec, ctx.currentTime)
         : ctx.currentTime;
     source.start(when);
-    rampGainHeld(
-      gain.gain,
-      when,
-      Math.max(0.0001, dbToGain(p.gainDb)),
-      enforceMinFade(fadeMs),
-    );
+    const target = Math.max(0.0001, dbToGain(p.gainDb));
+    const fadeSec = enforceMinFade(fadeMs) / 1000;
+    if (fadeSec > 0 && typeof gain.gain.setValueCurveAtTime === "function") {
+      gain.gain.setValueAtTime(0.0001, when);
+      gain.gain.setValueCurveAtTime(
+        equalPowerCurve(0.0001, target),
+        when,
+        fadeSec,
+      );
+    } else {
+      rampGainHeld(gain.gain, when, target, enforceMinFade(fadeMs));
+    }
 
     const logicalId = p.id ?? id("chord");
     const incarnation = mintVoiceIncarnation(
@@ -1228,12 +1315,21 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     const when = whenSec != null ? Math.max(whenSec, now) : now;
     const fadeSec = enforceMinFade(fadeMs) / 1000;
     const g = voice.gain.gain;
-    g.cancelScheduledValues(now);
-    g.setValueAtTime(g.value, now);
-    if (when > now) {
-      g.setValueAtTime(g.value, when);
+    if (typeof g.cancelAndHoldAtTime === "function") {
+      g.cancelAndHoldAtTime(now);
+    } else {
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(Math.max(g.value, 0.0001), now);
     }
-    g.linearRampToValueAtTime(0.0001, when + fadeSec);
+    const from = Math.max(g.value, 0.0001);
+    if (when > now) {
+      g.setValueAtTime(from, when);
+    }
+    if (fadeSec > 0 && typeof g.setValueCurveAtTime === "function") {
+      g.setValueCurveAtTime(equalPowerCurve(from, 0.0001), when, fadeSec);
+    } else {
+      g.linearRampToValueAtTime(0.0001, when + fadeSec);
+    }
     voice.pendingReleaseReason = "cancelled";
     const stopAt = when + fadeSec + 0.05;
     this.ledger.setExpectedEnd(instanceId, stopAt);

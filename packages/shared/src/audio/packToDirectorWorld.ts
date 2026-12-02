@@ -15,7 +15,8 @@ import type {
 import type { DirectorFragment, DirectorMusicCue, DirectorWorld } from "./directorTypes";
 import { landcoverCellsAt, type LandcoverGrid } from "../geo/landcover";
 import { GROVE_MUSIC_EDGE_FADE_M } from "./music";
-import type { GeoJsonPolygon } from "../geo/polygon";
+import { musicBoundaryHull } from "../geo/musicHull";
+import type { GeoJsonArea, GeoJsonPolygon } from "../geo/polygon";
 
 export type PackToDirectorWorldOptions = {
   /** Loaded landcover JSON (cells map). When omitted with a listener, cells are null. */
@@ -118,7 +119,16 @@ function mapMusicCues(
   grove: GrovePack,
   region: RegionPack,
 ): DirectorMusicCue[] {
-  const groveBoundary = multiToPolygon(grove.grove.boundary);
+  const hull = musicBoundaryHull(
+    grove.fragments.map((f) => ({
+      id: f.id,
+      tier: f.tier,
+      lat: f.lat,
+      lng: f.lng,
+    })),
+  );
+  const groveBoundary: GeoJsonArea =
+    hull ?? multiToPolygon(grove.grove.boundary);
   const cues: DirectorMusicCue[] = [];
 
   for (const c of grove.music.cues) {
@@ -129,6 +139,7 @@ function mapMusicCues(
       conditions: c.conditions,
       minDwellS: c.minDwellS,
       crossfadeMs: c.crossfadeMs,
+      // Authored zone wins; else convex hull of all fragment circles.
       boundary: c.zone ?? groveBoundary,
       edgeFadeM: c.edgeFadeM ?? GROVE_MUSIC_EDGE_FADE_M,
       stems: c.stems.map((s) => ({

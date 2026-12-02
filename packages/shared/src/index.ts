@@ -115,6 +115,8 @@ export {
   groveShape,
   type GroveShapeFragment,
 } from "./geo/groveShape";
+
+export { musicBoundaryHull } from "./geo/musicHull";
 // landcoverCellsAt / packToDirectorWorld: @intell/shared/landcover (keeps h3-js off the phone root)
 
 export {
@@ -339,6 +341,8 @@ export {
 } from "./audio/breath";
 export {
   barDurationSec,
+  barPhase,
+  exactBarSampleCount,
   isWholeBarsDurationMs,
   nextBarBoundarySec,
   WHOLE_BAR_TOLERANCE_MS,
