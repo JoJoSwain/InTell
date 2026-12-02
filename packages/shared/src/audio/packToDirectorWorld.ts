@@ -73,6 +73,8 @@ function mapProfiles(region: RegionPack): AmbienceProfileInput[] {
       speakerSafe: l.speakerSafe,
       gainDbMin: l.gainDbMin ?? -18,
       gainDbMax: l.gainDbMax ?? -10,
+      panMode: l.panMode,
+      panAmount: l.panAmount,
       panMin: l.panMin ?? -0.5,
       panMax: l.panMax ?? 0.5,
       pitchCentsMin: l.pitchCentsMin ?? 0,
@@ -187,6 +189,10 @@ function mapFragments(
   unlockedIds?: ReadonlySet<string>,
 ): DirectorFragment[] {
   const breathByFragment = new Map<string, number[]>();
+  const swellByFragment = new Map<
+    string,
+    NonNullable<DirectorFragment["swellCuesMsByWindow"]>
+  >();
   const narrationByFragment = new Map<
     string,
     NonNullable<DirectorFragment["narrationShaByWindow"]>
@@ -200,6 +206,15 @@ function mapFragments(
     for (const v of rev.versions) {
       if (v.breathPointsMs?.length) {
         breathByFragment.set(rev.fragmentId, [...v.breathPointsMs]);
+      }
+      const swell =
+        "swellCuesMs" in v
+          ? (v as { swellCuesMs?: number[] }).swellCuesMs
+          : undefined;
+      if (swell?.length) {
+        const swells = swellByFragment.get(rev.fragmentId) ?? {};
+        swells[v.timeWindow] = [...swell];
+        swellByFragment.set(rev.fragmentId, swells);
       }
       const existing = narrationByFragment.get(rev.fragmentId) ?? {};
       existing[v.timeWindow] = v.assetSha;
@@ -232,6 +247,7 @@ function mapFragments(
       teaserLockedSha: f.teaserLockedAssetSha ?? null,
       resolveSha: f.resolveAssetSha ?? null,
       breathPointsMs: breathByFragment.get(f.id),
+      swellCuesMsByWindow: swellByFragment.get(f.id),
       narrationShaByWindow: narrationByFragment.get(f.id),
     };
   });
@@ -316,5 +332,8 @@ export function packToDirectorWorld(
       canStreamBeds: false,
       narrationDecodeHz: 24_000,
     },
+    tempoBpm: grove.grove.music?.tempoBpm ?? null,
+    meterBeats: grove.grove.music?.meterBeats ?? null,
+    musicKey: grove.grove.music?.key ?? null,
   };
 }

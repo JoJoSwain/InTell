@@ -11,10 +11,13 @@ import {
   directorStep,
   distanceInsideMeters,
   emptyTargetMix,
+  foundationWobbleAllowed,
+  foundationWobbleKick,
   initialDirectorState,
   localDayKey,
   pointInPolygon,
   resumePointMs,
+  shortestTurnDeg,
   type AudioRoute,
   type DirectorSessionEffect,
   type DirectorSettings,
@@ -75,6 +78,8 @@ import { useSessionStore } from "./SessionStore";
 import { hashMarkerCode } from "./markerCode";
 import type { ExploringEngine } from "./enginePort";
 import { strings } from "../ui/strings";
+import { subscribeHeading } from "../map/HeadingService";
+import { getReduceMotionCached } from "../ui/reduceMotion";
 
 function newSessionId(): string {
   return randomUUID();
@@ -149,6 +154,13 @@ export class ExploringRuntime {
    * director's location / Day·Night / depth current for preloads and motifs.
    */
   private lastFixPoint: { lat: number; lng: number } | null = null;
+  /**
+   * Last compass heading for foundation wobble kicks only.
+   * Never logged, stored, or sent to the director as courseDeg.
+   */
+  private lastHeadingDeg: number | null = null;
+  private lastWobbleKickAtMs = 0;
+  private unsubHeading: (() => void) | null = null;
   /** Serialises every public entry and engine callback (MOB-1). */
   private chain: Promise<void> = Promise.resolve();
   /** Who owns the current pause; memory only (no kv). */
@@ -169,6 +181,8 @@ export class ExploringRuntime {
   private audioClockRunCount = 0;
   /** Cached pack→DirectorWorld (rebuild / landcover patch). */
   private readonly m7World = new M7WorldCache();
+  private directorTempoBpm: number | null | undefined;
+  private directorMeterBeats: number | null | undefined;
   /** Last live context rate — used if a later ensure fails (never invent 48000). */
   private lastContextSampleRate: number | null = null;
 
@@ -211,6 +225,8 @@ export class ExploringRuntime {
   private async directorWorld(groveId: string) {
     if (!this.packed) {
       pushAudioBreadcrumb("director-world-no-packed");
+      this.directorTempoBpm = null;
+      this.directorMeterBeats = null;
       // Keep the session alive (R1: never throw here).
       return {
         groveId,
@@ -232,6 +248,9 @@ export class ExploringRuntime {
           canStreamBeds: false,
           narrationDecodeHz: this.lastContextSampleRate ?? 0,
         },
+        tempoBpm: null,
+        meterBeats: null,
+        musicKey: null,
       };
     }
     const rate = this.resolveContextSampleRate();
@@ -262,16 +281,22 @@ export class ExploringRuntime {
       unlockedIds,
     };
     try {
-      return await this.m7World.getWorld(req);
+      const world = await this.m7World.getWorld(req);
+      this.directorTempoBpm = world.tempoBpm;
+      this.directorMeterBeats = world.meterBeats;
+      return world;
     } catch (err) {
       const message = err instanceof Error ? err.message : "failed";
       pushAudioBreadcrumb(`director-world-failed ${message}`);
-      return buildNarrationFallbackWorld(
+      const fallback = buildNarrationFallbackWorld(
         this.packed,
         groveId,
         narrationDecodeHz,
         unlockedIds,
       );
+      this.directorTempoBpm = fallback.tempoBpm;
+      this.directorMeterBeats = fallback.meterBeats;
+      return fallback;
     }
   }
 
@@ -1112,6 +1137,11 @@ export class ExploringRuntime {
       } catch {
         pushAudioBreadcrumb("start-session-clock-failed");
       }
+      if (!this.unsubHeading) {
+        this.unsubHeading = subscribeHeading((deg) => {
+          this.onHeadingDeg(deg);
+        });
+      }
     }
 
     await applySessionEffects(result.effects, {
@@ -1219,6 +1249,10 @@ export class ExploringRuntime {
       this.pauseOwner = null;
       this.deferredInterruptionEnded = false;
       this.lastFixPoint = null;
+      this.lastHeadingDeg = null;
+      this.lastWobbleKickAtMs = 0;
+      this.unsubHeading?.();
+      this.unsubHeading = null;
       // C1: stop silent heartbeats
       this.deps.engine.stopSessionClock();
       // B7: fade-stop narration, end media session, stop location ≤ 5 s
@@ -1409,6 +1443,9 @@ export class ExploringRuntime {
           onAssetFailed: (sha) => {
             void this.serial(() => this.reportAssetFailed(sha));
           },
+          reduceMotion: getReduceMotionCached(),
+          tempoBpm: this.directorTempoBpm,
+          meterBeats: this.directorMeterBeats,
         },
         this.voices,
       );
@@ -1844,6 +1881,7 @@ export class ExploringRuntime {
       {
         type: "location",
         point,
+        // Location course stays null (pre–SOUND-V2). Heading drives wobble separately.
         courseDeg: null,
         depthM,
         month,
@@ -1856,6 +1894,51 @@ export class ExploringRuntime {
     );
     this.director = result.state;
     await this.applyCommands(result.commands);
+  }
+
+  /**
+   * HeadingService → foundation wobble (never logs heading; never feeds courseDeg).
+   * Deadband 5°, at most 4 kicks/sec; gated by speaker route and Reduce Motion.
+   */
+  private onHeadingDeg(deg: number): void {
+    const prev = this.lastHeadingDeg;
+    this.lastHeadingDeg = deg;
+    if (prev == null) return;
+    if (this.session.phase !== "exploring" || this.endingSession) return;
+    const turn = shortestTurnDeg(prev, deg);
+    if (Math.abs(turn) < 5) return;
+    const now = Date.now();
+    if (now - this.lastWobbleKickAtMs < 250) return;
+    this.lastWobbleKickAtMs = now;
+    const kick = foundationWobbleKick(turn);
+    if (!kick) return;
+    const diagRoute = this.deps.engine.getDiagnostics().route;
+    const route: "headphones" | "speaker" | "external" =
+      diagRoute === "speaker"
+        ? "speaker"
+        : diagRoute === "bluetooth"
+          ? "external"
+          : "headphones";
+    if (
+      !foundationWobbleAllowed({
+        route,
+        reduceMotion: getReduceMotionCached(),
+      })
+    ) {
+      return;
+    }
+    const groupId = this.director.musicGroupId;
+    if (!groupId) return;
+    const engine = this.deps.engine as ExploringEngine & {
+      kickFoundationWobble?: (
+        id: string,
+        p: { peakPan: number; settleMs: number },
+      ) => void;
+    };
+    engine.kickFoundationWobble?.(groupId, {
+      peakPan: kick.peakPan,
+      settleMs: kick.settleMs,
+    });
   }
 
   /** B5: Day/Night from region sun reference. */

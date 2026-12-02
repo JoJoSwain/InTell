@@ -6,6 +6,7 @@ import {
   type EngineDiagnostics,
   type LoopGroupHandle,
   type NowPlayingMeta,
+  type SwellSegment,
   type VoiceHandle,
   BUS_DEFAULT_DB,
   CHORD_FADE_MS,
@@ -15,6 +16,7 @@ import {
   type VoiceLedgerStats,
   dbToGain,
   equalPowerCrossfade,
+  foundationWobblePanCurve,
 } from "@intell/shared";
 import {
   AudioContext,
@@ -87,6 +89,8 @@ interface LoopGroupState {
   stemCount: number;
   stemVoiceIds: string[];
   startedAtContextTime: number;
+  groupGain: GainNode;
+  foundationPanner?: StereoPannerNode;
 }
 
 const MIN_AUDIBLE_FADE_MS = 20;
@@ -122,12 +126,15 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
   /** Session / AppState wired; AudioContext created lazily (MOB-7). */
   private sessionWired = false;
   private buses: Partial<Record<BusId, GainNode>> = {};
+  /** Dedicated swell stage after the music bus (unity normally). */
+  private swellGain: GainNode | null = null;
   private cache: BufferLruCache | null = null;
   /** In-flight context-rate decodes — coalesce prefetch + playNarration of the same sha. */
   private inflightLoads = new Map<string, Promise<BufferHandle>>();
   private voices = new Map<string, VoiceState>();
   private loops = new Map<string, LoopGroupState>();
   private buffers = new Map<string, InternalBuffer>();
+  private swellGen = 0;
   private readonly ledger = new VoiceLedger();
   private readonly session = new AudioSessionController();
 
@@ -275,10 +282,17 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     master.connect(analyser);
 
     const buses: Partial<Record<BusId, GainNode>> = {};
+    const swell = context.createGain();
+    swell.gain.value = 1;
+    swell.connect(master);
     for (const bus of ENGINE_BUS_IDS) {
       const g = context.createGain();
       g.gain.value = dbToGain(BUS_DEFAULT_DB[bus]);
-      g.connect(master);
+      if (bus === "music") {
+        g.connect(swell);
+      } else {
+        g.connect(master);
+      }
       buses[bus] = g;
     }
 
@@ -293,6 +307,7 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     this.analyser = analyser;
     this.analyserTimeDomain = new Float32Array(analyser.fftSize);
     this.buses = buses;
+    this.swellGain = swell;
     this.cache = new BufferLruCache(context.sampleRate);
     this.silentBuffer = silent;
     this.initWallMs = Date.now();
@@ -865,21 +880,47 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
       loopStartMs: number;
       loopEndMs: number;
     }[],
+    opts?: { whenSec?: number; fadeInMs?: number; id?: string },
   ): LoopGroupHandle {
     const ctx = this.requireContext();
     const busNode = this.buses[bus];
     if (!busNode) throw new Error(`Unknown bus ${bus}`);
 
-    const when = ctx.currentTime + 0.05;
-    const groupId = id("loop");
+    const when =
+      opts?.whenSec != null
+        ? Math.max(opts.whenSec, ctx.currentTime)
+        : ctx.currentTime + 0.05;
+    const groupId = opts?.id ?? id("loop");
     const stemVoiceIds: string[] = [];
+    const groupGain = ctx.createGain();
+    const fadeInMs = opts?.fadeInMs;
+    if (fadeInMs != null && fadeInMs > 0) {
+      groupGain.gain.value = 0.0001;
+      rampGainHeld(
+        groupGain.gain,
+        when,
+        1,
+        enforceMinFade(fadeInMs),
+      );
+    } else {
+      groupGain.gain.value = 1;
+    }
+    groupGain.connect(busNode);
+  let foundationPanner: StereoPannerNode | undefined;
 
     for (let i = 0; i < stems.length; i += 1) {
       const stem = stems[i]!;
       const internal = this.requireBuffer(stem.h.sha);
       const gain = ctx.createGain();
       gain.gain.value = dbToGain(stem.gainDb);
-      gain.connect(busNode);
+      if (i === 0) {
+        foundationPanner = ctx.createStereoPanner();
+        foundationPanner.pan.value = 0;
+        gain.connect(foundationPanner);
+        foundationPanner.connect(groupGain);
+      } else {
+        gain.connect(groupGain);
+      }
 
       const source = ctx.createBufferSource();
       source.buffer = internal.buffer;
@@ -925,6 +966,8 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
       stemCount: stemVoiceIds.length,
       stemVoiceIds,
       startedAtContextTime: when,
+      groupGain,
+      foundationPanner,
     };
     this.loops.set(groupId, group);
     this.tick();
@@ -1063,7 +1106,13 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
    */
   startChord(
     h: BufferHandle,
-    p: { id?: string; gainDb: number; fadeMs?: number },
+    p: {
+      id?: string;
+      gainDb: number;
+      fadeMs?: number;
+      whenSec?: number;
+      barAtSec?: number;
+    },
   ): VoiceHandle {
     const ctx = this.requireContext();
     const bus = this.buses.music;
@@ -1080,7 +1129,10 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     source.connect(gain);
     gain.connect(bus);
 
-    const when = ctx.currentTime;
+    const when =
+      p.whenSec != null
+        ? Math.max(p.whenSec, ctx.currentTime)
+        : ctx.currentTime;
     source.start(when);
     rampGainHeld(
       gain.gain,
@@ -1140,8 +1192,118 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     );
   }
 
-  stopChord(chordId: string, fadeMs: number = CHORD_FADE_MS): void {
-    this.stop({ id: chordId }, fadeMs);
+  stopChord(
+    chordId: string,
+    fadeMs: number = CHORD_FADE_MS,
+    whenSec?: number,
+  ): void {
+    const ctx = this.context;
+    const voice = this.voices.get(chordId);
+    if (!ctx || !voice) {
+      this.stop({ id: chordId }, fadeMs, whenSec);
+      return;
+    }
+    const now = ctx.currentTime;
+    const when = whenSec != null ? Math.max(whenSec, now) : now;
+    const fadeSec = enforceMinFade(fadeMs) / 1000;
+    const g = voice.gain.gain;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(g.value, now);
+    if (when > now) {
+      g.setValueAtTime(g.value, when);
+    }
+    g.linearRampToValueAtTime(0.0001, when + fadeSec);
+    voice.pendingReleaseReason = "cancelled";
+    const stopAt = when + fadeSec + 0.05;
+    this.ledger.setExpectedEnd(chordId, stopAt);
+    try {
+      voice.source.stop(stopAt);
+    } catch {
+      this.releaseVoice(chordId, "cancelled", { missedSweep: false });
+    }
+    this.tick();
+  }
+
+  setLoopGroupGain(groupId: string, gainDb: number, rampMs: number): void {
+    const ctx = this.requireContext();
+    const group = this.loops.get(groupId);
+    if (!group) return;
+    rampGainHeld(
+      group.groupGain.gain,
+      ctx.currentTime,
+      dbToGain(gainDb),
+      enforceMinFade(rampMs),
+    );
+  }
+
+  scheduleSwells(segments: SwellSegment[]): void {
+    this.cancelSwells();
+    const ctx = this.requireContext();
+    const swell = this.swellGain;
+    if (!swell) return;
+    this.swellGen += 1;
+    for (const seg of segments) {
+      const when = Math.max(seg.startSec, ctx.currentTime);
+      const attack = seg.attackMs / 1000;
+      const hold = seg.holdMs / 1000;
+      const release = seg.releaseMs / 1000;
+      const lift = dbToGain(seg.liftDb);
+      const g = swell.gain;
+      g.setValueAtTime(1, when);
+      g.linearRampToValueAtTime(lift, when + attack);
+      g.setValueAtTime(lift, when + attack + hold);
+      g.linearRampToValueAtTime(1, when + attack + hold + release);
+    }
+  }
+
+  cancelSwells(): void {
+    const ctx = this.context;
+    const swell = this.swellGain;
+    if (!ctx || !swell) return;
+    this.swellGen += 1;
+    const g = swell.gain;
+    g.cancelScheduledValues(ctx.currentTime);
+    g.setValueAtTime(1, ctx.currentTime);
+    // Never touch the music-bus ducking automation.
+  }
+
+  kickFoundationWobble(
+    groupId: string,
+    p: { peakPan: number; settleMs: number },
+  ): void {
+    const ctx = this.requireContext();
+    const group = this.loops.get(groupId);
+    const panner = group?.foundationPanner;
+    if (!panner) return;
+    const when = ctx.currentTime;
+    const settle = Math.max(0.05, p.settleMs / 1000);
+    const curve = foundationWobblePanCurve({
+      fromPan: panner.pan.value,
+      peakPan: p.peakPan,
+      settleMs: p.settleMs,
+      sampleCount: 64,
+    });
+    panner.pan.cancelScheduledValues(when);
+    panner.pan.setValueCurveAtTime(curve, when, settle);
+  }
+
+  cancelScheduledLoopGroup(id: string): void {
+    const ctx = this.context;
+    const group = this.loops.get(id);
+    if (!ctx || !group) return;
+    if (!(group.startedAtContextTime > ctx.currentTime)) return;
+    for (const stemId of [...group.stemVoiceIds]) {
+      const voice = this.voices.get(stemId);
+      if (!voice) continue;
+      voice.pendingReleaseReason = "cancelled";
+      try {
+        voice.source.stop(ctx.currentTime);
+      } catch {
+        this.releaseVoice(stemId, "cancelled", { missedSweep: false });
+      }
+    }
+    this.loops.delete(id);
+    this.tick();
   }
 
   /** @deprecated SOUND-V2 — wraps startChord (music bus, no pan/filter). */
@@ -1219,19 +1381,35 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     );
   }
 
-  stop(target: VoiceHandle | LoopGroupHandle, fadeMs: number): void {
+  stop(
+    target: VoiceHandle | LoopGroupHandle,
+    fadeMs: number,
+    whenSec?: number,
+  ): void {
     const ctx = this.requireContext();
-    const fade = enforceMinFade(fadeMs);
+    // fadeMs 0 is intentional for audio-clock hard stops after a prior gain fade.
+    const fade = fadeMs <= 0 ? 0 : enforceMinFade(fadeMs);
+    const now = ctx.currentTime;
+    const when = whenSec != null ? Math.max(whenSec, now) : now;
 
     if ("stemCount" in target) {
       const group = this.loops.get(target.id);
       if (!group) return;
-      const when = ctx.currentTime;
       const stopAt = when + fade / 1000 + 0.05;
       for (const stemId of group.stemVoiceIds) {
         const voice = this.voices.get(stemId);
         if (!voice) continue;
-        rampGainHeld(voice.gain.gain, when, 0.0001, fade);
+        const g = voice.gain.gain;
+        g.cancelScheduledValues(now);
+        g.setValueAtTime(g.value, now);
+        if (when > now) {
+          g.setValueAtTime(g.value, when);
+        }
+        if (fade > 0) {
+          g.linearRampToValueAtTime(0.0001, when + fade / 1000);
+        } else {
+          g.setValueAtTime(0.0001, when);
+        }
         voice.pendingReleaseReason = "cancelled";
         this.ledger.setExpectedEnd(stemId, stopAt);
         try {
@@ -1262,10 +1440,16 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
 
     const voice = this.voices.get(target.id);
     if (!voice) return;
-    const reason = voice.kind === "oneshot" ? "cancelled" : "cancelled";
-    rampGainHeld(voice.gain.gain, ctx.currentTime, 0.0001, fade);
+    const reason = "cancelled";
+    const g = voice.gain.gain;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(g.value, now);
+    if (when > now) {
+      g.setValueAtTime(g.value, when);
+    }
+    g.linearRampToValueAtTime(0.0001, when + fade / 1000);
     voice.pendingReleaseReason = reason;
-    const stopAt = ctx.currentTime + fade / 1000 + 0.05;
+    const stopAt = when + fade / 1000 + 0.05;
     this.ledger.setExpectedEnd(target.id, stopAt);
     try {
       voice.source.stop(stopAt);
@@ -1462,6 +1646,7 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     this.analyser = null;
     this.analyserTimeDomain = null;
     this.buses = {};
+    this.swellGain = null;
     this.silentBuffer = null;
     this.sessionWired = false;
     this.outputLevelMeter.clear();

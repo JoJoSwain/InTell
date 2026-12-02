@@ -6,6 +6,8 @@ import type { DirectorCommand } from "./directorTypes";
 import {
   CHORD_FADE_MS,
   CHORD_GAIN_RAMP_MS,
+  DAYNIGHT_FADE_IN_MS,
+  DAYNIGHT_FADE_OUT_MS,
   STEM_GAIN_RAMP_MS,
 } from "./soundFeatures";
 
@@ -44,6 +46,10 @@ export type TargetMix = {
     }[];
     crossfadeMs: number;
     edgeGain: number;
+    /** Loop-group master gain (dB); breath fades use this, not the music bus. */
+    groupGainDb: number;
+    startWhenSec?: number;
+    startFadeInMs?: number;
   };
   beds: TargetBed[];
   accentsPending: TargetAccent[];
@@ -55,6 +61,7 @@ export type TargetMix = {
     p: number;
     tier: "root" | "branch" | "leaf";
     distanceM: number;
+    whenSec?: number;
   };
   narration: null | {
     id: string;
@@ -139,7 +146,13 @@ export function diffMix(
     commands.push({ type: "stop", id: prev.moment.id, fadeMs: 100 });
   }
   if (prev.chord && (!next.chord || prev.chord.id !== next.chord.id)) {
-    commands.push({ type: "stopChord", id: prev.chord.id, fadeMs: CHORD_FADE_MS });
+    const whenSec = next.chord?.whenSec ?? prev.chord.whenSec;
+    commands.push({
+      type: "stopChord",
+      id: prev.chord.id,
+      fadeMs: CHORD_FADE_MS,
+      whenSec,
+    });
   }
   if (prev.music && (!next.music || prev.music.groupId !== next.music.groupId)) {
     commands.push({ type: "stop", id: prev.music.groupId, fadeMs: prev.music.crossfadeMs || 500 });
@@ -190,6 +203,10 @@ export function diffMix(
         id: next.music.groupId,
         bus: "music",
         stems: next.music.stems,
+        whenSec: next.music.startWhenSec,
+        fadeInMs:
+          next.music.startFadeInMs ??
+          (next.music.startWhenSec != null ? DAYNIGHT_FADE_IN_MS : undefined),
       });
     } else {
       next.music.stems.forEach((stem, index) => {
@@ -204,6 +221,22 @@ export function diffMix(
           });
         }
       });
+      const prevGroupGain = prev.music?.groupGainDb ?? 0;
+      if (gainChanged(prevGroupGain, next.music.groupGainDb)) {
+        const breathOut = next.music.groupGainDb <= -60;
+        const breathIn =
+          !breathOut && prevGroupGain <= -60 && next.music.groupGainDb > -60;
+        commands.push({
+          type: "setLoopGroupGain",
+          groupId: next.music.groupId,
+          gainDb: next.music.groupGainDb,
+          rampMs: breathOut
+            ? DAYNIGHT_FADE_OUT_MS
+            : breathIn
+              ? (next.music.startFadeInMs ?? DAYNIGHT_FADE_IN_MS)
+              : STEM_GAIN_RAMP_MS,
+        });
+      }
     }
   }
 
@@ -257,6 +290,7 @@ export function diffMix(
         tier: next.chord.tier,
         distanceM: next.chord.distanceM,
         fadeMs: CHORD_FADE_MS,
+        whenSec: next.chord.whenSec,
       });
     } else if (
       gainChanged(prev.chord.gainDb, next.chord.gainDb) ||

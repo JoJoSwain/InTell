@@ -17,6 +17,9 @@ export type AmbienceLayerInput = {
   gainDbMax: number;
   panMin: number;
   panMax: number;
+  /** ADR 0009: sides → ±panAmount; range → panMin…panMax. */
+  panMode?: "range" | "sides";
+  panAmount?: number;
   pitchCentsMin: number;
   pitchCentsMax: number;
   noRepeatLast: number;
@@ -286,11 +289,18 @@ export function nextOneShot(input: {
   const picked = weightedPick(pool, input.rng);
   if (!picked) return { state: { nextAtSec: input.nowSec + delay() }, shot: null };
 
+  const panAmount = input.layer.panAmount ?? 0.8;
+  const pan =
+    input.layer.panMode === "sides"
+      ? input.rng() < 0.5
+        ? -panAmount
+        : panAmount
+      : uniform(input.rng, input.layer.panMin, input.layer.panMax);
   const shot: OneShotEvent = {
     sha: picked.sha,
     atSec: input.nowSec,
     gainDb: uniform(input.rng, input.layer.gainDbMin, input.layer.gainDbMax),
-    pan: uniform(input.rng, input.layer.panMin, input.layer.panMax),
+    pan,
     rate: 2 ** (uniform(input.rng, input.layer.pitchCentsMin, input.layer.pitchCentsMax) / 1200),
   };
   return { state: { nextAtSec: input.nowSec + delay() }, shot };
