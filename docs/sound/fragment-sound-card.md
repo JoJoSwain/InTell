@@ -20,7 +20,7 @@ Template v1.0 (Sound Bible 1.0). One card per fragment version (Day, Night, each
 ## Script
 Write the narration here. Mark designed pauses `[pause]` (at least 1.5 s, two to four of them) and swell words in **bold**. Voice only: no sound effects or music in the recording.
 
-> 
+>
 
 ## After recording
 - Swell point times (from the word-timed transcript): … ms, … ms
