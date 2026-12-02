@@ -57,6 +57,10 @@ export {
 } from "./schemas/packs";
 export { DeviceAudioSettings } from "./schemas/settings";
 export {
+  audioProvenanceSchema,
+  type AudioProvenance,
+} from "./schemas/provenance";
+export {
   assetsToDelete,
   assetsToFetch,
   manifestShas,

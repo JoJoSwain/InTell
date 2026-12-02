@@ -249,10 +249,31 @@ export function FragmentForm({
           </label>
           <fieldset className="space-y-3 rounded-md border border-border p-4">
             <legend className="px-1 text-sm font-medium">Sound overrides</legend>
+            <label className="block text-sm">
+              <span className="text-textMuted">Fragment music</span>
+              <select
+                name="beacon_asset_id"
+                defaultValue={initial?.beacon_asset_id ?? ""}
+                aria-label="Fragment music"
+                className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
+              >
+                <option value="">Grove tier default / none</option>
+                {soundAssets
+                  .filter((a) => a.kind === "beacon")
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.title}
+                    </option>
+                  ))}
+              </select>
+              <span className="mt-1 block text-xs text-textMuted">
+                The fragment&apos;s chord in the grove&apos;s key and the figures
+                built from its characters&apos; leitmotifs; plays inside this
+                fragment&apos;s circle, in time with the grove.
+              </span>
+            </label>
             {(
               [
-                ["beacon_asset_id", "Beacon", initial?.beacon_asset_id],
-                ["resolve_asset_id", "Resolve override", initial?.resolve_asset_id],
                 [
                   "teaser_locked_asset_id",
                   "Locked-teaser audio",

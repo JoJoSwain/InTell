@@ -50,14 +50,14 @@ isOneToOne: false
                   ]
                 },"ambience_layers": {
                   Row: {
-                    "created_at": string,"crossfade_ms": number,"gain_db_max": number,"gain_db_min": number,"id": string,"kind": string,"max_concurrent": number,"mean_interval_s": number | null,"min_interval_s": number | null,"months": (number)[],"name": string,"nesting_mute_months": (number)[],"no_repeat_last": number,"pan_max": number,"pan_min": number,"pitch_cents_max": number,"pitch_cents_min": number,"profile_id": string,"speaker_safe": boolean,"time_window": Database["public"]['Enums']["time_window"],"updated_at": string,"wildlife_call": boolean
+                    "created_at": string,"crossfade_ms": number,"gain_db_max": number,"gain_db_min": number,"id": string,"kind": string,"max_concurrent": number,"mean_interval_s": number | null,"min_interval_s": number | null,"months": (number)[],"name": string,"nesting_mute_months": (number)[],"no_repeat_last": number,"pan_amount": number,"pan_max": number,"pan_min": number,"pan_mode": string,"pitch_cents_max": number,"pitch_cents_min": number,"profile_id": string,"speaker_safe": boolean,"time_window": Database["public"]['Enums']["time_window"],"updated_at": string,"wildlife_call": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"crossfade_ms"?: number,"gain_db_max"?: number,"gain_db_min"?: number,"id"?: string,"kind": string,"max_concurrent"?: number,"mean_interval_s"?: number | null,"min_interval_s"?: number | null,"months"?: (number)[],"name": string,"nesting_mute_months"?: (number)[],"no_repeat_last"?: number,"pan_max"?: number,"pan_min"?: number,"pitch_cents_max"?: number,"pitch_cents_min"?: number,"profile_id": string,"speaker_safe"?: boolean,"time_window": Database["public"]['Enums']["time_window"],"updated_at"?: string,"wildlife_call"?: boolean
+                    "created_at"?: string,"crossfade_ms"?: number,"gain_db_max"?: number,"gain_db_min"?: number,"id"?: string,"kind": string,"max_concurrent"?: number,"mean_interval_s"?: number | null,"min_interval_s"?: number | null,"months"?: (number)[],"name": string,"nesting_mute_months"?: (number)[],"no_repeat_last"?: number,"pan_amount"?: number,"pan_max"?: number,"pan_min"?: number,"pan_mode"?: string,"pitch_cents_max"?: number,"pitch_cents_min"?: number,"profile_id": string,"speaker_safe"?: boolean,"time_window": Database["public"]['Enums']["time_window"],"updated_at"?: string,"wildlife_call"?: boolean
                   }
                   Update: {
-                    "created_at"?: string,"crossfade_ms"?: number,"gain_db_max"?: number,"gain_db_min"?: number,"id"?: string,"kind"?: string,"max_concurrent"?: number,"mean_interval_s"?: number | null,"min_interval_s"?: number | null,"months"?: (number)[],"name"?: string,"nesting_mute_months"?: (number)[],"no_repeat_last"?: number,"pan_max"?: number,"pan_min"?: number,"pitch_cents_max"?: number,"pitch_cents_min"?: number,"profile_id"?: string,"speaker_safe"?: boolean,"time_window"?: Database["public"]['Enums']["time_window"],"updated_at"?: string,"wildlife_call"?: boolean
+                    "created_at"?: string,"crossfade_ms"?: number,"gain_db_max"?: number,"gain_db_min"?: number,"id"?: string,"kind"?: string,"max_concurrent"?: number,"mean_interval_s"?: number | null,"min_interval_s"?: number | null,"months"?: (number)[],"name"?: string,"nesting_mute_months"?: (number)[],"no_repeat_last"?: number,"pan_amount"?: number,"pan_max"?: number,"pan_min"?: number,"pan_mode"?: string,"pitch_cents_max"?: number,"pitch_cents_min"?: number,"profile_id"?: string,"speaker_safe"?: boolean,"time_window"?: Database["public"]['Enums']["time_window"],"updated_at"?: string,"wildlife_call"?: boolean
                   }
                   Relationships: [
                     {
@@ -116,14 +116,14 @@ isOneToOne: false
                   ]
                 },"audio_assets": {
                   Row: {
-                    "bitrate_kbps": number | null,"bytes": number,"channels": number,"created_at": string,"created_by": string | null,"crest_factor_db": number | null,"duration_ms": number,"ext": string,"id": string,"is_public": boolean,"kind": Database["public"]['Enums']["asset_kind"],"loop_end_ms": number | null,"loop_start_ms": number | null,"loudness_lufs": number | null,"max_short_term_lufs": number | null,"safe_for_walkers_checked": boolean,"sample_rate": number,"sha256": string,"staging_path": string,"tags": (string)[],"title": string,"true_peak_dbtp": number | null,"updated_at": string,"fn_check_audio_asset": Json | null
+                    "bitrate_kbps": number | null,"bytes": number,"channels": number,"created_at": string,"created_by": string | null,"crest_factor_db": number | null,"duration_ms": number,"ext": string,"id": string,"is_public": boolean,"kind": Database["public"]['Enums']["asset_kind"],"loop_end_ms": number | null,"loop_start_ms": number | null,"loudness_lufs": number | null,"max_short_term_lufs": number | null,"provenance": Json | null,"safe_for_walkers_checked": boolean,"sample_rate": number,"sha256": string,"staging_path": string,"tags": (string)[],"title": string,"true_peak_dbtp": number | null,"updated_at": string,"fn_check_audio_asset": Json | null
                   }
                   ComputedFields: "fn_check_audio_asset"
                   Insert: {
-                    "bitrate_kbps"?: number | null,"bytes": number,"channels": number,"created_at"?: string,"created_by"?: string | null,"crest_factor_db"?: number | null,"duration_ms": number,"ext": string,"id"?: string,"is_public"?: boolean,"kind": Database["public"]['Enums']["asset_kind"],"loop_end_ms"?: number | null,"loop_start_ms"?: number | null,"loudness_lufs"?: number | null,"max_short_term_lufs"?: number | null,"safe_for_walkers_checked"?: boolean,"sample_rate": number,"sha256": string,"staging_path": string,"tags"?: (string)[],"title": string,"true_peak_dbtp"?: number | null,"updated_at"?: string
+                    "bitrate_kbps"?: number | null,"bytes": number,"channels": number,"created_at"?: string,"created_by"?: string | null,"crest_factor_db"?: number | null,"duration_ms": number,"ext": string,"id"?: string,"is_public"?: boolean,"kind": Database["public"]['Enums']["asset_kind"],"loop_end_ms"?: number | null,"loop_start_ms"?: number | null,"loudness_lufs"?: number | null,"max_short_term_lufs"?: number | null,"provenance"?: Json | null,"safe_for_walkers_checked"?: boolean,"sample_rate": number,"sha256": string,"staging_path": string,"tags"?: (string)[],"title": string,"true_peak_dbtp"?: number | null,"updated_at"?: string
                   }
                   Update: {
-                    "bitrate_kbps"?: number | null,"bytes"?: number,"channels"?: number,"created_at"?: string,"created_by"?: string | null,"crest_factor_db"?: number | null,"duration_ms"?: number,"ext"?: string,"id"?: string,"is_public"?: boolean,"kind"?: Database["public"]['Enums']["asset_kind"],"loop_end_ms"?: number | null,"loop_start_ms"?: number | null,"loudness_lufs"?: number | null,"max_short_term_lufs"?: number | null,"safe_for_walkers_checked"?: boolean,"sample_rate"?: number,"sha256"?: string,"staging_path"?: string,"tags"?: (string)[],"title"?: string,"true_peak_dbtp"?: number | null,"updated_at"?: string
+                    "bitrate_kbps"?: number | null,"bytes"?: number,"channels"?: number,"created_at"?: string,"created_by"?: string | null,"crest_factor_db"?: number | null,"duration_ms"?: number,"ext"?: string,"id"?: string,"is_public"?: boolean,"kind"?: Database["public"]['Enums']["asset_kind"],"loop_end_ms"?: number | null,"loop_start_ms"?: number | null,"loudness_lufs"?: number | null,"max_short_term_lufs"?: number | null,"provenance"?: Json | null,"safe_for_walkers_checked"?: boolean,"sample_rate"?: number,"sha256"?: string,"staging_path"?: string,"tags"?: (string)[],"title"?: string,"true_peak_dbtp"?: number | null,"updated_at"?: string
                   }
                   Relationships: [
                     
@@ -142,11 +142,37 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"character_highlights": {
+                  Row: {
+                    "character_id": string,"fragment_id": string,"slot": number,"title": NonNullable<Json>
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "character_id": string,"fragment_id": string,"slot": number,"title"?: NonNullable<Json>
+                  }
+                  Update: {
+                    "character_id"?: string,"fragment_id"?: string,"slot"?: number,"title"?: NonNullable<Json>
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "character_highlights_character_id_fkey"
+      columns: ["character_id"]
+isOneToOne: false
+      referencedRelation: "characters"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "character_highlights_fragment_id_fkey"
+      columns: ["fragment_id"]
+isOneToOne: false
+      referencedRelation: "fragments"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"characters": {
                   Row: {
-                    "created_at": string,"has_card": boolean,"home_grove_id": string | null,"id": string,"leitmotif_asset_id": string | null,"leitmotif_description": NonNullable<Json>,"name": string,"notes": string | null,"portrait_image_id": string | null,"public_intro": NonNullable<Json>,"public_name": NonNullable<Json>,"status": Database["public"]['Enums']["publish_status"],"updated_at": string,"fn_check_character_local": Json | null
+                    "created_at": string,"has_card": boolean,"home_grove_id": string | null,"id": string,"leitmotif_asset_id": string | null,"leitmotif_description": NonNullable<Json>,"name": string,"notes": string | null,"portrait_image_id": string | null,"public_intro": NonNullable<Json>,"public_name": NonNullable<Json>,"status": Database["public"]['Enums']["publish_status"],"updated_at": string
                   }
-                  ComputedFields: "fn_check_character_local"
+                  ComputedFields: never
                   Insert: {
                     "created_at"?: string,"has_card"?: boolean,"home_grove_id"?: string | null,"id"?: string,"leitmotif_asset_id"?: string | null,"leitmotif_description"?: NonNullable<Json>,"name": string,"notes"?: string | null,"portrait_image_id"?: string | null,"public_intro"?: NonNullable<Json>,"public_name"?: NonNullable<Json>,"status"?: Database["public"]['Enums']["publish_status"],"updated_at"?: string
                   }
@@ -277,32 +303,6 @@ isOneToOne: false
       columns: ["device_id"]
 isOneToOne: false
       referencedRelation: "devices"
-      referencedColumns: ["id"]
-    }
-                  ]
-                },"character_highlights": {
-                  Row: {
-                    "character_id": string,"fragment_id": string,"slot": number,"title": NonNullable<Json>
-                  }
-                  ComputedFields: never
-                  Insert: {
-                    "character_id": string,"fragment_id": string,"slot": number,"title"?: NonNullable<Json>
-                  }
-                  Update: {
-                    "character_id"?: string,"fragment_id"?: string,"slot"?: number,"title"?: NonNullable<Json>
-                  }
-                  Relationships: [
-                    {
-      foreignKeyName: "character_highlights_character_id_fkey"
-      columns: ["character_id"]
-isOneToOne: false
-      referencedRelation: "characters"
-      referencedColumns: ["id"]
-    },{
-      foreignKeyName: "character_highlights_fragment_id_fkey"
-      columns: ["fragment_id"]
-isOneToOne: false
-      referencedRelation: "fragments"
       referencedColumns: ["id"]
     }
                   ]
@@ -536,14 +536,14 @@ isOneToOne: false
                   ]
                 },"groves": {
                   Row: {
-                    "allows_speaker_wildlife_sounds": boolean,"created_at": string,"depth_bloom_texture_m": number,"gatherings_url": string | null,"growth_cue_id": string | null,"id": string,"name": NonNullable<Json>,"pack_version": number,"premise": NonNullable<Json>,"published_at": string | null,"region_id": string,"slug": string,"status": Database["public"]['Enums']["publish_status"],"updated_at": string,"website_url": string | null
+                    "allows_speaker_wildlife_sounds": boolean,"created_at": string,"depth_bloom_texture_m": number,"gatherings_url": string | null,"growth_cue_id": string | null,"id": string,"meter_beats": number,"music_key": string | null,"name": NonNullable<Json>,"pack_version": number,"premise": NonNullable<Json>,"published_at": string | null,"region_id": string,"slug": string,"status": Database["public"]['Enums']["publish_status"],"tempo_bpm": number | null,"updated_at": string,"website_url": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "allows_speaker_wildlife_sounds"?: boolean,"created_at"?: string,"depth_bloom_texture_m"?: number,"gatherings_url"?: string | null,"growth_cue_id"?: string | null,"id"?: string,"name": NonNullable<Json>,"pack_version"?: number,"premise"?: NonNullable<Json>,"published_at"?: string | null,"region_id": string,"slug": string,"status"?: Database["public"]['Enums']["publish_status"],"updated_at"?: string,"website_url"?: string | null
+                    "allows_speaker_wildlife_sounds"?: boolean,"created_at"?: string,"depth_bloom_texture_m"?: number,"gatherings_url"?: string | null,"growth_cue_id"?: string | null,"id"?: string,"meter_beats"?: number,"music_key"?: string | null,"name": NonNullable<Json>,"pack_version"?: number,"premise"?: NonNullable<Json>,"published_at"?: string | null,"region_id": string,"slug": string,"status"?: Database["public"]['Enums']["publish_status"],"tempo_bpm"?: number | null,"updated_at"?: string,"website_url"?: string | null
                   }
                   Update: {
-                    "allows_speaker_wildlife_sounds"?: boolean,"created_at"?: string,"depth_bloom_texture_m"?: number,"gatherings_url"?: string | null,"growth_cue_id"?: string | null,"id"?: string,"name"?: NonNullable<Json>,"pack_version"?: number,"premise"?: NonNullable<Json>,"published_at"?: string | null,"region_id"?: string,"slug"?: string,"status"?: Database["public"]['Enums']["publish_status"],"updated_at"?: string,"website_url"?: string | null
+                    "allows_speaker_wildlife_sounds"?: boolean,"created_at"?: string,"depth_bloom_texture_m"?: number,"gatherings_url"?: string | null,"growth_cue_id"?: string | null,"id"?: string,"meter_beats"?: number,"music_key"?: string | null,"name"?: NonNullable<Json>,"pack_version"?: number,"premise"?: NonNullable<Json>,"published_at"?: string | null,"region_id"?: string,"slug"?: string,"status"?: Database["public"]['Enums']["publish_status"],"tempo_bpm"?: number | null,"updated_at"?: string,"website_url"?: string | null
                   }
                   Relationships: [
                     {
@@ -898,17 +898,23 @@ isOneToOne: false
                   ]
                 },"revision_versions": {
                   Row: {
-                    "breath_points_ms": (number)[],"created_at": string,"id": string,"language": Database["public"]['Enums']["lang"],"narration_asset_id": string,"other_time_hint": NonNullable<Json>,"revision_id": string,"swell_cues_ms": (number)[],"time_window": Database["public"]['Enums']["time_window"],"transcript": string,"updated_at": string,"vtt": string | null
+                    "breath_points_ms": (number)[],"chord_asset_id": string | null,"created_at": string,"id": string,"language": Database["public"]['Enums']["lang"],"narration_asset_id": string,"other_time_hint": NonNullable<Json>,"revision_id": string,"swell_cues_ms": (number)[],"time_window": Database["public"]['Enums']["time_window"],"transcript": string,"updated_at": string,"vtt": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "breath_points_ms"?: (number)[],"created_at"?: string,"id"?: string,"language": Database["public"]['Enums']["lang"],"narration_asset_id": string,"other_time_hint"?: NonNullable<Json>,"revision_id": string,"swell_cues_ms"?: (number)[],"time_window"?: Database["public"]['Enums']["time_window"],"transcript": string,"updated_at"?: string,"vtt"?: string | null
+                    "breath_points_ms"?: (number)[],"chord_asset_id"?: string | null,"created_at"?: string,"id"?: string,"language": Database["public"]['Enums']["lang"],"narration_asset_id": string,"other_time_hint"?: NonNullable<Json>,"revision_id": string,"swell_cues_ms"?: (number)[],"time_window"?: Database["public"]['Enums']["time_window"],"transcript": string,"updated_at"?: string,"vtt"?: string | null
                   }
                   Update: {
-                    "breath_points_ms"?: (number)[],"created_at"?: string,"id"?: string,"language"?: Database["public"]['Enums']["lang"],"narration_asset_id"?: string,"other_time_hint"?: NonNullable<Json>,"revision_id"?: string,"swell_cues_ms"?: (number)[],"time_window"?: Database["public"]['Enums']["time_window"],"transcript"?: string,"updated_at"?: string,"vtt"?: string | null
+                    "breath_points_ms"?: (number)[],"chord_asset_id"?: string | null,"created_at"?: string,"id"?: string,"language"?: Database["public"]['Enums']["lang"],"narration_asset_id"?: string,"other_time_hint"?: NonNullable<Json>,"revision_id"?: string,"swell_cues_ms"?: (number)[],"time_window"?: Database["public"]['Enums']["time_window"],"transcript"?: string,"updated_at"?: string,"vtt"?: string | null
                   }
                   Relationships: [
                     {
+      foreignKeyName: "revision_versions_chord_asset_id_fkey"
+      columns: ["chord_asset_id"]
+isOneToOne: false
+      referencedRelation: "audio_assets"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "revision_versions_narration_asset_id_fkey"
       columns: ["narration_asset_id"]
 isOneToOne: false
@@ -1046,26 +1052,20 @@ isOneToOne: false
                 }
           }
           Functions: {
-            "fn_a5_sound_check_issues":
+            "bounds_geojson":
+{ Args: { "r": Omit<Database["public"]['Tables']["regions"]['Row'], Database["public"]['Tables']["regions"]['ComputedFields']> }; Returns: Json
+                           },
+"fn_a5_sound_check_issues":
 { Args: { "p_release_id": string }; Returns: Json
                            },
 "fn_admin_create_zone":
-{ Args: { "p_boundary_geojson": string,"p_edge_fade_m"?: number,"p_kind": string,"p_name": string,"p_priority"?: number,"p_profile_id"?: string | null,"p_region_id": string }; Returns: string
+{ Args: { "p_boundary_geojson": string,"p_edge_fade_m"?: number,"p_kind": string,"p_name": string,"p_priority"?: number,"p_profile_id"?: string,"p_region_id": string }; Returns: string
                            },
 "fn_admin_set_zone_boundary":
 { Args: { "p_boundary_geojson": string,"p_kind": string,"p_zone_id": string }; Returns: undefined
                            },
 "fn_admin_upsert_region":
 { Args: { "p_bounds_geojson": string,"p_id": string,"p_name": string,"p_slug": string,"p_sun_wkt": string,"p_timezone": string }; Returns: string
-                           },
-"fn_duplicate_ambience_layer":
-{ Args: { "p_source_id": string }; Returns: string
-                           },
-"fn_duplicate_ambience_profile":
-{ Args: { "p_new_name": string,"p_new_slug": string,"p_source_id": string }; Returns: string
-                           },
-"fn_duplicate_music_cue":
-{ Args: { "p_new_name": string,"p_source_id": string }; Returns: string
                            },
 "fn_audio_bitrate_target":
 { Args: { "p_kind": Database["public"]['Enums']["asset_kind"] }; Returns: number
@@ -1080,7 +1080,7 @@ isOneToOne: false
 { Args: { "p_asset": Omit<Database["public"]['Tables']["audio_assets"]['Row'], Database["public"]['Tables']["audio_assets"]['ComputedFields']> }; Returns: Json
                            },
 "fn_check_character_local":
-{ Args: { "p_char": Omit<Database["public"]['Tables']["characters"]['Row'], Database["public"]['Tables']["characters"]['ComputedFields']> }; Returns: Json
+{ Args: { "p_char": Omit<Database["public"]['Tables']["characters"]['Row'], Database["public"]['Tables']["characters"]['ComputedFields']>,"p_release_id"?: string }; Returns: Json
                            },
 "fn_check_fragment_local":
 { Args: { "p_frag": Omit<Database["public"]['Tables']["fragments"]['Row'], Database["public"]['Tables']["fragments"]['ComputedFields']> }; Returns: Json
@@ -1111,6 +1111,18 @@ isOneToOne: false
                            },
 "fn_draft_check":
 { Args: { "p_grove_id": string }; Returns: Json
+                           },
+"fn_duplicate_ambience_layer":
+{ Args: { "p_source_id": string }; Returns: string
+                           },
+"fn_duplicate_ambience_profile":
+{ Args: { "p_new_name": string,"p_new_slug": string,"p_source_id": string }; Returns: string
+                           },
+"fn_duplicate_music_cue":
+{ Args: { "p_new_name": string,"p_source_id": string }; Returns: string
+                           },
+"fn_duration_is_whole_bars":
+{ Args: { "p_duration_ms": number,"p_meter_beats"?: number,"p_tempo_bpm": number,"p_tol_ms"?: number }; Returns: boolean
                            },
 "fn_enqueue_due_releases":
 { Args: Record<PropertyKey, never>; Returns: undefined

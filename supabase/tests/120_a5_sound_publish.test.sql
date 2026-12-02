@@ -1,4 +1,4 @@
--- A5: sound publish helpers (TRANSIENT, STEMS_OVER_MAX, GROWTH_STEPS_OVER_MAX)
+-- A5 / SOUND-V2 Part 2: sound publish helpers (TRANSIENT, STEMS_OVER_MAX; resolve/growth retired)
 
 begin;
 select plan(5);
@@ -6,8 +6,7 @@ select plan(5);
 select has_function('public', 'fn_a5_sound_check_issues', array['uuid']);
 select has_function('public', 'fn_check_audio_asset', array['public.audio_assets']);
 
--- Seeded release: A5 adds RESOLVE_MISSING warnings for cues without resolves,
--- but no errors (ok stays true).
+-- Seeded release: no A5 sound errors (locked_cue present; resolve checks retired).
 select ok(
   (
     select not exists (
@@ -23,13 +22,13 @@ select ok(
 
 select ok(
   (
-    select count(*) >= 4
+    select count(*) = 0
     from jsonb_array_elements(public.fn_a5_sound_check_issues(
       'aaaaaaaa-bbbb-4ccc-8ddd-0000000000e0'
     )) e
-    where e->>'code' = 'RESOLVE_MISSING'
+    where e->>'code' in ('RESOLVE_MISSING', 'RESOLVE_DURATION', 'GROWTH_STEPS_OVER_MAX')
   ),
-  'seed cues without resolves emit RESOLVE_MISSING warnings'
+  'RESOLVE_* and GROWTH_STEPS_OVER_MAX are retired'
 );
 
 -- TRANSIENT when crest_factor_db > 20

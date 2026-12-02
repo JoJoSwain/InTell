@@ -62,6 +62,7 @@ function parseVersionFields(
   version_id: string | null;
   breath_points_ms: number[];
   swell_cues_ms: number[];
+  chord_asset_id: string | null;
 } {
   const include = formData.get(`include_${window}`) === "on";
   let breath_points_ms: number[] = [];
@@ -89,6 +90,8 @@ function parseVersionFields(
     version_id: String(formData.get(`${window}_version_id`) ?? "").trim() || null,
     breath_points_ms,
     swell_cues_ms,
+    chord_asset_id:
+      String(formData.get(`${window}_chord_asset_id`) ?? "").trim() || null,
   };
 }
 
@@ -129,6 +132,20 @@ async function syncVersions(
     if (!data.narration_asset_id) {
       return serverActionError(`${window}: narration asset required`);
     }
+    if (data.chord_asset_id) {
+      const { data: chord, error: chordErr } = await supabase
+        .from("audio_assets")
+        .select("id, kind")
+        .eq("id", data.chord_asset_id)
+        .maybeSingle();
+      if (chordErr) return serverActionError(chordErr.message);
+      if (!chord) return serverActionError(`${window}: fragment music asset not found`);
+      if (chord.kind !== "beacon") {
+        return serverActionError(
+          `${window}: version fragment music must be kind beacon`,
+        );
+      }
+    }
     const { data: narration, error: narrErr } = await supabase
       .from("audio_assets")
       .select("duration_ms")
@@ -162,6 +179,7 @@ async function syncVersions(
           time_window: window,
           breath_points_ms: breath,
           swell_cues_ms: swell,
+          chord_asset_id: data.chord_asset_id,
         })
         .eq("id", data.version_id);
       if (error) return serverActionError(error.message);
@@ -176,6 +194,7 @@ async function syncVersions(
         other_time_hint: asL10nOrEmpty(data.other_time_hint),
         breath_points_ms: breath,
         swell_cues_ms: swell,
+        chord_asset_id: data.chord_asset_id,
       });
       if (error) return serverActionError(error.message);
     }

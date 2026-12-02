@@ -22,6 +22,7 @@ export type VersionInitial = {
   other_time_hint?: string;
   breath_points_ms?: number[];
   swell_cues_ms?: number[];
+  chord_asset_id?: string | null;
 };
 
 export type RevisionFormInitial = {
@@ -50,6 +51,7 @@ function VersionFields({
 }) {
   const label = window === "day" ? "Day" : "Night";
   const included = Boolean(initial);
+  const chordAssets = assets.filter((a) => a.kind === "beacon");
   return (
     <fieldset className="space-y-3 rounded-md border border-border p-4">
       <legend className="px-1 text-sm font-medium">{label} version</legend>
@@ -83,6 +85,27 @@ function VersionFields({
             </option>
           ))}
         </select>
+      </label>
+      <label className="block text-sm">
+        <span className="text-textMuted">Fragment music (this version)</span>
+        <select
+          name={`${window}_chord_asset_id`}
+          defaultValue={initial?.chord_asset_id ?? ""}
+          disabled={readOnly}
+          aria-label={`${label} fragment music`}
+          className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
+        >
+          <option value="">Use fragment default</option>
+          {chordAssets.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.title}
+            </option>
+          ))}
+        </select>
+        <span className="mt-1 block text-xs text-textMuted">
+          Optional override for this Day/Night version (kind beacon). Empty uses
+          the fragment&apos;s Fragment music.
+        </span>
       </label>
       <label className="block text-sm">
         <span className="text-textMuted">Transcript (staff-typed)</span>
@@ -139,6 +162,11 @@ function VersionFields({
         label={`${label} swell cues (ms, comma-separated)`}
         defaultValue={initial?.swell_cues_ms ?? []}
         disabled={readOnly}
+        stagingPath={
+          initial?.narration_asset_id
+            ? stagingByAssetId[initial.narration_asset_id]
+            : null
+        }
         showWaveform={!readOnly}
         kind="swell"
       />

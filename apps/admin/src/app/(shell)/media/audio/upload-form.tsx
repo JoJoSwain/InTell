@@ -4,12 +4,14 @@ import { useState } from "react";
 import Link from "next/link";
 import {
   audioFormatOffTarget,
+  audioProvenanceSchema,
   loudnessOffTarget,
   TRANSIENT_CREST_DB,
   type LoudnessAssetKind,
 } from "@intell/shared";
 import { Button } from "@/components/ui/button";
 import { AudioWarningBadges } from "@/components/checklist-badges";
+import { ProvenanceFields } from "@/components/media/provenance-fields";
 import { analyzeAudioFile } from "@/lib/audio/analyze";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -18,6 +20,26 @@ import {
   uploadStagingObject,
 } from "@/lib/media/upload";
 import { insertAudioAssetRow } from "./actions";
+
+function provenanceFromFormData(fd: FormData) {
+  const source = String(fd.get("provenance_source") ?? "").trim();
+  if (!source) return null;
+  const raw: Record<string, string> = { source };
+  const pairs: Array<[string, string]> = [
+    ["tool", "provenance_tool"],
+    ["model", "provenance_model"],
+    ["promptOrSession", "provenance_prompt_or_session"],
+    ["referenceFile", "provenance_reference_file"],
+    ["date", "provenance_date"],
+    ["terms", "provenance_terms"],
+    ["notes", "provenance_notes"],
+  ];
+  for (const [key, field] of pairs) {
+    const v = String(fd.get(field) ?? "").trim();
+    if (v) raw[key] = v;
+  }
+  return audioProvenanceSchema.parse(raw);
+}
 
 const KINDS: LoudnessAssetKind[] = [
   "narration",
@@ -135,6 +157,17 @@ export function AudioUploadForm() {
         file.type || undefined,
       );
 
+      let provenance = null;
+      try {
+        provenance = provenanceFromFormData(fd);
+      } catch (err) {
+        setStatus(
+          err instanceof Error ? err.message : "Invalid provenance fields",
+        );
+        setBusy(false);
+        return;
+      }
+
       const result = await insertAudioAssetRow({
         title,
         kind,
@@ -152,6 +185,7 @@ export function AudioUploadForm() {
         crest_factor_db: analysis.crestFactorDb,
         safe_for_walkers_checked: safeForWalkers,
         staging_path: stagingPath,
+        provenance,
       });
 
       if (result.duplicate) {
@@ -212,6 +246,7 @@ export function AudioUploadForm() {
           className="mt-1 block w-full text-sm"
         />
       </label>
+      <ProvenanceFields />
       <label className="flex items-start gap-2 text-sm">
         <input
           name="safe_for_walkers"

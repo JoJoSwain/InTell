@@ -18,11 +18,9 @@ import { saveGroveSoundCues } from "../../../actions";
 type Props = { params: Promise<{ groveId: string }> };
 
 const CUE_KINDS = [
-  { key: "beacon_root", label: "Beacon · root" },
-  { key: "beacon_branch", label: "Beacon · branch" },
-  { key: "beacon_leaf", label: "Beacon · leaf" },
-  { key: "threshold_motif_day", label: "Threshold motif · day" },
-  { key: "threshold_motif_night", label: "Threshold motif · night" },
+  { key: "beacon_root", label: "Fragment music fallback · root" },
+  { key: "beacon_branch", label: "Fragment music fallback · branch" },
+  { key: "beacon_leaf", label: "Fragment music fallback · leaf" },
 ] as const;
 
 export default async function GroveSoundCuesPage({ params }: Props) {
@@ -74,8 +72,8 @@ export default async function GroveSoundCuesPage({ params }: Props) {
       </p>
       <h1 className="mt-4 font-serif text-3xl font-semibold">Grove sound cues</h1>
       <p className="mt-2 text-sm text-textMuted">
-        Default beacons per tier, threshold motifs, and depth bloom texture override
-        (default {DEPTH_BLOOM_TEXTURE_M_DEFAULT} m).
+        Tier fragment-music fallbacks and depth bloom texture override (default{" "}
+        {DEPTH_BLOOM_TEXTURE_M_DEFAULT} m). Threshold motifs are retired (ADR 0008).
       </p>
 
       {editable ? (

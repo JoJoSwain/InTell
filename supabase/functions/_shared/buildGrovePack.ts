@@ -206,6 +206,24 @@ export async function buildGrovePackObject(
       if (!isL10nBlank(v.other_time_hint)) {
         versionEntry.otherTimeHint = v.other_time_hint;
       }
+      const chordAssetId =
+        typeof v.chord_asset_id === "string" ? v.chord_asset_id : null;
+      if (chordAssetId) {
+        const { data: chordAsset } = await supabase
+          .from("audio_assets")
+          .select("sha256, ext, bytes, kind")
+          .eq("id", chordAssetId)
+          .maybeSingle();
+        if (chordAsset?.sha256) {
+          versionEntry.chordSha = chordAsset.sha256;
+          assetMap.set(chordAsset.sha256, {
+            sha: chordAsset.sha256,
+            ext: chordAsset.ext,
+            bytes: chordAsset.bytes,
+            kind: chordAsset.kind,
+          });
+        }
+      }
       packedVersions.push(versionEntry);
     }
     watermarks.push(String(rev.updated_at ?? ""));
@@ -785,6 +803,17 @@ export async function buildGrovePackObject(
       groveSnap.depthBloomTextureM !== 15
         ? { depthBloomTextureM: groveSnap.depthBloomTextureM }
         : {}),
+      ...(() => {
+        const music: Record<string, unknown> = {};
+        if (groveSnap.musicKey) music.key = groveSnap.musicKey;
+        if (groveSnap.tempoBpm != null && groveSnap.tempoBpm > 0) {
+          music.tempoBpm = Number(groveSnap.tempoBpm);
+        }
+        if (groveSnap.meterBeats != null && groveSnap.meterBeats > 0) {
+          music.meterBeats = groveSnap.meterBeats;
+        }
+        return Object.keys(music).length > 0 ? { music } : {};
+      })(),
       openingFragmentId: openingFrag.data.id,
       journeys,
     },

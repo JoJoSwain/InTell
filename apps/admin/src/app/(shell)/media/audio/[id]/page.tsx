@@ -1,19 +1,27 @@
 import { notFound, redirect } from "next/navigation";
 import {
   audioFormatOffTarget,
+  audioProvenanceSchema,
   loudnessOffTarget,
   TRANSIENT_CREST_DB,
+  type AudioProvenance,
   type LoudnessAssetKind,
 } from "@intell/shared";
 import { createClient } from "@/lib/supabase/server";
 import { canWriteMedia, isActiveStaff, loadStaff } from "@/lib/staff";
 import { AudioWarningBadges } from "@/components/checklist-badges";
+import { ProvenanceFields } from "@/components/media/provenance-fields";
 import {
   ServerActionForm,
   ServerActionSubmit,
 } from "@/components/server-action-form";
 import { updateAudioAsset } from "../actions";
 import { AudioWaveform } from "../waveform";
+
+function readProvenance(raw: unknown): AudioProvenance | null {
+  const parsed = audioProvenanceSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -30,7 +38,7 @@ export default async function AudioDetailPage({ params }: Props) {
   const { data } = await supabase
     .from("audio_assets")
     .select(
-      "id, title, kind, tags, staging_path, ext, channels, sample_rate, bitrate_kbps, loudness_lufs, true_peak_dbtp, max_short_term_lufs, crest_factor_db, safe_for_walkers_checked, duration_ms",
+      "id, title, kind, tags, staging_path, ext, channels, sample_rate, bitrate_kbps, loudness_lufs, true_peak_dbtp, max_short_term_lufs, crest_factor_db, safe_for_walkers_checked, duration_ms, provenance",
     )
     .eq("id", id)
     .maybeSingle();
@@ -52,7 +60,9 @@ export default async function AudioDetailPage({ params }: Props) {
     crest_factor_db?: number | null;
     safe_for_walkers_checked?: boolean;
     duration_ms: number;
+    provenance?: unknown;
   };
+  const provenance = readProvenance(row.provenance);
   const kind = row.kind as LoudnessAssetKind;
   const loudness = loudnessOffTarget(
     kind,
@@ -120,10 +130,45 @@ export default async function AudioDetailPage({ params }: Props) {
               className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
             />
           </label>
+          <ProvenanceFields initial={provenance} />
           <ServerActionSubmit>Save</ServerActionSubmit>
         </ServerActionForm>
       ) : (
-        <p className="mt-6 text-sm text-textMuted">View only for your role.</p>
+        <div className="mt-6 space-y-2 text-sm">
+          <p className="text-textMuted">View only for your role.</p>
+          {provenance ? (
+            <dl className="space-y-1">
+              <div>
+                <dt className="text-textMuted">Provenance source</dt>
+                <dd>{provenance.source}</dd>
+              </div>
+              {provenance.tool ? (
+                <div>
+                  <dt className="text-textMuted">Tool</dt>
+                  <dd>{provenance.tool}</dd>
+                </div>
+              ) : null}
+              {provenance.model ? (
+                <div>
+                  <dt className="text-textMuted">Model</dt>
+                  <dd>{provenance.model}</dd>
+                </div>
+              ) : null}
+              {provenance.date ? (
+                <div>
+                  <dt className="text-textMuted">Date</dt>
+                  <dd>{provenance.date}</dd>
+                </div>
+              ) : null}
+              {provenance.terms ? (
+                <div>
+                  <dt className="text-textMuted">Terms</dt>
+                  <dd>{provenance.terms}</dd>
+                </div>
+              ) : null}
+            </dl>
+          ) : null}
+        </div>
       )}
     </main>
   );

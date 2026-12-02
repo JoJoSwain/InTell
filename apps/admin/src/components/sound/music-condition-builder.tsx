@@ -89,7 +89,7 @@ export function MusicConditionBuilder({
 
       <div>
         <p className="text-sm text-textMuted">
-          After these fragments (heardAll) — growth chain order
+          After these fragments (heardAll)
         </p>
         <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto">
           {orderedFrags.map((f) => (
@@ -110,8 +110,9 @@ export function MusicConditionBuilder({
           ))}
         </ul>
         {heardAll.length > 4 ? (
-          <p className="mt-2 text-sm text-destructive" role="alert">
-            More than 4 growth steps in heardAll (publish GROWTH_STEPS_OVER_MAX)
+          <p className="mt-2 text-sm text-textMuted" role="status">
+            More than 4 heardAll fragments (growth-step limit retired with ADR
+            0008).
           </p>
         ) : null}
       </div>

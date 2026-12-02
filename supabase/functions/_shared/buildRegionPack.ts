@@ -96,6 +96,10 @@ export async function assembleRegionPackObject(
         if (l.gainDbMax !== undefined) layer.gainDbMax = l.gainDbMax;
         if (l.panMin !== undefined) layer.panMin = l.panMin;
         if (l.panMax !== undefined) layer.panMax = l.panMax;
+        // SOUND-V2 Part 2: always emit pan mode/amount (defaults range / 0.8).
+        layer.panMode = l.panMode ?? "range";
+        layer.panAmount =
+          l.panAmount != null ? Number(l.panAmount) : 0.8;
         if (l.pitchCentsMin !== undefined) layer.pitchCentsMin = l.pitchCentsMin;
         if (l.pitchCentsMax !== undefined) layer.pitchCentsMax = l.pitchCentsMax;
         if (l.meanIntervalS != null) layer.meanIntervalS = l.meanIntervalS;

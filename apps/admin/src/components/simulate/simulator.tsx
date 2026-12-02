@@ -395,16 +395,6 @@ export function ListeningSimulator({
             </Button>
           </div>
 
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={state.beaconsEnabled}
-              aria-label="Beacons on"
-              onChange={(e) => tick({ beaconsEnabled: e.target.checked })}
-            />
-            Beacons on
-          </label>
-
           <label className="block text-sm">
             Depth (m)
             <input
@@ -465,7 +455,7 @@ export function ListeningSimulator({
             {(buffers?.tiers ?? []).join(", ") || "—"}
           </p>
           <p>
-            <span className="text-textMuted">Chord: </span>
+            <span className="text-textMuted">Fragment music: </span>
             {chord?.fragmentId ?? "—"} · p {chord?.p?.toFixed(2) ?? "—"} ·{" "}
             {chord && Number.isFinite(chord.gainDb)
               ? `${chord.gainDb.toFixed(1)} dB`

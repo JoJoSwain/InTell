@@ -26,7 +26,6 @@ import {
 import {
   groveCueAssetKindError,
   refuseMonoBed,
-  resolveAssetKindError,
   validateMusicConditionAdmin,
 } from "@/lib/sound/validate";
 
@@ -88,6 +87,13 @@ export async function saveAmbienceLayer(formData: FormData): Promise<ServerActio
     return serverActionError(e instanceof Error ? e.message : "invalid months");
   }
 
+  const panModeRaw = String(formData.get("pan_mode") ?? "range").trim();
+  const panMode = panModeRaw === "sides" ? "sides" : "range";
+  const panAmount = Number(formData.get("pan_amount") ?? 0.8);
+  if (!Number.isFinite(panAmount) || panAmount < 0 || panAmount > 1) {
+    return serverActionError("pan_amount must be between 0 and 1");
+  }
+
   const payload = {
     name: String(formData.get("name") ?? "").trim(),
     kind: String(formData.get("kind") ?? "oneshot"),
@@ -95,6 +101,8 @@ export async function saveAmbienceLayer(formData: FormData): Promise<ServerActio
     gain_db_max: Number(formData.get("gain_db_max") ?? 0),
     pan_min: Number(formData.get("pan_min") ?? -1),
     pan_max: Number(formData.get("pan_max") ?? 1),
+    pan_mode: panMode,
+    pan_amount: panAmount,
     pitch_cents_min: Number(formData.get("pitch_cents_min") ?? 0),
     pitch_cents_max: Number(formData.get("pitch_cents_max") ?? 0),
     min_interval_s:
@@ -318,30 +326,6 @@ async function assertCueConditions(
   });
 }
 
-async function assertResolveKinds(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  assetIds: { id: string | null; label: string }[],
-): Promise<string | null> {
-  const ids = assetIds.map((a) => a.id).filter((id): id is string => Boolean(id));
-  if (!ids.length) return null;
-  const { data, error } = await supabase
-    .from("audio_assets")
-    .select("id, kind")
-    .in("id", ids);
-  if (error) return error.message;
-  const byId = new Map(
-    ((data ?? []) as { id: string; kind: string }[]).map((a) => [a.id, a.kind]),
-  );
-  for (const { id, label } of assetIds) {
-    if (!id) continue;
-    const kind = byId.get(id);
-    if (!kind) return `${label}: asset not found`;
-    const err = resolveAssetKindError(kind, label);
-    if (err) return err;
-  }
-  return null;
-}
-
 export async function saveMusicCue(formData: FormData): Promise<ServerActionResult> {
   const auth = await requireSoundEditor();
   if (!auth.ok) return auth;
@@ -375,6 +359,7 @@ export async function saveMusicCue(formData: FormData): Promise<ServerActionResu
   });
   if (condErr) return serverActionError(condErr);
 
+  // Resolve asset authoring is hidden (ADR 0008); never clear existing rows.
   const payload = {
     name: String(formData.get("name") ?? "").trim(),
     priority: Number(formData.get("priority") ?? 0),
@@ -383,23 +368,10 @@ export async function saveMusicCue(formData: FormData): Promise<ServerActionResu
     grove_id: groveId,
     music_zone_id: musicZoneId,
     time_window: timeWindow as "day" | "night",
-    resolve_root_asset_id:
-      String(formData.get("resolve_root_asset_id") ?? "").trim() || null,
-    resolve_branch_asset_id:
-      String(formData.get("resolve_branch_asset_id") ?? "").trim() || null,
-    resolve_leaf_asset_id:
-      String(formData.get("resolve_leaf_asset_id") ?? "").trim() || null,
     conditions: strict.data,
   };
 
   if (!payload.name) return serverActionError("name required");
-
-  const kindErr = await assertResolveKinds(supabase, [
-    { id: payload.resolve_root_asset_id, label: "resolve root" },
-    { id: payload.resolve_branch_asset_id, label: "resolve branch" },
-    { id: payload.resolve_leaf_asset_id, label: "resolve leaf" },
-  ]);
-  if (kindErr) return serverActionError(kindErr);
 
   const { error } = await supabase.from("music_cues").update(payload).eq("id", id);
   if (error) return serverActionError(error.message);
@@ -480,12 +452,11 @@ export async function saveGroveSoundCues(
     .eq("id", groveId);
   if (gErr) return serverActionError(gErr.message);
 
+  // Threshold motifs are retired from authoring (ADR 0008); leave existing rows.
   const kinds = [
     "beacon_root",
     "beacon_branch",
     "beacon_leaf",
-    "threshold_motif_day",
-    "threshold_motif_night",
   ] as const;
 
   const assetIdsByKind: { kind: (typeof kinds)[number]; assetId: string }[] = [];
@@ -841,15 +812,19 @@ export async function duplicateMusicCue(
   return { ok: true, href: saveHref(`/sound/music/cues/${id}`) };
 }
 
-export async function saveHushListenCue(
+export async function saveUiCue(
   formData: FormData,
 ): Promise<ServerActionResult> {
   const auth = await requireSoundEditor();
   if (!auth.ok) return auth;
   const { supabase } = auth;
   const id = String(formData.get("id") ?? "").trim();
+  const key = String(formData.get("key") ?? "").trim();
   const assetId = String(formData.get("asset_id") ?? "").trim();
   if (!id || !assetId) return serverActionError("cue and asset required");
+  if (key !== "hush_listen" && key !== "locked_cue") {
+    return serverActionError("unsupported ui cue key");
+  }
 
   const { data: asset, error: aErr } = await supabase
     .from("audio_assets")
@@ -859,17 +834,25 @@ export async function saveHushListenCue(
   if (aErr) return serverActionError(aErr.message);
   if (!asset) return serverActionError("asset not found");
   if (asset.kind !== "voice_cue") {
-    return serverActionError("hush_listen requires a voice_cue asset");
+    return serverActionError(`${key} requires a voice_cue asset`);
   }
 
   const { error } = await supabase
     .from("ui_cues")
     .update({ asset_id: assetId })
     .eq("id", id)
-    .eq("key", "hush_listen");
+    .eq("key", key);
   if (error) return serverActionError(error.message);
   revalidatePath("/sound/hush");
   return { ok: true, href: saveHref("/sound/hush") };
+}
+
+/** @deprecated use saveUiCue */
+export async function saveHushListenCue(
+  formData: FormData,
+): Promise<ServerActionResult> {
+  if (!formData.get("key")) formData.set("key", "hush_listen");
+  return saveUiCue(formData);
 }
 
 export async function saveLandcoverClassProfiles(

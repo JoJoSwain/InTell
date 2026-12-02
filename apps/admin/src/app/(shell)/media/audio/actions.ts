@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { audioProvenanceSchema, type AudioProvenance } from "@intell/shared";
 import { createClient } from "@/lib/supabase/server";
 import { canWriteMedia, isActiveStaff, loadStaff } from "@/lib/staff";
 import {
@@ -9,6 +10,35 @@ import {
   saveHref,
   serverActionError,
 } from "@/lib/server-action-result";
+
+function parseProvenanceFromForm(
+  formData: FormData,
+): { ok: true; value: AudioProvenance | null } | { ok: false; error: string } {
+  const source = String(formData.get("provenance_source") ?? "").trim();
+  if (!source) return { ok: true, value: null };
+  const raw: Record<string, string> = { source };
+  const optional: Array<[string, string]> = [
+    ["tool", "provenance_tool"],
+    ["model", "provenance_model"],
+    ["promptOrSession", "provenance_prompt_or_session"],
+    ["referenceFile", "provenance_reference_file"],
+    ["date", "provenance_date"],
+    ["terms", "provenance_terms"],
+    ["notes", "provenance_notes"],
+  ];
+  for (const [key, field] of optional) {
+    const v = String(formData.get(field) ?? "").trim();
+    if (v) raw[key] = v;
+  }
+  const parsed = audioProvenanceSchema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.errors[0]?.message ?? "invalid provenance",
+    };
+  }
+  return { ok: true, value: parsed.data };
+}
 
 async function requireMediaWriter(): Promise<
   ActionAuthResult<{ supabase: Awaited<ReturnType<typeof createClient>>; userId: string }>
@@ -38,9 +68,12 @@ export async function updateAudioAsset(formData: FormData) {
     .filter(Boolean);
   if (!id || !title) return serverActionError("id and title required");
 
+  const provenance = parseProvenanceFromForm(formData);
+  if (!provenance.ok) return serverActionError(provenance.error);
+
   const { error } = await supabase
     .from("audio_assets")
-    .update({ title, tags })
+    .update({ title, tags, provenance: provenance.value })
     .eq("id", id);
   if (error) return serverActionError(error.message);
   revalidatePath("/media/audio");
@@ -65,6 +98,7 @@ export type InsertAudioPayload = {
   crest_factor_db: number | null;
   safe_for_walkers_checked: boolean;
   staging_path: string;
+  provenance?: AudioProvenance | null;
 };
 
 export async function insertAudioAssetRow(payload: InsertAudioPayload) {
@@ -107,6 +141,7 @@ export async function insertAudioAssetRow(payload: InsertAudioPayload) {
       crest_factor_db: payload.crest_factor_db,
       safe_for_walkers_checked: payload.safe_for_walkers_checked,
       staging_path: payload.staging_path,
+      provenance: payload.provenance ?? null,
       created_by: userId,
     })
     .select("id")

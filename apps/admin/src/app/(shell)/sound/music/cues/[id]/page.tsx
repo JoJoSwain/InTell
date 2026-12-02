@@ -55,9 +55,6 @@ export default async function MusicCuePage({ params }: Props) {
   const stemAssets = ((assets ?? []) as { id: string; title: string; kind: string }[]).filter(
     (a) => a.kind === "music_stem",
   );
-  const resolveAssets = ((assets ?? []) as { id: string; title: string; kind: string }[]).filter(
-    (a) => a.kind === "voice_cue" || a.kind === "sfx_oneshot",
-  );
 
   const groveId = cue.grove_id as string | null;
   let fragments: { id: string; label: string; storyOrder: number }[] = [];
@@ -214,34 +211,6 @@ export default async function MusicCuePage({ params }: Props) {
             fragments={fragments}
             initial={conditions}
           />
-
-          <fieldset className="space-y-3 rounded-md border border-border p-4">
-            <legend className="px-1 text-sm font-medium">Resolve assets (afterglow)</legend>
-            {(
-              [
-                ["resolve_root_asset_id", "Root", cue.resolve_root_asset_id],
-                ["resolve_branch_asset_id", "Branch", cue.resolve_branch_asset_id],
-                ["resolve_leaf_asset_id", "Leaf", cue.resolve_leaf_asset_id],
-              ] as const
-            ).map(([field, label, value]) => (
-              <label key={field} className="block text-sm">
-                <span className="text-textMuted">{label}</span>
-                <select
-                  name={field}
-                  defaultValue={(value as string | null) ?? ""}
-                  aria-label={`${label} resolve asset`}
-                  className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
-                >
-                  <option value="">—</option>
-                  {resolveAssets.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ))}
-          </fieldset>
 
           <ServerActionSubmit aria-label="Save cue">Save cue</ServerActionSubmit>
         </ServerActionForm>
