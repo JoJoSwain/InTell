@@ -3,14 +3,18 @@
  * RC7: per-command try/catch so one failure cannot abort playNarration.
  */
 import {
+  ACCENT_SIDE_BREADCRUMB_MS,
   BACK_SKIP_MS,
   BED_DURATION_WARN_MS,
   CHORD_FADE_MS,
   CHORD_GAIN_RAMP_MS,
+  foundationWobbleAllowed,
+  isWholeBarsDurationMs,
   type AudioEngine,
   type BufferHandle,
   type DirectorCommand,
   type LoopGroupHandle,
+  type SwellSegment,
   type VoiceHandle,
 } from "@intell/shared";
 import { pushAudioBreadcrumb } from "../session/audioBreadcrumbs";
@@ -18,13 +22,19 @@ import { pushAudioBreadcrumb } from "../session/audioBreadcrumbs";
 export type ChordEngine = {
   startChord: (
     h: BufferHandle,
-    p: { id: string; gainDb: number; fadeMs?: number },
+    p: {
+      id: string;
+      gainDb: number;
+      fadeMs?: number;
+      whenSec?: number;
+      barAtSec?: number;
+    },
   ) => VoiceHandle;
   updateChord: (
     id: string,
     p: { gainDb: number; rampMs?: number },
   ) => void;
-  stopChord: (id: string, fadeMs: number) => void;
+  stopChord: (id: string, fadeMs: number, whenSec?: number) => void;
 };
 
 /** @deprecated SOUND-V2 — prefer ChordEngine */
@@ -40,8 +50,43 @@ export type BeaconEngine = {
   stopBeacon: (id: string, fadeMs: number) => void;
 };
 
+export type SoundV2Engine = {
+  setLoopGroupGain?: (
+    groupId: string,
+    gainDb: number,
+    rampMs: number,
+  ) => void;
+  scheduleSwells?: (segments: SwellSegment[]) => void;
+  cancelSwells?: () => void;
+  kickFoundationWobble?: (
+    groupId: string,
+    p: { peakPan: number; settleMs: number },
+  ) => void;
+  startLoopGroup: (
+    bus: Parameters<AudioEngine["startLoopGroup"]>[0],
+    stems: Parameters<AudioEngine["startLoopGroup"]>[1],
+    opts?: { whenSec?: number; fadeInMs?: number; id?: string },
+  ) => ReturnType<AudioEngine["startLoopGroup"]>;
+  startChord?: (
+    h: BufferHandle,
+    p: {
+      id: string;
+      gainDb: number;
+      fadeMs?: number;
+      whenSec?: number;
+      barAtSec?: number;
+    },
+  ) => VoiceHandle;
+  stopChord?: (
+    id: string,
+    fadeMs: number,
+    whenSec?: number,
+  ) => void;
+};
+
 export type CommandApplyDeps = {
-  engine: AudioEngine & {
+  engine: AudioEngine &
+    Partial<SoundV2Engine> & {
     load: (sha: string, uri: string, sampleRate?: number) => Promise<BufferHandle>;
     seekNarration?: (positionMs: number) => void;
     getNarrationPositionMs?: () => number;
@@ -60,6 +105,10 @@ export type CommandApplyDeps = {
   onHapticTrigger?: () => void;
   /** Load / playNarration / playMoment failures with a sha. */
   onAssetFailed?: (sha: string) => void | Promise<void>;
+  /** When true, foundation wobble commands are dropped. */
+  reduceMotion?: boolean;
+  tempoBpm?: number | null;
+  meterBeats?: number | null;
 };
 
 type VoiceMap = Map<string, VoiceHandle | LoopGroupHandle>;
@@ -70,6 +119,7 @@ const bedShaByVoiceId = new Map<string, string>();
 /** Throttle chord gain breadcrumbs to once per 5 s. */
 let lastChordGainBreadcrumbAt = 0;
 const CHORD_GAIN_BREADCRUMB_MS = 5_000;
+let lastAccentSideBreadcrumbAt = 0;
 
 function sha8(sha: string | undefined): string {
   return sha && sha.length > 0 ? sha.slice(0, 8) : "";
@@ -83,6 +133,7 @@ function id8(id: string): string {
 export function resetBedShaTrackingForTests(): void {
   bedShaByVoiceId.clear();
   lastChordGainBreadcrumbAt = 0;
+  lastAccentSideBreadcrumbAt = 0;
 }
 
 function breadcrumbApplied(command: DirectorCommand): void {
@@ -272,6 +323,18 @@ export async function applyDirectorCommands(
             whenSec: command.whenSec,
           });
           next.set(command.id, voice);
+          if (
+            command.bus === "surroundings" &&
+            Math.abs(command.pan) >= 0.5
+          ) {
+            const now = Date.now();
+            if (now - lastAccentSideBreadcrumbAt >= ACCENT_SIDE_BREADCRUMB_MS) {
+              lastAccentSideBreadcrumbAt = now;
+              pushAudioBreadcrumb(
+                command.pan > 0 ? "accent side R" : "accent side L",
+              );
+            }
+          }
           break;
         }
         case "crossfadeBed": {
@@ -334,11 +397,47 @@ export async function applyDirectorCommands(
             });
           }
           if (stems.length === 0) break;
-          const group = deps.engine.startLoopGroup(command.bus, stems);
+          const group = deps.engine.startLoopGroup(command.bus, stems, {
+            whenSec: command.whenSec,
+            fadeInMs: command.fadeInMs,
+            id: command.id,
+          });
           next.set(command.id, group);
           breadcrumbApplied(command);
           break;
         }
+        case "setLoopGroupGain":
+          deps.engine.setLoopGroupGain?.(
+            command.groupId,
+            command.gainDb,
+            command.rampMs,
+          );
+          break;
+        case "scheduleSwells":
+          deps.engine.scheduleSwells?.(command.segments);
+          for (const seg of command.segments) {
+            pushAudioBreadcrumb(`swell ${Math.round(seg.markMs)}ms`);
+          }
+          break;
+        case "cancelSwells":
+          deps.engine.cancelSwells?.();
+          break;
+        case "kickFoundationWobble":
+          if (
+            foundationWobbleAllowed({
+              route:
+                deps.engine.getDiagnostics().route === "speaker"
+                  ? "speaker"
+                  : "headphones",
+              reduceMotion: deps.reduceMotion === true,
+            })
+          ) {
+            deps.engine.kickFoundationWobble?.(command.groupId, {
+              peakPan: command.peakPan,
+              settleMs: command.settleMs,
+            });
+          }
+          break;
         case "setStemGain": {
           const group = next.get(command.groupId) as LoopGroupHandle | undefined;
           if (!group || !("stemCount" in group)) break;
@@ -372,11 +471,32 @@ export async function applyDirectorCommands(
             break;
           }
           const handle = await loadAtContextRate(deps, command.sha, uri);
+          const duration = handle.durationMs;
+          if (
+            deps.tempoBpm != null &&
+            deps.tempoBpm > 0 &&
+            !isWholeBarsDurationMs(
+              duration,
+              deps.tempoBpm,
+              deps.meterBeats ?? 4,
+            )
+          ) {
+            pushAudioBreadcrumb(
+              `chord-not-whole-bars ${sha8(command.sha)} durationMs=${Math.round(duration)}`,
+            );
+          }
           const voice = startChord.call(deps.engine, handle, {
             id: command.id,
             gainDb: command.gainDb,
             fadeMs: command.fadeMs ?? CHORD_FADE_MS,
+            whenSec: command.whenSec,
+            barAtSec: command.whenSec,
           });
+          if (command.whenSec != null) {
+            pushAudioBreadcrumb(
+              `chord start ${id8(command.id)} bar=${command.whenSec.toFixed(2)}`,
+            );
+          }
           next.set(command.id, voice);
           breadcrumbApplied(command);
           maybeChordGainBreadcrumb({
@@ -415,6 +535,7 @@ export async function applyDirectorCommands(
             deps.engine,
             command.id,
             command.fadeMs ?? CHORD_FADE_MS,
+            command.whenSec,
           );
           next.delete(command.id);
           breadcrumbApplied(command);

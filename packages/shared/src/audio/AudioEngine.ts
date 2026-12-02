@@ -113,6 +113,7 @@ export interface AudioEngine {
       loopStartMs: number;
       loopEndMs: number;
     }[],
+    opts?: { whenSec?: number; fadeInMs?: number; id?: string },
   ): LoopGroupHandle;
   crossfadeBed(
     bus: BusId,

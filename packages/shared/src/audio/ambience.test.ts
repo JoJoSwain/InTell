@@ -393,4 +393,38 @@ describe("nextOneShot", () => {
       }),
     ).not.toThrow();
   });
+
+  it("pan_mode sides picks ±pan_amount", () => {
+    const sides = layer({
+      kind: "oneshot",
+      meanIntervalS: 1,
+      minIntervalS: 0,
+      panMode: "sides",
+      panAmount: 0.75,
+    });
+    const pans: number[] = [];
+    for (let seed = 0; seed < 16; seed += 1) {
+      const r = nextOneShot({
+        layer: sides,
+        profileWeight: 1,
+        density: 1,
+        nowSec: 0,
+        recentShas: [],
+        concurrent: 0,
+        narrationPlaying: false,
+        narrationStartedAtSec: null,
+        narrationEndsAtSec: null,
+        lastOneShotAtSec: null,
+        state: { nextAtSec: 0 },
+        rng: createSeededRng(seed),
+      });
+      if (r.shot) pans.push(r.shot.pan);
+    }
+    expect(pans.length).toBeGreaterThan(0);
+    for (const p of pans) {
+      expect(Math.abs(p)).toBeCloseTo(0.75, 5);
+    }
+    expect(pans.some((p) => p > 0)).toBe(true);
+    expect(pans.some((p) => p < 0)).toBe(true);
+  });
 });

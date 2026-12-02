@@ -18,6 +18,9 @@ import {
   type AmbienceLayerInput,
 } from "./ambience";
 import { accentAllowed, resumePointMs } from "./breath";
+import { nextBarBoundarySec } from "./barClock";
+import { breathStep } from "./dayNightBreath";
+import { foundationWobbleKick } from "./foundationWobble";
 import { chooseChord, chordMix, chordVoiceId, resolveChordSha } from "./chord";
 import {
   AFTERGLOW_MS,
@@ -49,7 +52,10 @@ import {
 } from "./oneshotSchedule";
 import { pickResolve } from "./resolve";
 import { createSeededRng, type SeededRng } from "./seededRng";
+import { scheduleSwells } from "./swellSchedule";
 import {
+  DAYNIGHT_FADE_IN_MS,
+  DAYNIGHT_FADE_OUT_MS,
   STEM_DEPTH_RAMP_MS,
   STEM_GAIN_RAMP_MS,
 } from "./soundFeatures";
@@ -102,6 +108,39 @@ function makeRng(state: DirectorState): { rng: SeededRng; used: () => number } {
 function usableSha(state: DirectorState, sha: string | null | undefined): boolean {
   if (!sha) return false;
   return !state.failedShas.includes(sha);
+}
+
+function shortestTurnDeg(from: number, to: number): number {
+  const d = ((to - from) % 360 + 540) % 360;
+  return d - 180;
+}
+
+function chordBarWhenSec(state: DirectorState, world: DirectorWorld): number {
+  return nextBarBoundarySec({
+    anchorSec: state.musicLoopAnchorSec ?? state.audioClockSec,
+    nowSec: state.audioClockSec,
+    tempoBpm: world.tempoBpm,
+    meterBeats: world.meterBeats,
+  });
+}
+
+function musicBreathGroupGain(state: DirectorState): number {
+  const phase = state.breath.phase;
+  if (
+    phase === "fadingOut" ||
+    phase === "resting" ||
+    (phase === "fadingIn" && state.breath.newCueStartSec != null)
+  ) {
+    if (
+      phase === "fadingIn" &&
+      state.breath.newCueStartSec != null &&
+      state.audioClockSec >= state.breath.newCueStartSec
+    ) {
+      return 0;
+    }
+    return Number.NEGATIVE_INFINITY;
+  }
+  return 0;
 }
 
 function fillAccentHorizon(
@@ -324,12 +363,20 @@ function buildTargetMix(state: DirectorState, world: DirectorWorld): TargetMix {
                 : STEM_GAIN_RAMP_MS,
           };
         });
+      const startWhenSec =
+        state.breath.phase === "fadingIn" && state.breath.newCueStartSec != null
+          ? state.breath.newCueStartSec
+          : undefined;
       music = {
         cueId: cue.id,
         groupId: `music:${cue.id}`,
         stems,
-        crossfadeMs: cue.crossfadeMs,
+        crossfadeMs: state.breath.phase === "idle" ? cue.crossfadeMs : 0,
         edgeGain: state.musicEdgeGain,
+        groupGainDb: musicBreathGroupGain(state),
+        startWhenSec,
+        startFadeInMs:
+          startWhenSec != null ? DAYNIGHT_FADE_IN_MS : undefined,
       };
     }
   }
@@ -382,7 +429,7 @@ function buildTargetMix(state: DirectorState, world: DirectorWorld): TargetMix {
     const frag = world.fragments.find((f) => f.id === state.currentChordId);
     if (frag) {
       const sha = resolveChordSha({
-        versionChordSha: frag.chordShaByWindow?.[state.timeWindow],
+        versionChordSha: frag.chordShaByWindow?.[state.musicWindow],
         fragmentBeaconSha: frag.beaconSha,
         tierFallbackSha: world.groveBeaconByTier[frag.tier],
       });
@@ -394,7 +441,11 @@ function buildTargetMix(state: DirectorState, world: DirectorWorld): TargetMix {
           lng: frag.lng,
           radiusM: frag.radiusM,
         });
-        if (Number.isFinite(mix.gainDb)) {
+        if (
+          Number.isFinite(mix.gainDb) &&
+          state.breath.phase !== "fadingOut" &&
+          state.breath.phase !== "resting"
+        ) {
           chord = {
             id: chordVoiceId(frag.id, sha),
             fragmentId: frag.id,
@@ -403,6 +454,7 @@ function buildTargetMix(state: DirectorState, world: DirectorWorld): TargetMix {
             p: mix.p,
             tier: frag.tier,
             distanceM: mix.distanceM,
+            whenSec: chordBarWhenSec(state, world),
           };
         }
       }
@@ -556,6 +608,7 @@ function evaluateContinuous(
   state: DirectorState,
   world: DirectorWorld,
   rng: SeededRng,
+  extras: DirectorCommand[],
 ): DirectorState {
   let next = { ...state };
 
@@ -592,11 +645,58 @@ function evaluateContinuous(
     next.afterglowEndsAtMs = null;
   }
 
+  const breathResult = breathStep({
+    breath: next.breath,
+    musicWindow: next.musicWindow,
+    timeWindow: next.timeWindow,
+    narrationPlaying: next.narration.playing,
+    afterglowActive,
+    hush: next.hush,
+    audioSec: next.audioClockSec,
+    wallAtMs: next.wallAtMs,
+  });
+  next.breath = breathResult.breath;
+  next.musicWindow = breathResult.musicWindow;
+
+  if (breathResult.scheduleFadeOut && next.musicGroupId) {
+    extras.push({
+      type: "setLoopGroupGain",
+      groupId: next.musicGroupId,
+      gainDb: Number.NEGATIVE_INFINITY,
+      rampMs: DAYNIGHT_FADE_OUT_MS,
+    });
+    const chordInMix = state.lastEmitted.chord;
+    if (chordInMix) {
+      extras.push({
+        type: "stopChord",
+        id: chordInMix.id,
+        fadeMs: DAYNIGHT_FADE_OUT_MS,
+      });
+    }
+  }
+  if (breathResult.hushSwapNow) {
+    next.musicLoopAnchorSec = null;
+    next.crossfading = false;
+  }
+  if (breathResult.scheduleFadeIn && breathResult.newCueStartSec != null) {
+    next.musicLoopAnchorSec = breathResult.newCueStartSec;
+  }
+
+  const musicStory: StoryState = {
+    ...next.story,
+    timeWindow: next.musicWindow,
+  };
+  const breathBlocksCueChange =
+    next.breath.phase === "waitingStory" ||
+    next.breath.phase === "waitingHush" ||
+    next.breath.phase === "fadingOut" ||
+    next.breath.phase === "resting";
+
   // Music
   const cueResult = selectMusicCueDeferred({
     cues: world.musicCues,
     point: next.point,
-    story: next.story,
+    story: musicStory,
     current:
       next.currentCueId && next.cueStartedAtMs != null
         ? {
@@ -611,16 +711,27 @@ function evaluateContinuous(
   });
   next.musicEdgeGain = cueResult.edgeGain;
   if (cueResult.cue) {
-    if (cueResult.cue.id !== next.currentCueId) {
+    const allowCueChange =
+      !breathBlocksCueChange || breathResult.scheduleFadeIn;
+    if (allowCueChange && cueResult.cue.id !== next.currentCueId) {
       // First start is not a crossfade — accents/chord may play.
       next.crossfading =
         next.currentCueId != null && cueResult.crossfadeMs > 0;
       next.currentCueId = cueResult.cue.id;
       next.cueStartedAtMs = next.wallAtMs;
+      if (breathResult.scheduleFadeIn) {
+        next.crossfading = false;
+      }
+    } else if (!allowCueChange && next.currentCueId) {
+      const held = world.musicCues.find((c) => c.id === next.currentCueId);
+      if (held) {
+        next.musicEdgeGain = cueResult.edgeGain;
+      }
+      next.crossfading = false;
     } else {
       next.crossfading = false;
     }
-  } else {
+  } else if (!breathBlocksCueChange) {
     next.currentCueId = null;
     next.cueStartedAtMs = null;
     next.crossfading = false;
@@ -732,10 +843,10 @@ function evaluateContinuous(
     .filter((f) => {
       if (f.visibility === "locked") return false;
       if (!Number.isFinite(f.lat) || !Number.isFinite(f.lng)) return false;
-      if (f.narrationShaByWindow?.[next.timeWindow] == null) return false;
+      if (f.narrationShaByWindow?.[next.musicWindow] == null) return false;
       return (
         resolveChordSha({
-          versionChordSha: f.chordShaByWindow?.[next.timeWindow],
+          versionChordSha: f.chordShaByWindow?.[next.musicWindow],
           fragmentBeaconSha: f.beaconSha,
           tierFallbackSha: world.groveBeaconByTier[f.tier],
         }) != null
@@ -811,6 +922,12 @@ function evaluateContinuous(
     next.motifPlay = null;
   }
 
+  if (next.currentCueId) {
+    next.musicGroupId = `music:${next.currentCueId}`;
+  } else {
+    next.musicGroupId = null;
+  }
+
   return next;
 }
 
@@ -818,6 +935,7 @@ function emit(
   prevEmitted: TargetMix,
   state: DirectorState,
   world: DirectorWorld,
+  extras: DirectorCommand[],
 ): { state: DirectorState; commands: DirectorCommand[] } {
   let mix = buildTargetMix(state, world);
 
@@ -852,7 +970,49 @@ function emit(
 
   const budgeted = applyVoiceBudget(mix, state.crossfading);
   mix = budgeted.mix;
-  const commands = [...diffMix(prevEmitted, mix), ...extra];
+  let commands = [...diffMix(prevEmitted, mix), ...extra, ...extras];
+
+  const hushActive =
+    state.hush.phase === "fadingOut" ||
+    state.hush.phase === "cue" ||
+    state.hush.phase === "holding";
+  const prevHushActive =
+    prevEmitted.busDb.music <= -60 && prevEmitted.busDb.surroundings <= -60;
+
+  if (
+    prevEmitted.narration &&
+    !mix.narration &&
+    !state.suspended
+  ) {
+    commands.push({ type: "cancelSwells" });
+  }
+  if (hushActive && !prevHushActive) {
+    commands.push({ type: "cancelSwells" });
+  }
+  if (state.suspended && !prevEmitted.suspended) {
+    commands.push({ type: "cancelSwells" });
+  }
+
+  const playNarr = commands.find((c) => c.type === "playNarration");
+  if (playNarr && playNarr.type === "playNarration" && !hushActive) {
+    const fragId = state.narration.fragmentId;
+    const frag = fragId
+      ? world.fragments.find((f) => f.id === fragId)
+      : undefined;
+    const swellCuesMs =
+      frag?.swellCuesMsByWindow?.[state.timeWindow] ?? [];
+    const segments = scheduleSwells({
+      swellCuesMs,
+      narrationStartSec: state.audioClockSec,
+      fromPositionMs: state.narration.positionMs,
+      userMusicGainDb: state.settings.busGainDb.music ?? 0,
+      narrationActive: true,
+    });
+    if (segments.length > 0) {
+      commands.push({ type: "scheduleSwells", segments });
+    }
+  }
+
   return {
     state: {
       ...state,
@@ -876,6 +1036,7 @@ export function directorStep(
   let next = withClocks(state, input.audioSec, input.wallAtMs);
   const { rng, used } = makeRng(next);
   let remountNarration = false;
+  const extras: DirectorCommand[] = [];
 
   switch (input.type) {
     case "heartbeat":
@@ -890,7 +1051,8 @@ export function directorStep(
         },
       };
       break;
-    case "location":
+    case "location": {
+      const prevCourse = state.courseDeg;
       next = {
         ...next,
         point: { ...input.point },
@@ -900,7 +1062,25 @@ export function directorStep(
         timeWindow: input.timeWindow,
         insideGrove: input.insideGrove,
       };
+      if (
+        prevCourse != null &&
+        input.courseDeg != null &&
+        next.musicGroupId
+      ) {
+        const kick = foundationWobbleKick(
+          shortestTurnDeg(prevCourse, input.courseDeg),
+        );
+        if (kick) {
+          extras.push({
+            type: "kickFoundationWobble",
+            groupId: next.musicGroupId,
+            peakPan: kick.peakPan,
+            settleMs: kick.settleMs,
+          });
+        }
+      }
       break;
+    }
     case "settings":
       next = {
         ...next,
@@ -1105,6 +1285,7 @@ export function directorStep(
             next.narration.breathPointsMs,
             next.narration.positionMs,
           );
+          extras.push({ type: "cancelSwells" });
         }
       } else if (input.shouldResume === true) {
         next.suspended = false;
@@ -1144,13 +1325,13 @@ export function directorStep(
       break;
   }
 
-  next = evaluateContinuous(next, world, rng);
+  next = evaluateContinuous(next, world, rng, extras);
   next = { ...next, rngCursor: next.rngCursor + used() };
 
   const prevEmitted = remountNarration
     ? { ...state.lastEmitted, narration: null }
     : state.lastEmitted;
-  return emit(prevEmitted, next, world);
+  return emit(prevEmitted, next, world, extras);
 }
 
 /** @deprecated import AFTERGLOW_MS from DuckingPolicy — re-export for tests */

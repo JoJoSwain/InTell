@@ -24,6 +24,8 @@ import {
 } from "./oneshotSchedule";
 import {
   CHORD_FADE_MS,
+  DAYNIGHT_FADE_OUT_MS,
+  DAYNIGHT_REST_MS,
   MIX_RECOVER_STEP_MS,
   MIX_SHED_AFTER_WINDOWS,
   MIX_SHED_ORDER,
@@ -749,9 +751,11 @@ describe("6. chord lifecycle", () => {
     ).toBe(true);
   });
 
-  it("Day→Night with different version chords stop+starts with 4000 ms fades", () => {
+  it("Day→Night chords breath out then startChord carries whenSec", () => {
     const point = { lat: 40.961, lng: -111.929 };
     const dayNightWorld = world({
+      tempoBpm: 120,
+      meterBeats: 4,
       fragments: [
         {
           id: "frag-root",
@@ -774,7 +778,9 @@ describe("6. chord lifecycle", () => {
     expect(dayState.lastEmitted.chord?.sha).toContain("chord-day");
     const dayId = dayState.lastEmitted.chord!.id;
 
-    const { state: nightState, commands } = step(dayState, dayNightWorld, {
+    const breathOut =
+      DAYNIGHT_FADE_OUT_MS / 1000 + DAYNIGHT_REST_MS / 1000;
+    const { state: nightWait, commands: outCmds } = step(dayState, dayNightWorld, {
       type: "location",
       point,
       courseDeg: 0,
@@ -785,18 +791,42 @@ describe("6. chord lifecycle", () => {
       audioSec: 1,
       wallAtMs: T0 + 1000,
     });
+    expect(outCmds.some((c) => c.type === "setLoopGroupGain")).toBe(true);
+    expect(nightWait.breath.phase).not.toBe("idle");
+
+    const mid = step(nightWait, dayNightWorld, {
+      type: "location",
+      point,
+      courseDeg: 0,
+      depthM: 12,
+      month: 6,
+      timeWindow: "night",
+      insideGrove: true,
+      audioSec: 1 + DAYNIGHT_FADE_OUT_MS / 1000 + 0.01,
+      wallAtMs: T0 + 15_000,
+    });
+    const { state: nightState, commands } = step(mid.state, dayNightWorld, {
+      type: "location",
+      point,
+      courseDeg: 0,
+      depthM: 12,
+      month: 6,
+      timeWindow: "night",
+      insideGrove: true,
+      audioSec: 1 + breathOut + 0.05,
+      wallAtMs: T0 + 20_000,
+    });
+    expect(nightState.musicWindow).toBe("night");
     expect(nightState.lastEmitted.chord?.sha).toContain("chord-night");
-    expect(nightState.lastEmitted.chord?.id).not.toBe(dayId);
-    const stop = commands.find((c) => c.type === "stopChord");
     const start = commands.find((c) => c.type === "startChord");
-    expect(stop).toMatchObject({ type: "stopChord", id: dayId, fadeMs: CHORD_FADE_MS });
     expect(start).toMatchObject({
       type: "startChord",
       fadeMs: CHORD_FADE_MS,
     });
     if (start && start.type === "startChord") {
       expect(start.sha).toContain("chord-night");
-      expect(start.id).not.toBe(dayId);
+      expect(start.whenSec).toBeDefined();
+      expect(start.whenSec).toBeGreaterThanOrEqual(1 + breathOut);
     }
   });
 

@@ -331,6 +331,30 @@ export {
   suggestBreathPoints,
 } from "./audio/breath";
 export {
+  barDurationSec,
+  isWholeBarsDurationMs,
+  nextBarBoundarySec,
+  WHOLE_BAR_TOLERANCE_MS,
+} from "./audio/barClock";
+export {
+  breathStep,
+  initialBreathState,
+  type BreathPhase,
+  type BreathState,
+  type BreathStepInput,
+  type BreathStepResult,
+} from "./audio/dayNightBreath";
+export {
+  foundationWobbleAllowed,
+  foundationWobbleKick,
+  type FoundationWobbleKick,
+} from "./audio/foundationWobble";
+export {
+  scheduleSwells,
+  swellBusLevels,
+  type SwellSegment,
+} from "./audio/swellSchedule";
+export {
   initialLockedTeaserState,
   localDayKey,
   lockedTeaserStep,

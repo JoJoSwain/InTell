@@ -18,6 +18,9 @@ import type { MixLevelState } from "./mixHealth";
 import type { VoiceKind } from "./voices";
 import type { TargetMix } from "./directorDiff";
 import { emptyTargetMix } from "./directorDiff";
+import type { BreathState } from "./dayNightBreath";
+import { initialBreathState } from "./dayNightBreath";
+import type { SwellSegment } from "./swellSchedule";
 import { initialHushStateMs } from "./hush";
 import { initialThresholdMotifState } from "./thresholdMotif";
 import { initialLockedTeaserState } from "./lockedTeaser";
@@ -44,6 +47,7 @@ export type DirectorFragment = {
   teaserLockedSha?: string | null;
   resolveSha?: string | null;
   breathPointsMs?: number[];
+  swellCuesMsByWindow?: Partial<Record<TimeWindow, number[]>>;
   narrationShaByWindow?: Partial<Record<TimeWindow, string>>;
 };
 
@@ -79,6 +83,10 @@ export type DirectorWorld = {
     canStreamBeds: boolean;
     narrationDecodeHz: number;
   };
+  /** Grove pack `grove.music` (SOUND-V2 Part 3). */
+  tempoBpm?: number | null;
+  meterBeats?: number | null;
+  musicKey?: string | null;
 };
 
 export type PendingAccent = {
@@ -123,6 +131,13 @@ export type DirectorState = {
   depthM: number | undefined;
   month: number;
   timeWindow: TimeWindow;
+  /** Cue / fragment-music window — follows `timeWindow` via Day/Night breath. */
+  musicWindow: TimeWindow;
+  /** Audio-clock sec when the active loop group started (bar grid anchor). */
+  musicLoopAnchorSec: number | null;
+  breath: BreathState;
+  /** Active `music:*` loop group id for group-gain commands. */
+  musicGroupId: string | null;
   insideGrove: boolean;
   story: StoryState;
   queuedFragment: boolean;
@@ -225,6 +240,15 @@ export type DirectorCommand =
         loopStartMs: number;
         loopEndMs: number;
       }[];
+      /** Audio-clock start (defaults to immediate). */
+      whenSec?: number;
+      fadeInMs?: number;
+    }
+  | {
+      type: "setLoopGroupGain";
+      groupId: string;
+      gainDb: number;
+      rampMs: number;
     }
   | {
       type: "crossfadeBed";
@@ -272,6 +296,7 @@ export type DirectorCommand =
       tier: "root" | "branch" | "leaf";
       distanceM: number;
       fadeMs: number;
+      whenSec?: number;
     }
   | {
       type: "updateChord";
@@ -281,7 +306,15 @@ export type DirectorCommand =
       distanceM: number;
       rampMs: number;
     }
-  | { type: "stopChord"; id: string; fadeMs: number }
+  | { type: "stopChord"; id: string; fadeMs: number; whenSec?: number }
+  | { type: "scheduleSwells"; segments: SwellSegment[] }
+  | { type: "cancelSwells" }
+  | {
+      type: "kickFoundationWobble";
+      groupId: string;
+      peakPan: number;
+      settleMs: number;
+    }
   | { type: "stop"; id: string; fadeMs: number }
   | { type: "suspend" }
   | { type: "resume" };
@@ -353,6 +386,10 @@ export function initialDirectorState(opts: {
     depthM: undefined,
     month: 6,
     timeWindow: "day",
+    musicWindow: "day",
+    musicLoopAnchorSec: null,
+    breath: initialBreathState(),
+    musicGroupId: null,
     insideGrove: false,
     story: emptyStory("day"),
     queuedFragment: false,
@@ -408,6 +445,9 @@ const TargetMixSchema = z.object({
       ),
       crossfadeMs: z.number(),
       edgeGain: z.number(),
+      groupGainDb: z.number().optional(),
+      startWhenSec: z.number().optional(),
+      startFadeInMs: z.number().optional(),
     })
     .nullable(),
   beds: z.array(
@@ -439,6 +479,7 @@ const TargetMixSchema = z.object({
       p: z.number(),
       tier: z.enum(["root", "branch", "leaf"]),
       distanceM: z.number(),
+      whenSec: z.number().optional(),
     })
     .nullable(),
   narration: z
@@ -528,6 +569,26 @@ const DirectorStateSchema = z.object({
   depthM: z.number().optional(),
   month: z.number(),
   timeWindow: z.enum(["day", "night"]),
+  musicWindow: z.enum(["day", "night"]).optional(),
+  musicLoopAnchorSec: z.number().nullable().optional(),
+  breath: z
+    .object({
+      phase: z.enum([
+        "idle",
+        "waitingStory",
+        "waitingHush",
+        "fadingOut",
+        "resting",
+        "fadingIn",
+        "hushSwap",
+      ]),
+      targetWindow: z.enum(["day", "night"]).nullable(),
+      fadeOutStartSec: z.number().nullable(),
+      newCueStartSec: z.number().nullable(),
+      phaseStartedAtMs: z.number().nullable(),
+    })
+    .optional(),
+  musicGroupId: z.string().nullable().optional(),
   insideGrove: z.boolean(),
   story: z.object({
     groveId: z.string().optional(),
@@ -592,6 +653,10 @@ export function parseDirectorState(raw: unknown): DirectorState {
   return {
     ...parsed,
     depthM: parsed.depthM,
+    musicWindow: parsed.musicWindow ?? parsed.timeWindow,
+    musicLoopAnchorSec: parsed.musicLoopAnchorSec ?? null,
+    breath: parsed.breath ?? initialBreathState(),
+    musicGroupId: parsed.musicGroupId ?? null,
     story: {
       ...parsed.story,
       heard: new Set(parsed.story.heard),

@@ -75,6 +75,8 @@ import { useSessionStore } from "./SessionStore";
 import { hashMarkerCode } from "./markerCode";
 import type { ExploringEngine } from "./enginePort";
 import { strings } from "../ui/strings";
+import { subscribeHeading } from "../map/HeadingService";
+import { getReduceMotionCached } from "../ui/reduceMotion";
 
 function newSessionId(): string {
   return randomUUID();
@@ -149,6 +151,9 @@ export class ExploringRuntime {
    * director's location / Day·Night / depth current for preloads and motifs.
    */
   private lastFixPoint: { lat: number; lng: number } | null = null;
+  /** Compass heading for foundation wobble; never logged or persisted. */
+  private courseDeg: number | null = null;
+  private unsubHeading: (() => void) | null = null;
   /** Serialises every public entry and engine callback (MOB-1). */
   private chain: Promise<void> = Promise.resolve();
   /** Who owns the current pause; memory only (no kv). */
@@ -169,6 +174,8 @@ export class ExploringRuntime {
   private audioClockRunCount = 0;
   /** Cached pack→DirectorWorld (rebuild / landcover patch). */
   private readonly m7World = new M7WorldCache();
+  private directorTempoBpm: number | null | undefined;
+  private directorMeterBeats: number | null | undefined;
   /** Last live context rate — used if a later ensure fails (never invent 48000). */
   private lastContextSampleRate: number | null = null;
 
@@ -211,6 +218,8 @@ export class ExploringRuntime {
   private async directorWorld(groveId: string) {
     if (!this.packed) {
       pushAudioBreadcrumb("director-world-no-packed");
+      this.directorTempoBpm = null;
+      this.directorMeterBeats = null;
       // Keep the session alive (R1: never throw here).
       return {
         groveId,
@@ -232,6 +241,9 @@ export class ExploringRuntime {
           canStreamBeds: false,
           narrationDecodeHz: this.lastContextSampleRate ?? 0,
         },
+        tempoBpm: null,
+        meterBeats: null,
+        musicKey: null,
       };
     }
     const rate = this.resolveContextSampleRate();
@@ -262,16 +274,22 @@ export class ExploringRuntime {
       unlockedIds,
     };
     try {
-      return await this.m7World.getWorld(req);
+      const world = await this.m7World.getWorld(req);
+      this.directorTempoBpm = world.tempoBpm;
+      this.directorMeterBeats = world.meterBeats;
+      return world;
     } catch (err) {
       const message = err instanceof Error ? err.message : "failed";
       pushAudioBreadcrumb(`director-world-failed ${message}`);
-      return buildNarrationFallbackWorld(
+      const fallback = buildNarrationFallbackWorld(
         this.packed,
         groveId,
         narrationDecodeHz,
         unlockedIds,
       );
+      this.directorTempoBpm = fallback.tempoBpm;
+      this.directorMeterBeats = fallback.meterBeats;
+      return fallback;
     }
   }
 
@@ -1092,6 +1110,11 @@ export class ExploringRuntime {
       } catch {
         pushAudioBreadcrumb("start-session-clock-failed");
       }
+      if (!this.unsubHeading) {
+        this.unsubHeading = subscribeHeading((deg) => {
+          this.courseDeg = deg;
+        });
+      }
     }
 
     await applySessionEffects(result.effects, {
@@ -1199,6 +1222,9 @@ export class ExploringRuntime {
       this.pauseOwner = null;
       this.deferredInterruptionEnded = false;
       this.lastFixPoint = null;
+      this.courseDeg = null;
+      this.unsubHeading?.();
+      this.unsubHeading = null;
       // C1: stop silent heartbeats
       this.deps.engine.stopSessionClock();
       // B7: fade-stop narration, end media session, stop location ≤ 5 s
@@ -1389,6 +1415,9 @@ export class ExploringRuntime {
           onAssetFailed: (sha) => {
             void this.serial(() => this.reportAssetFailed(sha));
           },
+          reduceMotion: getReduceMotionCached(),
+          tempoBpm: this.directorTempoBpm,
+          meterBeats: this.directorMeterBeats,
         },
         this.voices,
       );
@@ -1824,7 +1853,7 @@ export class ExploringRuntime {
       {
         type: "location",
         point,
-        courseDeg: null,
+        courseDeg: this.courseDeg,
         depthM,
         month,
         timeWindow,

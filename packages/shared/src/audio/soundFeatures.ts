@@ -39,6 +39,27 @@ export const CHORD_GAIN_RAMP_MS = 1_000;
 /** Switch only when another chord’s p is this much higher. */
 export const CHORD_SWITCH_HYSTERESIS_P = 0.1;
 
+/** Day/Night breath (ADR 0009) — fades loop-group / chord voices, not the music bus. */
+export const DAYNIGHT_FADE_OUT_MS = 6_000;
+export const DAYNIGHT_REST_MS = 2_000;
+export const DAYNIGHT_FADE_IN_MS = 6_000;
+
+/** Narration swell lift on the music bus (ADR 0009). */
+export const SWELL_LIFT_DB = 6;
+export const SWELL_ATTACK_MS = 800;
+export const SWELL_HOLD_MS = 2_000;
+export const SWELL_RELEASE_MS = 2_500;
+
+/** Accent side breadcrumb at most once per this many ms. */
+export const ACCENT_SIDE_BREADCRUMB_MS = 30_000;
+
+/** Foundation turn wobble (ADR 0009). */
+export const FOUNDATION_WOBBLE_DEADBAND_DEG = 5;
+export const FOUNDATION_WOBBLE_SCALE = 0.2;
+export const FOUNDATION_WOBBLE_MIN_PAN = 0.05;
+export const FOUNDATION_WOBBLE_MAX_PAN = 0.2;
+export const FOUNDATION_WOBBLE_SETTLE_MS = 3_000;
+
 /** @deprecated SOUND-V2 chords replace beacons; kept for old test imports. */
 export const BEACON_RANGE_M = 100;
 /** @deprecated */

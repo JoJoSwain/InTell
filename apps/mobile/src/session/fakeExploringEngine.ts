@@ -454,9 +454,30 @@ export class FakeExploringEngine implements ExploringEngine {
       loopStartMs: number;
       loopEndMs: number;
     }[] = [],
+    opts?: { whenSec?: number; fadeInMs?: number; id?: string },
   ): LoopGroupHandle {
     this.loopStarts.push({ bus, stemCount: stems.length });
-    return { id: `loop-${this.loopStarts.length}`, stemCount: stems.length };
+    void opts;
+    return {
+      id: opts?.id ?? `loop-${this.loopStarts.length}`,
+      stemCount: stems.length,
+    };
+  }
+
+  setLoopGroupGain(): void {
+    // no-op
+  }
+
+  scheduleSwells(): void {
+    // no-op
+  }
+
+  cancelSwells(): void {
+    // no-op
+  }
+
+  kickFoundationWobble(): void {
+    // no-op
   }
 
   crossfadeBed(

@@ -144,6 +144,15 @@ function makePackSchemas(mode: PackObjMode) {
             },
             mode,
           ),
+          /** Grove key / tempo (SOUND-V2 Part 3; Part 2 fills). Exact shape. */
+          music: packObj(
+            {
+              key: z.string().min(1).optional(),
+              tempoBpm: z.number().positive().optional(),
+              meterBeats: z.number().int().positive().optional(),
+            },
+            mode,
+          ).optional(),
         },
         mode,
       ),
@@ -400,6 +409,9 @@ function makePackSchemas(mode: PackObjMode) {
                   gainDbMax: z.number().optional(),
                   panMin: z.number().optional(),
                   panMax: z.number().optional(),
+                  /** SOUND-V2 Part 3 / ADR 0009 — optional; default range. */
+                  panMode: z.enum(["range", "sides"]).optional(),
+                  panAmount: z.number().min(0).max(1).optional(),
                   pitchCentsMin: z.number().int().optional(),
                   pitchCentsMax: z.number().int().optional(),
                   meanIntervalS: z.number().optional(),

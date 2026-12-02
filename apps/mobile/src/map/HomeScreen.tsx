@@ -57,7 +57,7 @@ import {
 import { CompassNeedle } from "./CompassNeedle";
 import { HomeMap, animateHomeCamera, fallbackCamera, DEFAULT_MAP_ZOOM } from "./HomeMap";
 import { modelsFromPacks, storyTimeWindow, type HomeModel } from "./homeModel";
-import { startHeadingWatch } from "./startHeadingWatch";
+import { subscribeHeading } from "./HeadingService";
 import { PlayingOverlay } from "./PlayingOverlay";
 import { TeaserSheet } from "./TeaserSheet";
 import { AfterglowBanner } from "./AfterglowBanner";
@@ -367,25 +367,23 @@ export function HomeScreen() {
   // Heading subscription — only while compass mode is on, focused, and active.
   useEffect(() => {
     if (!compassUi.compassMode || !focused || !appActive) return;
-    return startHeadingWatch({
-      watch: (onSample) => Location.watchHeadingAsync(onSample),
-      onSample: (sample: HeadingSample) => {
-        const at = Date.now();
-        const picked = pickRawHeading(sample, accuracyHoldRef.current, at);
-        accuracyHoldRef.current = picked.hold;
-        if (picked.heading == null) return;
-        const next = ingestHeading(
-          smoothRef.current,
-          picked.heading,
-          at,
-          reduceMotionRef.current,
-        );
-        smoothRef.current = next;
-        if (reduceMotionRef.current) {
-          setDisplayedHeading(next.displayed);
-          applyFollowCamera(next.displayed);
-        }
-      },
+    return subscribeHeading((trueHeading) => {
+      const at = Date.now();
+      const sample: HeadingSample = { trueHeading, magHeading: -1, accuracy: 1 };
+      const picked = pickRawHeading(sample, accuracyHoldRef.current, at);
+      accuracyHoldRef.current = picked.hold;
+      if (picked.heading == null) return;
+      const next = ingestHeading(
+        smoothRef.current,
+        picked.heading,
+        at,
+        reduceMotionRef.current,
+      );
+      smoothRef.current = next;
+      if (reduceMotionRef.current) {
+        setDisplayedHeading(next.displayed);
+        applyFollowCamera(next.displayed);
+      }
     });
   }, [
     compassUi.compassMode,

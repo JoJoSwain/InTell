@@ -6,6 +6,7 @@ import {
   type EngineDiagnostics,
   type LoopGroupHandle,
   type NowPlayingMeta,
+  type SwellSegment,
   type VoiceHandle,
   BUS_DEFAULT_DB,
   CHORD_FADE_MS,
@@ -87,6 +88,8 @@ interface LoopGroupState {
   stemCount: number;
   stemVoiceIds: string[];
   startedAtContextTime: number;
+  groupGain: GainNode;
+  foundationPanner?: StereoPannerNode;
 }
 
 const MIN_AUDIBLE_FADE_MS = 20;
@@ -128,6 +131,7 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
   private voices = new Map<string, VoiceState>();
   private loops = new Map<string, LoopGroupState>();
   private buffers = new Map<string, InternalBuffer>();
+  private swellGen = 0;
   private readonly ledger = new VoiceLedger();
   private readonly session = new AudioSessionController();
 
@@ -865,21 +869,47 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
       loopStartMs: number;
       loopEndMs: number;
     }[],
+    opts?: { whenSec?: number; fadeInMs?: number; id?: string },
   ): LoopGroupHandle {
     const ctx = this.requireContext();
     const busNode = this.buses[bus];
     if (!busNode) throw new Error(`Unknown bus ${bus}`);
 
-    const when = ctx.currentTime + 0.05;
-    const groupId = id("loop");
+    const when =
+      opts?.whenSec != null
+        ? Math.max(opts.whenSec, ctx.currentTime)
+        : ctx.currentTime + 0.05;
+    const groupId = opts?.id ?? id("loop");
     const stemVoiceIds: string[] = [];
+    const groupGain = ctx.createGain();
+    const fadeInMs = opts?.fadeInMs;
+    if (fadeInMs != null && fadeInMs > 0) {
+      groupGain.gain.value = 0.0001;
+      rampGainHeld(
+        groupGain.gain,
+        when,
+        1,
+        enforceMinFade(fadeInMs),
+      );
+    } else {
+      groupGain.gain.value = 1;
+    }
+    groupGain.connect(busNode);
+  let foundationPanner: StereoPannerNode | undefined;
 
     for (let i = 0; i < stems.length; i += 1) {
       const stem = stems[i]!;
       const internal = this.requireBuffer(stem.h.sha);
       const gain = ctx.createGain();
       gain.gain.value = dbToGain(stem.gainDb);
-      gain.connect(busNode);
+      if (i === 0) {
+        foundationPanner = ctx.createStereoPanner();
+        foundationPanner.pan.value = 0;
+        gain.connect(foundationPanner);
+        foundationPanner.connect(groupGain);
+      } else {
+        gain.connect(groupGain);
+      }
 
       const source = ctx.createBufferSource();
       source.buffer = internal.buffer;
@@ -925,6 +955,8 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
       stemCount: stemVoiceIds.length,
       stemVoiceIds,
       startedAtContextTime: when,
+      groupGain,
+      foundationPanner,
     };
     this.loops.set(groupId, group);
     this.tick();
@@ -1063,7 +1095,13 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
    */
   startChord(
     h: BufferHandle,
-    p: { id?: string; gainDb: number; fadeMs?: number },
+    p: {
+      id?: string;
+      gainDb: number;
+      fadeMs?: number;
+      whenSec?: number;
+      barAtSec?: number;
+    },
   ): VoiceHandle {
     const ctx = this.requireContext();
     const bus = this.buses.music;
@@ -1080,7 +1118,10 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     source.connect(gain);
     gain.connect(bus);
 
-    const when = ctx.currentTime;
+    const when =
+      p.whenSec != null
+        ? Math.max(p.whenSec, ctx.currentTime)
+        : ctx.currentTime;
     source.start(when);
     rampGainHeld(
       gain.gain,
@@ -1140,8 +1181,84 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     );
   }
 
-  stopChord(chordId: string, fadeMs: number = CHORD_FADE_MS): void {
-    this.stop({ id: chordId }, fadeMs);
+  stopChord(
+    chordId: string,
+    fadeMs: number = CHORD_FADE_MS,
+    whenSec?: number,
+  ): void {
+    const ctx = this.context;
+    const voice = this.voices.get(chordId);
+    if (!ctx || !voice) {
+      this.stop({ id: chordId }, fadeMs);
+      return;
+    }
+    const when =
+      whenSec != null ? Math.max(whenSec, ctx.currentTime) : ctx.currentTime;
+    const delayMs = Math.max(0, (when - ctx.currentTime) * 1000);
+    if (delayMs > 5) {
+      setTimeout(() => this.stop({ id: chordId }, fadeMs), delayMs);
+    } else {
+      this.stop({ id: chordId }, fadeMs);
+    }
+  }
+
+  setLoopGroupGain(groupId: string, gainDb: number, rampMs: number): void {
+    const ctx = this.requireContext();
+    const group = this.loops.get(groupId);
+    if (!group) return;
+    rampGainHeld(
+      group.groupGain.gain,
+      ctx.currentTime,
+      dbToGain(gainDb),
+      enforceMinFade(rampMs),
+    );
+  }
+
+  scheduleSwells(segments: SwellSegment[]): void {
+    this.cancelSwells();
+    const ctx = this.requireContext();
+    const bus = this.buses.music;
+    if (!bus) return;
+    const gen = (this.swellGen += 1);
+    for (const seg of segments) {
+      const when = Math.max(seg.startSec, ctx.currentTime);
+      const attack = seg.attackMs / 1000;
+      const hold = seg.holdMs / 1000;
+      const release = seg.releaseMs / 1000;
+      const g = bus.gain;
+      g.setValueAtTime(dbToGain(seg.baseDb), when);
+      g.linearRampToValueAtTime(dbToGain(seg.peakDb), when + attack);
+      g.setValueAtTime(dbToGain(seg.peakDb), when + attack + hold);
+      g.linearRampToValueAtTime(dbToGain(seg.baseDb), when + attack + hold + release);
+      void gen;
+    }
+  }
+
+  cancelSwells(): void {
+    const ctx = this.context;
+    const bus = this.buses.music;
+    if (!ctx || !bus) return;
+    this.swellGen += 1;
+    const g = bus.gain;
+    g.cancelScheduledValues(ctx.currentTime);
+    g.setValueAtTime(g.value, ctx.currentTime);
+    this.applyDucking(0);
+  }
+
+  kickFoundationWobble(
+    groupId: string,
+    p: { peakPan: number; settleMs: number },
+  ): void {
+    const ctx = this.requireContext();
+    const group = this.loops.get(groupId);
+    const panner = group?.foundationPanner;
+    if (!panner) return;
+    const when = ctx.currentTime;
+    const settle = p.settleMs / 1000;
+    panner.pan.cancelScheduledValues(when);
+    panner.pan.setValueAtTime(panner.pan.value, when);
+    panner.pan.linearRampToValueAtTime(p.peakPan, when + settle / 2);
+    panner.pan.linearRampToValueAtTime(0, when + settle);
   }
 
   /** @deprecated SOUND-V2 — wraps startChord (music bus, no pan/filter). */
