@@ -10,9 +10,9 @@ Instructions for every coding agent working in this repo: Cursor, Claude Code, c
 
 1. **Story:** narrated Root, Branch and Leaf fragments anchored to GPS points inside Grove polygons, played by proximity (or by scanning a physical marker), unlocked through a logic chain of prerequisites that can span groves
 2. **Surroundings:** randomly arranged sound effects and beds, played by geofenced zones, Day or Night
-3. **Soundtrack:** music tied to geofenced zones and story state, Day or Night
+3. **Soundtrack:** each grove's music in one key (a foundation, a texture, and fragment music that rises around each fragment), Day or Night (ADRs 0008 and 0009)
 
-The **Chronicle** (look back at what you've encountered, navigated by character) and the **Journal** (share thoughts that Replaceplace's writers draw on) are supporting features. **Replaceplace staff write, record and compose everything that plays.** The interface is deliberately minimal so people pay attention to the place, not the screen.
+The **Chronicle** (look back at what you've encountered, navigated by character) and the **Journal** (share thoughts that Replaceplace's writers draw on) are supporting features. **Replaceplace staff write everything, and produce everything that plays** from studio and field recordings and audio they generate (ADR 0009). The interface is deliberately minimal so people pay attention to the place, not the screen.
 
 ## 2. Source of truth
 
@@ -57,7 +57,7 @@ _ Archive/       legacy prototypes and old notes; read-only history; never impor
 
 - **The place comes first.** Every feature serves the on-site encounter. The Chronicle and the Journal support it and never substitute for it.
 - **Minimal UI.** Home is the map with Chronicle (bottom left), **Embark** (center), Journal (bottom right) and Settings (top right). No extra tabs, feeds, search, lists of nearby content, percentages, streaks, badges, leaderboards or push notifications. Sound and music zones are never drawn on the map.
-- **No AI generation** of text, narration, music or sound anywhere: not in the app, the admin or the publish pipeline. Journal-informed authoring is done by Replaceplace's human writers.
+- **Writing is human; the product never generates.** Story text, teasers and scripts are written by Replaceplace's writers (Journal-informed authoring included). Audio may combine studio and field recordings with audio Replaceplace staff generate in production (for example in ElevenLabs), with its provenance recorded (ADR 0009). The app, the admin and the publish pipeline never generate text or audio.
 - **Replaceplace-only content.** Everything that plays is produced by Replaceplace staff. Nothing a listener submits is ever played, shown to other users or credited.
 - **Hands-free, one story at a time.** Narration starts automatically on arrival; there is no Play button for a first listen. Only one story fragment ever plays at a time: a second trigger waits in a queue of one and never overlaps (surroundings and soundtrack play alongside narration as usual).
 - **In situ first.** A fragment is first heard only on site: automatically by proximity (or by the accessible-play trigger within 35 ft of its point), or by scanning its physical marker. It becomes replayable in the Chronicle (anywhere, narration only off site) only after it has been **completed** on site, and only for the time version (Day or Night) that was completed.
