@@ -2,6 +2,7 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2.119.2";
 import { canonicalJson, contentSha256 } from "./from-shared/canonicalJson.ts";
 import { GrovePack, RegionPack } from "./from-shared/packs.ts";
 import { sha256Hex } from "./digest.ts";
+import { copyWithRetries } from "./copyWithRetries.ts";
 import {
   copyStagingImageToPublic,
   copyStagingToPublic,
@@ -48,11 +49,11 @@ async function copyPackAssets(
       .eq("sha256", sha)
       .maybeSingle();
     if (audio?.ext) {
-      try {
-        await copyStagingToPublic(client, sha, audio.ext as string);
-      } catch (e) {
-        console.error(`copy audio ${sha}: ${e}`);
-      }
+      const ext = audio.ext as string;
+      await copyWithRetries(
+        () => copyStagingToPublic(client, sha, ext),
+        { sha, ext, kind: "audio" },
+      );
       continue;
     }
     const { data: image } = await client
@@ -61,11 +62,11 @@ async function copyPackAssets(
       .eq("sha256", sha)
       .maybeSingle();
     if (image?.ext) {
-      try {
-        await copyStagingImageToPublic(client, sha, image.ext as string);
-      } catch (e) {
-        console.error(`copy image ${sha}: ${e}`);
-      }
+      const ext = image.ext as string;
+      await copyWithRetries(
+        () => copyStagingImageToPublic(client, sha, ext),
+        { sha, ext, kind: "image" },
+      );
     }
   }
 }
@@ -121,6 +122,10 @@ export async function persistPackIfChanged(
   if (!parsed.success) {
     throw new Error(`pack zod: ${parsed.error.message}`);
   }
+
+  // Copy staging → public BEFORE writing the manifest or touching pack_builds.
+  // A failed copy must leave the previous live pack (and pack_version) untouched.
+  await copyPackAssets(client, input.assetShas);
 
   const jsonUtf8 = canonicalJson(full);
   const { path, manifestSha256 } = await uploadManifest(
@@ -219,8 +224,6 @@ export async function persistPackIfChanged(
 
   const prefix = `packs/${input.scope}/${input.scopeId}`;
   await deletePublicPrefixExcept(client, prefix, keep);
-
-  await copyPackAssets(client, input.assetShas);
 
   await client.rpc("fn_enqueue_purge_reconcile", {
     p_reason: "rebuild",
