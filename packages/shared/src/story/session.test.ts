@@ -563,7 +563,54 @@ describe("eligibility table", () => {
 });
 
 describe("scan teasers", () => {
-  it("locked → showTeaser reason locked", () => {
+  it("locked → showTeaser reason locked when revealed", () => {
+    // AND-prereqs: one done → revealed but locked (ADR 0010).
+    const needA = frag({ id: "need-a", requires: [] });
+    const needB = frag({ id: "need-b", requires: [] });
+    const physical = frag({
+      id: "phys",
+      visibility: "physical",
+      radiusM: undefined,
+      requires: [["need-a"], ["need-b"]],
+    });
+    const w = world({
+      fragments: [needA, needB, physical],
+      completions: [
+        {
+          fragmentId: "need-a",
+          revisionNo: 1,
+          timeWindow: "day",
+          onSite: true,
+        },
+      ],
+      fragmentMeta: {
+        phys: { revisionNo: 1, changeTeaser: "it changed" },
+      },
+      markers: { h: "phys" },
+    });
+    let state = initialSessionState();
+    ({ state } = step(state, {
+      type: "fix",
+      at: 1,
+      lat: physical.lat,
+      lng: physical.lng,
+      accuracyM: 5,
+      sessionId: "s",
+    }, w));
+    const { effects } = step(state, {
+      type: "scan",
+      at: 2,
+      markerHash: "h",
+    }, w);
+    expect(effects).toContainEqual({
+      type: "showTeaser",
+      fragmentId: "phys",
+      reason: "locked",
+      changeTeaser: "it changed",
+    });
+  });
+
+  it("unrevealed locked → no showTeaser (ADR 0010)", () => {
     const physical = frag({
       id: "phys",
       visibility: "physical",
@@ -591,12 +638,7 @@ describe("scan teasers", () => {
       at: 2,
       markerHash: "h",
     }, w);
-    expect(effects).toContainEqual({
-      type: "showTeaser",
-      fragmentId: "phys",
-      reason: "locked",
-      changeTeaser: "it changed",
-    });
+    expect(effects.some((e) => e.type === "showTeaser")).toBe(false);
   });
 
   it("unlocked wrong time → showTeaser reason wrongTime", () => {
@@ -1244,6 +1286,81 @@ describe("overlapping groves (WALK-HOME-FIXES)", () => {
     }, w);
     expect(effects.some((e) => e.type === "play")).toBe(true);
     expect(after.currentGroveId).toBe(GROVE_B);
+  });
+
+  it("holds story grove through play and afterglow even when A is ≥5 m deeper", () => {
+    const w = overlapWorld();
+    w.markers = { "hash-b": "b-root" };
+    w.fragments = w.fragments.map((f) =>
+      f.id === "b-root" ? { ...f, visibility: "physical" as const } : f,
+    );
+
+    // Start in B.
+    let { state } = step(initialSessionState(), {
+      type: "fix",
+      at: 1_000,
+      lat: 40.96,
+      lng: -111.9282,
+      accuracyM: 5,
+      sessionId: "hold",
+    }, w);
+    expect(state.currentGroveId).toBe(GROVE_B);
+
+    ({ state } = step(state, {
+      type: "scan",
+      at: 2_000,
+      markerHash: "hash-b",
+      sessionId: "hold",
+    }, w));
+    expect(state.playing?.fragmentId).toBe("b-root");
+    expect(state.currentGroveId).toBe(GROVE_B);
+
+    // Still inside B, but A is ≥5 m deeper — hold B while playing.
+    const deepInA = { lat: 40.96, lng: -111.9304 };
+    ({ state } = step(state, {
+      type: "fix",
+      at: 3_000,
+      ...deepInA,
+      accuracyM: 5,
+      sessionId: "hold",
+    }, w));
+    expect(state.currentGroveId).toBe(GROVE_B);
+
+    ({ state } = step(state, {
+      type: "narrationEnded",
+      at: 4_000,
+      reason: "natural",
+      playedMs: 2_000,
+    }, w));
+    expect(state.playing).toBeNull();
+    expect(state.afterglowEndsAt).not.toBeNull();
+    expect(state.currentGroveId).toBe(GROVE_B);
+
+    // Still deeper in A during afterglow — hold B.
+    ({ state } = step(state, {
+      type: "fix",
+      at: 4_500,
+      ...deepInA,
+      accuracyM: 5,
+      sessionId: "hold",
+    }, w));
+    expect(state.currentGroveId).toBe(GROVE_B);
+
+    // After afterglow elapses, hysteresis can switch to A.
+    const glowEnd = state.afterglowEndsAt!;
+    ({ state } = step(state, {
+      type: "afterglowElapsed",
+      at: glowEnd + 1,
+    }, w));
+    expect(state.afterglowEndsAt).toBeNull();
+    ({ state } = step(state, {
+      type: "fix",
+      at: glowEnd + 2_000,
+      ...deepInA,
+      accuracyM: 5,
+      sessionId: "hold",
+    }, w));
+    expect(state.currentGroveId).toBe(GROVE_A);
   });
 });
 

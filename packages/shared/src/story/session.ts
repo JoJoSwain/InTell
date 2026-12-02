@@ -55,6 +55,7 @@ import {
   completedEpoch,
   heardOlderEpoch,
   isPlayableNow,
+  isRevealed,
   isUnlocked,
   pickVersion,
   unlocksToWrite,
@@ -796,6 +797,22 @@ function checkTimeouts(
   return state;
 }
 
+/** Grove whose story currently owns music context (play + afterglow). */
+function storyHoldGroveId(
+  state: SessionState,
+  world: SessionWorld,
+): string | null {
+  if (state.playing) {
+    return fragmentById(world, state.playing.fragmentId)?.groveId ?? null;
+  }
+  if (state.afterglowEndsAt != null && state.lastCompletedFragmentId) {
+    return (
+      fragmentById(world, state.lastCompletedFragmentId)?.groveId ?? null
+    );
+  }
+  return null;
+}
+
 function updateContainingGroves(
   state: SessionState,
   world: SessionWorld,
@@ -822,7 +839,12 @@ function updateContainingGroves(
     currentId != null && containing.some((c) => c.id === currentId);
 
   let nextGroveId = deepest.id;
-  if (currentStillInside && currentId) {
+  // Story owns music for the whole narration + afterglow: hold that grove
+  // while the listener is still inside it (even if another is ≥5 m deeper).
+  const holdId = storyHoldGroveId(next, world);
+  if (holdId && containing.some((c) => c.id === holdId)) {
+    nextGroveId = holdId;
+  } else if (currentStillInside && currentId) {
     const currentDepth =
       containing.find((c) => c.id === currentId)?.depth ?? 0;
     // Hysteresis: stay on the active grove until another is clearly deeper.
@@ -976,13 +998,23 @@ export function sessionStep(
       const hasVersion = version !== undefined;
 
       if (!unlocked) {
-        const changeTeaser = metaOf(world, fragmentId).changeTeaser;
-        effects.push({
-          type: "showTeaser",
-          fragmentId,
-          reason: "locked",
-          ...(changeTeaser ? { changeTeaser } : {}),
-        });
+        // ADR 0010: locked cue only for revealed-but-locked; unrevealed silent.
+        if (
+          isRevealed(
+            f,
+            world.fragments,
+            world.externalPrerequisites,
+            world.completions,
+          )
+        ) {
+          const changeTeaser = metaOf(world, fragmentId).changeTeaser;
+          effects.push({
+            type: "showTeaser",
+            fragmentId,
+            reason: "locked",
+            ...(changeTeaser ? { changeTeaser } : {}),
+          });
+        }
         break;
       }
       if (!hasVersion) {

@@ -207,7 +207,7 @@ Fragment music (chord + figures from leitmotifs): Root = D major (I) · Branch A
 ## 5. Hush moments, afterglow and locked fragments
 - **Hush:** setting on, inside a grove; the gap between hushes is a random **5–10 minutes** (ADR 0008; was 7 ± 2); 4 s fade out, the "Listen." cue, a 60–90 s hold, 6 s fade in; cancelled by a story trigger. Hush fades music (including fragment music) and surroundings.
 - **Afterglow:** after a fragment ends, hold ducked levels on `music` and `surroundings` for 8 s (`AFTERGLOW_MS`). No resolve plays: the soundtrack rising back under the place's music is the resolve.
-- **Locked fragments:** reaching a locked fragment's trigger plays **one standard voice cue** (for example "Getting closer…"), at most once per fragment per device-local day, never over narration. It is mandatory and automatic: one region-level `voice_cue` set next to Hush's "Listen." cue, not a per-fragment recording (per-fragment `teaser_asset_id` audio is no longer authored).
+- **Locked fragments:** reaching a **revealed-but-locked** fragment's trigger plays **one standard voice cue** (for example "Getting closer…"), at most once per fragment per device-local day, never over narration (ADR 0010). **Unrevealed fragments are silent** — no locked cue. The cue is mandatory and automatic for revealed-but-locked: one region-level `voice_cue` set next to Hush's "Listen." cue, not a per-fragment recording (per-fragment `teaser_asset_id` audio is no longer authored).
 - **Dropped (ADR 0008):** afterglow resolves (`resolve_*_asset_id`, `RESOLVE_MISSING`) and threshold motifs (`threshold_motif_day` / `_night`). Their runtime code may stay dormant until a cleanup.
 
 ---
