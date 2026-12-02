@@ -9,7 +9,7 @@ alwaysApply: true
 
 The non-negotiables (full text in AGENTS.md §5; ADRs 0004 and 0005 beat older spec text):
 1. The place comes first: the core experience is being on site. Map home with Chronicle (bottom left), Embark (center), Journal (bottom right) and Settings (top right). No feeds, search, nearby lists, gamification or push notifications.
-2. No AI-generated text, narration, music or sound. Replaceplace staff produce everything that plays.
+2. Writing is human. Audio may combine recordings with audio staff generate in production (ADR 0009); the app, admin and publish pipeline never generate text or audio. Replaceplace staff produce everything that plays.
 3. Hands-free and in situ: narration starts automatically on arrival (no Play button), one story fragment at a time, never overlapping. Fragments are first heard only on site (proximity, the accessible trigger within 35 ft, or a physical-marker scan) and are replayable in the Chronicle only after completion on site, per Day/Night version.
 4. Locked fragments show at 35% with their teaser only; never their title, transcript or audio. Marker codes never leave Postgres.
 5. Location never leaves the device, except the origin of an Embark route the listener asks for, which is never stored or logged; "While Using" permission only. No cars: Embark is walk, bike or transit only, and there's no driving, parking or car information anywhere.

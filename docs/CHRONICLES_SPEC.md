@@ -58,8 +58,8 @@ No number, rarity mark, stats or artist credit (the data model has no credits).
 
 ## 6. The leitmotif
 
-- A primary character's leitmotif is **the melody of their home grove's soundtrack.** Listeners hear it whenever they are in that grove, before they meet the character, so it is already familiar when the card turns over. If two primary characters share a home grove, each gets its own melody line in that grove's soundtrack.
-- The composer exports a **card version** of the melody, about 4 to 12 seconds, as an `audio_assets` row of kind `music_moment` under the short-cue loudness rules (AUDIO_SPEC §6), linked from `characters.leitmotif_asset_id`. It is written with the grove music (M7).
+- A primary character's leitmotif **lives on their card** (ADR 0009). It is a short melody, about 4 to 12 seconds, stored as an `audio_assets` row of kind `music_moment` under the short-cue loudness rules (AUDIO_SPEC §6) and linked from `characters.leitmotif_asset_id`. It is also written down in scale degrees (for example 5-6-5-3) in the Sound Bible, so it can sound in any grove's key.
+- **Fragment music is built from it:** wherever the character appears, that fragment's music (its arpeggios, figures, chords and melody) is shaped from their leitmotif, in that grove's key (AUDIO_SPEC §4.5). Listeners hear the character in the places they belong to before and after the card turns over. The earlier rule (the leitmotif is the melody of the home grove's soundtrack) is retired: ADR 0008 dropped melody stems.
 - **The ♪ button is the only way the card plays it.** It plays once and doesn't loop. Turning a card over is silent, browsing is silent, and nothing plays by itself.
 - During a story the ♪ button waits (one voice at a time). Inside a grove the soundtrack ducks under it like other cues. It also plays off site.
 - **Accessibility:** a one-line description of the melody (`leitmotif_description`, such as "a rising three-note horn call, warm and hopeful") sits under the ♪ button and is read by screen readers.
