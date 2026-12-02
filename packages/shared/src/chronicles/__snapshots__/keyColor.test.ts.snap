@@ -1,0 +1,30 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`keyColor > returns a colour for all 12 majors and 12 minors 1`] = `
+{
+  "A major": "#7CC46E",
+  "A minor": "#815037",
+  "Ab major": "#8B6EC4",
+  "B major": "#6EC4B6",
+  "B minor": "#688137",
+  "Bb major": "#C46EA7",
+  "Bb minor": "#374381",
+  "C major": "#C48B6E",
+  "C minor": "#743781",
+  "C# major": "#6E7CC4",
+  "C# minor": "#378150",
+  "D major": "#A7C46E",
+  "D minor": "#813743",
+  "E major": "#6EC48B",
+  "E minor": "#817437",
+  "Eb major": "#B66EC4",
+  "Eb minor": "#376881",
+  "F major": "#C46E7C",
+  "F minor": "#503781",
+  "F# major": "#6EA7C4",
+  "F# minor": "#438137",
+  "G major": "#C4B66E",
+  "G minor": "#813768",
+  "G# minor": "#378174",
+}
+`;

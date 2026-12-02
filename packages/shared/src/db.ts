@@ -170,17 +170,23 @@ isOneToOne: false
                   ]
                 },"characters": {
                   Row: {
-                    "created_at": string,"has_card": boolean,"home_grove_id": string | null,"id": string,"leitmotif_asset_id": string | null,"leitmotif_description": NonNullable<Json>,"name": string,"notes": string | null,"portrait_image_id": string | null,"public_intro": NonNullable<Json>,"public_name": NonNullable<Json>,"status": Database["public"]['Enums']["publish_status"],"updated_at": string
+                    "card_quote": NonNullable<Json>,"card_quote_fragment_id": string | null,"card_role": NonNullable<Json>,"created_at": string,"has_card": boolean,"home_grove_id": string | null,"id": string,"leitmotif_asset_id": string | null,"leitmotif_description": NonNullable<Json>,"name": string,"notes": string | null,"portrait_image_id": string | null,"public_intro": NonNullable<Json>,"public_name": NonNullable<Json>,"status": Database["public"]['Enums']["publish_status"],"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"has_card"?: boolean,"home_grove_id"?: string | null,"id"?: string,"leitmotif_asset_id"?: string | null,"leitmotif_description"?: NonNullable<Json>,"name": string,"notes"?: string | null,"portrait_image_id"?: string | null,"public_intro"?: NonNullable<Json>,"public_name"?: NonNullable<Json>,"status"?: Database["public"]['Enums']["publish_status"],"updated_at"?: string
+                    "card_quote"?: NonNullable<Json>,"card_quote_fragment_id"?: string | null,"card_role"?: NonNullable<Json>,"created_at"?: string,"has_card"?: boolean,"home_grove_id"?: string | null,"id"?: string,"leitmotif_asset_id"?: string | null,"leitmotif_description"?: NonNullable<Json>,"name": string,"notes"?: string | null,"portrait_image_id"?: string | null,"public_intro"?: NonNullable<Json>,"public_name"?: NonNullable<Json>,"status"?: Database["public"]['Enums']["publish_status"],"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"has_card"?: boolean,"home_grove_id"?: string | null,"id"?: string,"leitmotif_asset_id"?: string | null,"leitmotif_description"?: NonNullable<Json>,"name"?: string,"notes"?: string | null,"portrait_image_id"?: string | null,"public_intro"?: NonNullable<Json>,"public_name"?: NonNullable<Json>,"status"?: Database["public"]['Enums']["publish_status"],"updated_at"?: string
+                    "card_quote"?: NonNullable<Json>,"card_quote_fragment_id"?: string | null,"card_role"?: NonNullable<Json>,"created_at"?: string,"has_card"?: boolean,"home_grove_id"?: string | null,"id"?: string,"leitmotif_asset_id"?: string | null,"leitmotif_description"?: NonNullable<Json>,"name"?: string,"notes"?: string | null,"portrait_image_id"?: string | null,"public_intro"?: NonNullable<Json>,"public_name"?: NonNullable<Json>,"status"?: Database["public"]['Enums']["publish_status"],"updated_at"?: string
                   }
                   Relationships: [
                     {
+      foreignKeyName: "characters_card_quote_fragment_id_fkey"
+      columns: ["card_quote_fragment_id"]
+isOneToOne: false
+      referencedRelation: "fragments"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "characters_home_grove_id_fkey"
       columns: ["home_grove_id"]
 isOneToOne: false

@@ -358,6 +358,12 @@ function makePackSchemas(mode: PackObjMode) {
       leitmotifSha: Sha256.optional(),
       leitmotifDescription: L10n,
       highlights: z.array(ChroniclesHighlight),
+      // ADR 0011 — optional on schema 3; device strip keeps old APKs working.
+      role: L10n.optional(),
+      fieldNote: L10n.optional(),
+      fieldNoteFragmentId: Uuid.optional(),
+      homeGroveKey: z.string().min(1).optional(),
+      ties: z.array(Uuid).max(3).optional(),
     },
     mode,
   );
