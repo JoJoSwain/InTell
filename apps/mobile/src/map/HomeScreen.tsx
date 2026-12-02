@@ -24,9 +24,11 @@ import {
 } from "../embark/packHelpers";
 import { useEmbarkStore } from "../embark/embarkStore";
 import { EmptyGroveState } from "../onboarding/EmptyGroveState";
+import { MissingGroveOffer } from "../onboarding/MissingGroveOffer";
 import { LocationExplainer } from "../onboarding/LocationExplainer";
 import {
   installableGrovesFromIndex,
+  missingGrovesFromIndex,
   needsGroveInstall,
   type InstallableGrove,
 } from "../onboarding/emptyState";
@@ -110,6 +112,7 @@ export function HomeScreen() {
   const [packs, setPacks] = useState<Awaited<ReturnType<typeof listPacks>>>([]);
   const [cardExpanded, setCardExpanded] = useState(true);
   const [indexGroves, setIndexGroves] = useState<InstallableGrove[]>([]);
+  const [missingGroves, setMissingGroves] = useState<InstallableGrove[]>([]);
   const [indexLoading, setIndexLoading] = useState(false);
   const [installingId, setInstallingId] = useState<string | null>(null);
   const [installError, setInstallError] = useState<string | null>(null);
@@ -445,19 +448,23 @@ export function HomeScreen() {
   const loadIndexGroves = useCallback(() => {
     setIndexLoading(true);
     setInstallError(null);
-    void fetchPackIndex()
-      .then((index) => {
+    void (async () => {
+      try {
+        const [{ db }, index] = await Promise.all([dataLayer(), fetchPackIndex()]);
+        const localPacks = await listPacks(db);
         setIndexGroves(installableGrovesFromIndex(index));
-      })
-      .catch(() => {
+        setMissingGroves(missingGrovesFromIndex(index, localPacks));
+      } catch {
         setIndexGroves([]);
+        setMissingGroves([]);
         setInstallError(strings.emptyStateNoIndex);
-      })
-      .finally(() => setIndexLoading(false));
+      } finally {
+        setIndexLoading(false);
+      }
+    })();
   }, []);
 
   useEffect(() => {
-    if (!empty) return;
     let alive = true;
     void (async () => {
       if (!alive) return;
@@ -466,7 +473,7 @@ export function HomeScreen() {
     return () => {
       alive = false;
     };
-  }, [empty, loadIndexGroves]);
+  }, [empty, packs, loadIndexGroves]);
 
   const onInstallGrove = useCallback(
     async (groveId: string) => {
@@ -474,14 +481,16 @@ export function HomeScreen() {
       setInstallError(null);
       try {
         await installGrove(groveId);
+        await runtime?.reloadPacks();
         load();
+        loadIndexGroves();
       } catch {
         setInstallError(strings.emptyStateInstallFailed);
       } finally {
         setInstallingId(null);
       }
     },
-    [load],
+    [load, loadIndexGroves, runtime],
   );
 
   const fitEmbarkCamera = useCallback(
@@ -799,6 +808,19 @@ export function HomeScreen() {
             onRetryLocation={() => {
               void requestLocationPermission().then(setPermission);
             }}
+            onInstall={(id) => void onInstallGrove(id)}
+            onRefresh={loadIndexGroves}
+          />
+        </View>
+      ) : null}
+      {!empty && missingGroves.length > 0 && permission !== "prompt" ? (
+        <View style={[styles.embarkPanel, { bottom: insets.bottom + 150 }]}>
+          <MissingGroveOffer
+            theme={theme}
+            groves={missingGroves}
+            loading={indexLoading}
+            installingId={installingId}
+            error={installError}
             onInstall={(id) => void onInstallGrove(id)}
             onRefresh={loadIndexGroves}
           />

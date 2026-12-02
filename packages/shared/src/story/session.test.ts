@@ -1140,6 +1140,113 @@ describe("groveShape boundary integration", () => {
   });
 });
 
+describe("overlapping groves (WALK-HOME-FIXES)", () => {
+  const GROVE_A = "grove-a";
+  const GROVE_B = "grove-b";
+
+  function overlapWorld(): SessionWorld {
+    // Side-by-side overlap (not nested): A west, B east; centers offset so
+    // distance-inside (depth) clearly favors one or the other.
+    const a = squareAround(40.96, -111.931, 0.0015);
+    const b = squareAround(40.96, -111.929, 0.0015);
+    const rootA = frag({
+      id: "a-root",
+      groveId: GROVE_A,
+      lat: 40.96,
+      lng: -111.931,
+      tier: "root",
+    });
+    const rootB = frag({
+      id: "b-root",
+      groveId: GROVE_B,
+      lat: 40.96,
+      lng: -111.929,
+      tier: "root",
+    });
+    return world({
+      groves: [
+        { id: GROVE_A, boundary: a },
+        { id: GROVE_B, boundary: b },
+      ],
+      fragments: [rootA, rootB],
+      fragmentMeta: {
+        "a-root": { revisionNo: 1, characterIds: [], teaser: "a" },
+        "b-root": { revisionNo: 1, characterIds: [], teaser: "b" },
+      },
+      unlocks: [{ fragmentId: "a-root" }, { fragmentId: "b-root" }],
+      settings: {
+        accessibleTrigger: true,
+        locationAvailable: true,
+        accuracyToleranceM: 25,
+      },
+    });
+  }
+
+  it("keeps the active grove until another is 5 m deeper", () => {
+    const w = overlapWorld();
+    // A-only (west of overlap).
+    let { state } = step(initialSessionState(), {
+      type: "fix",
+      at: 1_000,
+      lat: 40.96,
+      lng: -111.9318,
+      accuracyM: 5,
+      sessionId: "ov",
+    }, w);
+    expect(state.phase).toBe("exploring");
+    expect(state.currentGroveId).toBe(GROVE_A);
+
+    // Deep in B (B-only east) — switch.
+    ({ state } = step(state, {
+      type: "fix",
+      at: 2_000,
+      lat: 40.96,
+      lng: -111.9282,
+      accuracyM: 5,
+      sessionId: "ov",
+    }, w));
+    expect(state.currentGroveId).toBe(GROVE_B);
+
+    // Back into overlap still containing B — stay on B (hysteresis vs A).
+    ({ state } = step(state, {
+      type: "fix",
+      at: 3_000,
+      lat: 40.96,
+      lng: -111.93,
+      accuracyM: 5,
+      sessionId: "ov",
+    }, w));
+    expect(state.currentGroveId).toBe(GROVE_B);
+  });
+
+  it("play forces currentGroveId to the fragment's grove", () => {
+    const w = overlapWorld();
+    w.markers = { "hash-b": "b-root" };
+    // Physical scan path still uses emitPlay → grove ownership.
+    w.fragments = w.fragments.map((f) =>
+      f.id === "b-root" ? { ...f, visibility: "physical" as const } : f,
+    );
+    let { state } = step(initialSessionState(), {
+      type: "fix",
+      at: 1_000,
+      lat: 40.96,
+      lng: -111.9318,
+      accuracyM: 5,
+      sessionId: "story",
+    }, w);
+    expect(state.currentGroveId).toBe(GROVE_A);
+
+    const { state: after, effects } = step(state, {
+      type: "scan",
+      at: 2_000,
+      markerHash: "hash-b",
+      sessionId: "story",
+    }, w);
+    expect(effects.some((e) => e.type === "play")).toBe(true);
+    expect(after.currentGroveId).toBe(GROVE_B);
+  });
+});
+
 describe("privacy", () => {
   it("session start and play effects have no lat/lng keys", () => {
     const w = world({

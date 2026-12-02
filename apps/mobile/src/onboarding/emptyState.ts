@@ -29,3 +29,17 @@ export function installableGrovesFromIndex(
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/** Index groves that are not yet installed locally (map offer when packs exist). */
+export function missingGrovesFromIndex(
+  index: readonly PackIndexEntry[],
+  packs: readonly PackRow[],
+  lang = "en",
+): InstallableGrove[] {
+  const installed = new Set(
+    packs.filter((row) => row.scope === "grove").map((row) => row.id),
+  );
+  return installableGrovesFromIndex(index, lang).filter(
+    (grove) => !installed.has(grove.id),
+  );
+}

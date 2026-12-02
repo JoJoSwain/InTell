@@ -10,6 +10,11 @@ export const DEPTH_BLOOM_TEXTURE_M_DEFAULT = 20;
 /** Alias used by pack→world and mobile. */
 export const DEFAULT_DEPTH_BLOOM_TEXTURE_M = DEPTH_BLOOM_TEXTURE_M_DEFAULT;
 export const DEPTH_BLOOM_HYSTERESIS_M = 5;
+/**
+ * Keep the active grove until another containing grove is this many metres
+ * deeper (WALK-HOME-FIXES). Same magnitude as depth-bloom latch.
+ */
+export const GROVE_SWITCH_HYSTERESIS_M = DEPTH_BLOOM_HYSTERESIS_M;
 /** Stem gain ramp when a minDepthM rule enters/leaves (SOUND-V2). */
 export const STEM_DEPTH_RAMP_MS = 8_000;
 /** Default stem / state-gain ramp. */

@@ -17,6 +17,9 @@ import {
   dbToGain,
   equalPowerCrossfade,
   foundationWobblePanCurve,
+  logicalVoiceId,
+  mintVoiceIncarnation,
+  nextIncarnationSeq,
 } from "@intell/shared";
 import {
   AudioContext,
@@ -133,6 +136,9 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
   private inflightLoads = new Map<string, Promise<BufferHandle>>();
   private voices = new Map<string, VoiceState>();
   private loops = new Map<string, LoopGroupState>();
+  /** Logical director id → current engine incarnation id (group or chord). */
+  private logicalCurrent = new Map<string, string>();
+  private incarnationCounters = new Map<string, number>();
   private buffers = new Map<string, InternalBuffer>();
   private swellGen = 0;
   private readonly ledger = new VoiceLedger();
@@ -890,7 +896,12 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
       opts?.whenSec != null
         ? Math.max(opts.whenSec, ctx.currentTime)
         : ctx.currentTime + 0.05;
-    const groupId = opts?.id ?? id("loop");
+    const logicalId = opts?.id ?? id("loop");
+    const incarnation = mintVoiceIncarnation(
+      logicalId,
+      nextIncarnationSeq(this.incarnationCounters, logicalId),
+    );
+    const groupId = incarnation.id;
     const stemVoiceIds: string[] = [];
     const groupGain = ctx.createGain();
     const fadeInMs = opts?.fadeInMs;
@@ -906,7 +917,7 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
       groupGain.gain.value = 1;
     }
     groupGain.connect(busNode);
-  let foundationPanner: StereoPannerNode | undefined;
+    let foundationPanner: StereoPannerNode | undefined;
 
     for (let i = 0; i < stems.length; i += 1) {
       const stem = stems[i]!;
@@ -930,7 +941,7 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
       source.connect(gain);
       source.start(when, stem.loopStartMs / 1000);
 
-      const voiceId = `${groupId}-stem-${i}`;
+      const voiceId = incarnation.stemId(i);
       const voice: VoiceState = {
         id: voiceId,
         kind: "stem",
@@ -948,9 +959,10 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
         looping: true,
         playbackRate: 1,
       };
+      // Ledger first — never leave an orphan voice map entry on duplicate create.
+      this.ledger.create(voiceId, "stem", null);
       this.voices.set(voiceId, voice);
       stemVoiceIds.push(voiceId);
-      this.ledger.create(voiceId, "stem", null);
       this.ledger.markStarted(voiceId, when);
 
       source.onended = () => {
@@ -970,7 +982,9 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
       foundationPanner,
     };
     this.loops.set(groupId, group);
+    this.logicalCurrent.set(logicalId, groupId);
     this.tick();
+    // Return incarnation id so apply/stop address this instance specifically.
     return { id: groupId, stemCount: stemVoiceIds.length };
   }
 
@@ -1141,7 +1155,12 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
       enforceMinFade(fadeMs),
     );
 
-    const voiceId = p.id ?? id("chord");
+    const logicalId = p.id ?? id("chord");
+    const incarnation = mintVoiceIncarnation(
+      logicalId,
+      nextIncarnationSeq(this.incarnationCounters, logicalId),
+    );
+    const voiceId = incarnation.id;
     const voice: VoiceState = {
       id: voiceId,
       kind: "chord",
@@ -1159,10 +1178,11 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
       looping: true,
       playbackRate: 1,
     };
-    this.voices.set(voiceId, voice);
     // Shared VoiceLedger has no "chord" kind yet — book as looping oneshot.
     this.ledger.create(voiceId, "oneshot", null);
+    this.voices.set(voiceId, voice);
     this.ledger.markStarted(voiceId, when);
+    this.logicalCurrent.set(logicalId, voiceId);
 
     source.onended = () => {
       const reason = voice.pendingReleaseReason ?? "ended";
@@ -1179,7 +1199,7 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     p: { gainDb: number; rampMs?: number },
   ): void {
     const ctx = this.context;
-    const voice = this.voices.get(chordId);
+    const voice = this.voices.get(this.resolveVoiceId(chordId));
     if (!ctx || !voice || (voice.kind !== "chord" && voice.kind !== "beacon")) {
       return;
     }
@@ -1198,9 +1218,10 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     whenSec?: number,
   ): void {
     const ctx = this.context;
-    const voice = this.voices.get(chordId);
+    const instanceId = this.resolveVoiceId(chordId);
+    const voice = this.voices.get(instanceId);
     if (!ctx || !voice) {
-      this.stop({ id: chordId }, fadeMs, whenSec);
+      this.stop({ id: instanceId }, fadeMs, whenSec);
       return;
     }
     const now = ctx.currentTime;
@@ -1215,18 +1236,19 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     g.linearRampToValueAtTime(0.0001, when + fadeSec);
     voice.pendingReleaseReason = "cancelled";
     const stopAt = when + fadeSec + 0.05;
-    this.ledger.setExpectedEnd(chordId, stopAt);
+    this.ledger.setExpectedEnd(instanceId, stopAt);
+    this.clearLogicalIfCurrent(chordId, instanceId);
     try {
       voice.source.stop(stopAt);
     } catch {
-      this.releaseVoice(chordId, "cancelled", { missedSweep: false });
+      this.releaseVoice(instanceId, "cancelled", { missedSweep: false });
     }
     this.tick();
   }
 
   setLoopGroupGain(groupId: string, gainDb: number, rampMs: number): void {
     const ctx = this.requireContext();
-    const group = this.loops.get(groupId);
+    const group = this.resolveLoopGroup(groupId);
     if (!group) return;
     rampGainHeld(
       group.groupGain.gain,
@@ -1272,7 +1294,7 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     p: { peakPan: number; settleMs: number },
   ): void {
     const ctx = this.requireContext();
-    const group = this.loops.get(groupId);
+    const group = this.resolveLoopGroup(groupId);
     const panner = group?.foundationPanner;
     if (!panner) return;
     const when = ctx.currentTime;
@@ -1289,7 +1311,7 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
 
   cancelScheduledLoopGroup(id: string): void {
     const ctx = this.context;
-    const group = this.loops.get(id);
+    const group = this.resolveLoopGroup(id);
     if (!ctx || !group) return;
     if (!(group.startedAtContextTime > ctx.currentTime)) return;
     for (const stemId of [...group.stemVoiceIds]) {
@@ -1302,7 +1324,8 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
         this.releaseVoice(stemId, "cancelled", { missedSweep: false });
       }
     }
-    this.loops.delete(id);
+    this.clearLogicalIfCurrent(id, group.id);
+    this.loops.delete(group.id);
     this.tick();
   }
 
@@ -1344,7 +1367,7 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     }
 
     if ("stemCount" in target) {
-      const group = this.loops.get(target.id);
+      const group = this.resolveLoopGroup(target.id);
       if (!group) return;
       for (const stemId of group.stemVoiceIds) {
         const voice = this.voices.get(stemId);
@@ -1355,7 +1378,7 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
       return;
     }
 
-    const voice = this.voices.get(target.id);
+    const voice = this.voices.get(this.resolveVoiceId(target.id));
     if (!voice) return;
     rampGainHeld(voice.gain.gain, ctx.currentTime, linear, ramp);
   }
@@ -1367,7 +1390,7 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     rampMs: number,
   ): void {
     const ctx = this.requireContext();
-    const g = this.loops.get(group.id);
+    const g = this.resolveLoopGroup(group.id);
     if (!g) return;
     const stemId = g.stemVoiceIds[index];
     if (!stemId) return;
@@ -1393,9 +1416,10 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     const when = whenSec != null ? Math.max(whenSec, now) : now;
 
     if ("stemCount" in target) {
-      const group = this.loops.get(target.id);
+      const group = this.resolveLoopGroup(target.id);
       if (!group) return;
       const stopAt = when + fade / 1000 + 0.05;
+      this.clearLogicalIfCurrent(target.id, group.id);
       for (const stemId of group.stemVoiceIds) {
         const voice = this.voices.get(stemId);
         if (!voice) continue;
@@ -1420,7 +1444,7 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
       }
       const pending = group.stemVoiceIds.filter((sid) => this.voices.has(sid));
       if (pending.length === 0) {
-        this.loops.delete(target.id);
+        this.loops.delete(group.id);
       } else {
         const lastStem = pending[pending.length - 1];
         const v = lastStem ? this.voices.get(lastStem) : undefined;
@@ -1429,7 +1453,7 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
           v.source.onended = (ev) => {
             prevOnEnded?.(ev);
             if (!group.stemVoiceIds.some((sid) => this.voices.has(sid))) {
-              this.loops.delete(target.id);
+              this.loops.delete(group.id);
             }
           };
         }
@@ -1438,7 +1462,8 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
       return;
     }
 
-    const voice = this.voices.get(target.id);
+    const instanceId = this.resolveVoiceId(target.id);
+    const voice = this.voices.get(instanceId);
     if (!voice) return;
     const reason = "cancelled";
     const g = voice.gain.gain;
@@ -1450,11 +1475,12 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     g.linearRampToValueAtTime(0.0001, when + fade / 1000);
     voice.pendingReleaseReason = reason;
     const stopAt = when + fade / 1000 + 0.05;
-    this.ledger.setExpectedEnd(target.id, stopAt);
+    this.ledger.setExpectedEnd(instanceId, stopAt);
+    this.clearLogicalIfCurrent(target.id, instanceId);
     try {
       voice.source.stop(stopAt);
     } catch {
-      this.releaseVoice(target.id, reason, { missedSweep: false });
+      this.releaseVoice(instanceId, reason, { missedSweep: false });
     }
     if (voice.kind === "narration") {
       this.narrationActive = false;
@@ -1810,6 +1836,27 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     this.clockWindowContextStartSec = nowSec;
   }
 
+  /** Resolve a logical or incarnation id to the live voice map key. */
+  private resolveVoiceId(id: string): string {
+    if (this.voices.has(id)) return id;
+    return this.logicalCurrent.get(logicalVoiceId(id)) ?? id;
+  }
+
+  private resolveLoopGroup(id: string): LoopGroupState | undefined {
+    const direct = this.loops.get(id);
+    if (direct) return direct;
+    const current = this.logicalCurrent.get(logicalVoiceId(id));
+    return current ? this.loops.get(current) : undefined;
+  }
+
+  /** Drop logical→current when stopping this instance (remount may already own it). */
+  private clearLogicalIfCurrent(requestedId: string, instanceId: string): void {
+    const logical = logicalVoiceId(requestedId);
+    if (this.logicalCurrent.get(logical) === instanceId) {
+      this.logicalCurrent.delete(logical);
+    }
+  }
+
   /**
    * Idempotent voice teardown: disconnect nodes, ledger release, single voiceEnded.
    * M6: delay disconnect until onEnded, or ≥1 quantum after stop.
@@ -1829,6 +1876,7 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     if (!marked) {
       return;
     }
+    this.clearLogicalIfCurrent(voiceId, voiceId);
     if (opts.missedSweep) {
       this.ledger.recordMissedEnded(1);
     }

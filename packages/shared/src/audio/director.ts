@@ -1067,12 +1067,22 @@ function emit(
       .filter((c) => c.type === "startLoopGroup")
       .map((c) => c.id),
   );
-  if (scheduledStopIds.size > 0 || scheduledStartIds.size > 0) {
+  const scheduledStopChordIds = new Set(
+    extras.filter((c) => c.type === "stopChord").map((c) => c.id),
+  );
+  if (
+    scheduledStopIds.size > 0 ||
+    scheduledStartIds.size > 0 ||
+    scheduledStopChordIds.size > 0
+  ) {
     const fromExtras = new Set(extras);
     commands = commands.filter((c) => {
       if (fromExtras.has(c)) return true;
       if (c.type === "stop" && scheduledStopIds.has(c.id)) return false;
       if (c.type === "startLoopGroup" && scheduledStartIds.has(c.id)) {
+        return false;
+      }
+      if (c.type === "stopChord" && scheduledStopChordIds.has(c.id)) {
         return false;
       }
       return true;

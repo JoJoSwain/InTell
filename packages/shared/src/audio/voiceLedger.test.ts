@@ -135,4 +135,20 @@ describe("VoiceLedger", () => {
     ledger.markReleased("x");
     afterEachScenario(ledger);
   });
+
+  it("reincarnates a released id; still throws if live", () => {
+    const ledger = new VoiceLedger();
+    ledger.create("music:cue-stem-0#1", "stem", null);
+    ledger.markStarted("music:cue-stem-0#1", 1);
+    ledger.markReleased("music:cue-stem-0#1");
+    ledger.create("music:cue-stem-0#1", "stem", null);
+    ledger.markStarted("music:cue-stem-0#1", 10);
+    expect(ledger.getStats().created).toBe(2);
+    expect(ledger.liveCount()).toBe(1);
+    expect(() => ledger.create("music:cue-stem-0#1", "stem", null)).toThrow(
+      /duplicate create/,
+    );
+    ledger.markReleased("music:cue-stem-0#1");
+    afterEachScenario(ledger);
+  });
 });
