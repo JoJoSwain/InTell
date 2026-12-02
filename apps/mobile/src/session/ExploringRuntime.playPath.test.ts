@@ -222,7 +222,9 @@ describe("ExploringRuntime play path (M6 reset Step 1)", () => {
     await flush();
     await runtime.whenIdle();
     const stopCrumbs = getAudioBreadcrumbs().map((c) => c.message);
-    expect(stopCrumbs).toContain("sessionEnded");
+    expect(
+      stopCrumbs.some((m) => m.startsWith("sessionEnded reason=stop")),
+    ).toBe(true);
     expect(stopCrumbs.every(noCoordPair)).toBe(true);
 
     runtime.dispose();

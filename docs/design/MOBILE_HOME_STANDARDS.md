@@ -64,7 +64,7 @@ A dark-to-light ramp, so the tiers stay distinct for every type of color vision.
 2. **The bottom buttons:** Chronicle, Embark and Journal (§2.2).
 3. **Settings:** a three-line menu icon, top right.
 4. **The InTell wordmark,** top left. It uses the supplied artwork (SVG preferred) and is never typed or redrawn (brand rule). *Needed from Ashley.*
-5. **The grove name,** top center, **only while the listener is inside a grove.** Tapping it opens the grove sheet, which holds **Stop exploring**.
+5. **The grove name,** top center, **only while the listener is inside a grove.** Tapping it opens the grove sheet: **Embark** (primary), then — while exploring — **Stop exploring** as a quieter secondary action (confirm first). When idle inside a grove whose auto-start is gated after a Stop, the sheet also shows **Start exploring here** (primary) for that same grove only.
 
 Everything else is transient:
 - **Recenter** appears after the listener pans away from their location. After a north-up recenter it stays **armed** (still visible while centered) so a second tap can enter compass mode; a third tap, or a finger pan, returns to north-up. While compass mode is on, the button shows the compass state.

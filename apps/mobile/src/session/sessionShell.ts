@@ -41,7 +41,11 @@ export function withSessionId(
   newId: () => string,
 ): SessionEvent {
   if (phase !== "idle") return event;
-  if (event.type === "fix" || event.type === "scan") {
+  if (
+    event.type === "fix" ||
+    event.type === "scan" ||
+    event.type === "manualStart"
+  ) {
     if (event.sessionId) return event;
     return { ...event, sessionId: newId() };
   }
