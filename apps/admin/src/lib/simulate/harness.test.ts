@@ -3,7 +3,12 @@
  * and one per A5 feature (docs/briefs/A5-part2.md P2b).
  */
 import { describe, expect, it } from "vitest";
-import { AFTERGLOW_MS, MIX_SHED_AFTER_WINDOWS } from "@intell/shared";
+import {
+  AFTERGLOW_MS,
+  DAYNIGHT_FADE_OUT_MS,
+  DAYNIGHT_REST_MS,
+  MIX_SHED_AFTER_WINDOWS,
+} from "@intell/shared";
 import { buildDemoWorld, DEMO_ORIGIN } from "./demoWorld";
 import { gpxReplaySchedule, parseGpxTrack } from "./gpx";
 import {
@@ -52,6 +57,13 @@ describe("M4 acceptance — Simulator", () => {
     expect(lastEvent(state, "time_window")!.window).toBe("night");
     expect(lastEvent(state, "eligible_layers")!.layerIds).toContain("marsh-bed-night");
     expect(lastEvent(state, "eligible_layers")!.layerIds).not.toContain("marsh-bed-day");
+    // SOUND-V2 Part 3: music cue waits for Day/Night breath (6s out + 2s rest).
+    expect(lastEvent(state, "music_cue")!.cueId).toBe("cue-day-default");
+    const breathMs = DAYNIGHT_FADE_OUT_MS + DAYNIGHT_REST_MS + 100;
+    state = simulatorTick(state, world, {
+      forcedWindow: "night",
+      atMs: state.atMs + breathMs,
+    });
     expect(lastEvent(state, "music_cue")!.cueId).toBe("cue-night-default");
   });
 
