@@ -60,6 +60,15 @@ export const CHORD_PRELOAD_RELEASE_M = 90;
  * before fading out (WALK-HOME-FIXES-2).
  */
 export const MUSIC_EDGE_GRACE_S = 15;
+/**
+ * Schedule stem sample 0 this far ahead of the audio clock once buffers are
+ * decoded, so apply's load wait cannot skew the bar grid.
+ */
+export const MUSIC_LOOP_START_LOOKAHEAD_S = 0.3;
+/** Only pad/trim music loops within this delta of an exact bar length. */
+export const MUSIC_PAD_MAX_DELTA_MS = 50;
+/** Reschedule chord starts that land within this of "now" to the next bar. */
+export const CHORD_WHEN_PAST_SLACK_S = 0.05;
 
 /** Day/Night breath (ADR 0009) — fades loop-group / chord voices, not the music bus. */
 export const DAYNIGHT_FADE_OUT_MS = 6_000;

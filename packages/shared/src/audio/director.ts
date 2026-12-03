@@ -19,6 +19,7 @@ import {
 } from "./ambience";
 import { accentAllowed, resumePointMs } from "./breath";
 import { barDurationSec, nextBarBoundarySec } from "./barClock";
+// MUSIC_LOOP_START_LOOKAHEAD_S imported via soundFeatures below
 import { breathStep } from "./dayNightBreath";
 import { chooseChord, chordMix, chordVoiceId, resolveChordSha } from "./chord";
 import {
@@ -61,6 +62,7 @@ import {
   DAYNIGHT_FADE_OUT_MS,
   DAYNIGHT_REST_MS,
   MUSIC_EDGE_GRACE_S,
+  MUSIC_LOOP_START_LOOKAHEAD_S,
   STEM_DEPTH_RAMP_MS,
   STEM_GAIN_RAMP_MS,
 } from "./soundFeatures";
@@ -379,21 +381,36 @@ function buildTargetMix(state: DirectorState, world: DirectorWorld): TargetMix {
                 : STEM_GAIN_RAMP_MS,
           };
         });
-      const startWhenSec =
-        state.breath.phase === "fadingIn" && state.breath.newCueStartSec != null
-          ? state.breath.newCueStartSec
-          : undefined;
-      music = {
-        cueId: cue.id,
-        groupId: `music:${cue.id}`,
-        stems,
-        crossfadeMs: state.breath.phase === "idle" ? cue.crossfadeMs : 0,
-        edgeGain: state.musicEdgeGain,
-        groupGainDb: musicBreathGroupGain(state),
-        startWhenSec,
-        startFadeInMs:
-          startWhenSec != null ? DAYNIGHT_FADE_IN_MS : undefined,
-      };
+      const stemsReady =
+        stems.length > 0 &&
+        stems.every((s) => state.loadedShas.includes(s.sha));
+      const groupId = `music:${cue.id}`;
+      // lastEmitted tracks whether startLoopGroup already ran for this group.
+      const alreadyPlaying = state.lastEmitted.music?.groupId === groupId;
+      // Hold the mix until stems are decoded; once armed, keep music in the
+      // mix every tick so diffMix does not stop the group.
+      if (stemsReady || alreadyPlaying) {
+        const startWhenSec =
+          state.breath.phase === "fadingIn" &&
+          state.breath.newCueStartSec != null
+            ? state.breath.newCueStartSec
+            : !alreadyPlaying && state.musicLoopAnchorSec != null
+              ? state.musicLoopAnchorSec
+              : undefined;
+        music = {
+          cueId: cue.id,
+          groupId,
+          stems,
+          crossfadeMs: state.breath.phase === "idle" ? cue.crossfadeMs : 0,
+          edgeGain: state.musicEdgeGain,
+          groupGainDb: musicBreathGroupGain(state),
+          startWhenSec,
+          startFadeInMs:
+            startWhenSec != null && state.breath.phase === "fadingIn"
+              ? DAYNIGHT_FADE_IN_MS
+              : undefined,
+        };
+      }
     }
   }
 
@@ -531,6 +548,15 @@ function buildTargetMix(state: DirectorState, world: DirectorWorld): TargetMix {
   if (narration) {
     desiredLoaded.add(narration.sha);
     decodeHzBySha[narration.sha] = narrHz;
+  }
+  // Prefetch current cue stems even while waiting for decode before start.
+  if (state.currentCueId) {
+    const pendingCue = world.musicCues.find((c) => c.id === state.currentCueId);
+    if (pendingCue) {
+      for (const s of pendingCue.stems) {
+        if (usableSha(state, s.assetSha)) desiredLoaded.add(s.assetSha);
+      }
+    }
   }
   if (music) for (const s of music.stems) desiredLoaded.add(s.sha);
   for (const b of beds) desiredLoaded.add(b.sha);
@@ -845,14 +871,17 @@ function evaluateContinuous(
       // First start is not a crossfade — accents/chord may play.
       // During breath fade-in, currentCueId was already set from pendingBreathStartId.
       if (!breathResult.scheduleFadeIn) {
-        const wasNull = next.currentCueId == null;
+        const remount =
+          next.currentCueId == null ||
+          next.musicGroupId !== `music:${cueResult.cue.id}`;
         next.crossfading =
           next.currentCueId != null && cueResult.crossfadeMs > 0;
         next.currentCueId = cueResult.cue.id;
         next.cueStartedAtMs = next.wallAtMs;
-        // Re-anchor the grove bar clock on every loop-group (re)start.
-        if (wasNull || next.musicGroupId !== `music:${cueResult.cue.id}`) {
-          next.musicLoopAnchorSec = next.audioClockSec;
+        // Do not anchor yet — wait until stems are in loadedShas (below).
+        if (remount) {
+          next.musicLoopAnchorSec = null;
+          next.musicGroupId = null;
         }
       }
     } else if (!allowCueChange && next.currentCueId) {
@@ -883,6 +912,26 @@ function evaluateContinuous(
     } else {
       next.musicOutsideSinceSec = null;
       next.crossfading = false;
+    }
+  }
+
+  // Arm the bar clock only once current-cue stems are actually decoded.
+  if (
+    next.currentCueId &&
+    next.musicLoopAnchorSec == null &&
+    next.breath.phase === "idle"
+  ) {
+    const armCue = world.musicCues.find((c) => c.id === next.currentCueId);
+    const stemShas =
+      armCue?.stems
+        .map((s) => s.assetSha)
+        .filter((sha) => usableSha(next, sha)) ?? [];
+    if (
+      stemShas.length > 0 &&
+      stemShas.every((sha) => next.loadedShas.includes(sha))
+    ) {
+      next.musicLoopAnchorSec =
+        next.audioClockSec + MUSIC_LOOP_START_LOOKAHEAD_S;
     }
   }
 
@@ -1054,10 +1103,8 @@ function evaluateContinuous(
               tierFallbackSha: world.groveBeaconByTier[frag.tier],
             })
           : null;
-        const warm =
-          sha == null ||
-          next.loadedShas.includes(sha) ||
-          next.lastEmitted.desiredLoaded.includes(sha);
+        // Warm = decoded into the engine cache, not merely requested.
+        const warm = sha == null || next.loadedShas.includes(sha);
         if (warm) {
           next.currentChordId = picked;
           next.chordCandidateId = null;
@@ -1255,13 +1302,17 @@ function emit(
     }
   }
 
+  // Keep only decoded shas that are still desired (drop released buffers).
+  const desired = new Set(mix.desiredLoaded);
+  const loadedShas = state.loadedShas.filter((sha) => desired.has(sha));
+
   return {
     state: {
       ...state,
       teaserPlay,
       lastEmitted: mix,
       activeVoiceIds: budgeted.granted,
-      loadedShas: mix.desiredLoaded,
+      loadedShas,
     },
     commands,
   };
@@ -1544,6 +1595,12 @@ export function directorStep(
       if (next.motifPlay?.sha === input.sha) next.motifPlay = null;
       if (next.teaserPlay?.sha === input.sha) next.teaserPlay = null;
       break;
+    case "buffersReady": {
+      const merged = new Set(next.loadedShas);
+      for (const sha of input.shas) merged.add(sha);
+      next.loadedShas = [...merged];
+      break;
+    }
     default:
       break;
   }

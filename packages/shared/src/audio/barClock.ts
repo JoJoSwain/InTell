@@ -63,6 +63,35 @@ export function exactBarSampleCount(input: {
   return Math.round(input.bars * bar * input.sampleRate);
 }
 
+/**
+ * Target sample count for padding a music loop to whole bars, or null when
+ * the buffer is farther than `maxDeltaMs` from any whole-bar length (do not
+ * touch narration / beds / accents).
+ */
+export function musicLoopPadTargetSamples(input: {
+  lengthSamples: number;
+  sampleRate: number;
+  tempoBpm: number;
+  meterBeats?: number;
+  maxDeltaMs?: number;
+  maxBars?: number;
+}): number | null {
+  if (!(input.lengthSamples > 0) || !(input.sampleRate > 0)) return null;
+  const bar = barDurationSec(input.tempoBpm, input.meterBeats ?? 4);
+  if (bar == null || !(bar > 0)) return null;
+  const maxBars = input.maxBars ?? 16;
+  const bars = Math.max(
+    1,
+    Math.min(maxBars, Math.round(input.lengthSamples / (bar * input.sampleRate))),
+  );
+  const target = Math.round(bars * bar * input.sampleRate);
+  if (target === input.lengthSamples) return target;
+  const maxDeltaSamples =
+    ((input.maxDeltaMs ?? 50) / 1000) * input.sampleRate;
+  if (Math.abs(target - input.lengthSamples) > maxDeltaSamples) return null;
+  return target;
+}
+
 /** True when duration is a whole number of bars (± tolMs). */
 export function isWholeBarsDurationMs(
   durationMs: number,

@@ -477,11 +477,16 @@ export class FakeExploringEngine implements ExploringEngine {
       logicalId,
       nextIncarnationSeq(this.incarnationCounters, logicalId),
     );
+    // Mirror RN: if whenSec is already past, start at "now" and report it.
+    const startedAtSec =
+      opts?.whenSec != null
+        ? Math.max(opts.whenSec, this.audioSec)
+        : this.audioSec;
     try {
       for (let i = 0; i < Math.max(stems.length, 1); i += 1) {
         const stemId = incarnation.stemId(i);
         this.voiceLedger.create(stemId, "stem", null);
-        this.voiceLedger.markStarted(stemId, opts?.whenSec ?? 0);
+        this.voiceLedger.markStarted(stemId, startedAtSec);
         this.liveInstances.add(stemId);
       }
     } catch (e) {
@@ -499,7 +504,20 @@ export class FakeExploringEngine implements ExploringEngine {
     return {
       id: incarnation.id,
       stemCount: stems.length,
+      startedAtSec,
     };
+  }
+
+  /** Test log of music-loop pad attempts (role-gated in loadAtContextRate). */
+  padCalls: { sha: string; tempoBpm: number }[] = [];
+
+  padBufferToExactBars(
+    sha: string,
+    opts: { tempoBpm: number; meterBeats?: number },
+  ): BufferHandle | null {
+    this.padCalls.push({ sha, tempoBpm: opts.tempoBpm });
+    // Fake engine has no PCM — report "unchanged" (null) after recording the call.
+    return null;
   }
 
   setLoopGroupGain(): void {

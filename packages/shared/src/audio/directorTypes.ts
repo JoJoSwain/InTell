@@ -236,7 +236,9 @@ export type DirectorInput =
       shouldResume?: boolean;
     } & ClockFields)
   | ({ type: "health"; clockStarving: boolean } & ClockFields)
-  | ({ type: "assetFailed"; sha: string } & ClockFields);
+  | ({ type: "assetFailed"; sha: string } & ClockFields)
+  /** Host reports shas that finished decoding into the engine cache. */
+  | ({ type: "buffersReady"; shas: readonly string[] } & ClockFields);
 
 export type DirectorCommand =
   | { type: "load"; sha: string; decodeHz?: number }

@@ -19,6 +19,8 @@ import {
   foundationWobblePanCurve,
   logicalVoiceId,
   mintVoiceIncarnation,
+  musicLoopPadTargetSamples,
+  MUSIC_PAD_MAX_DELTA_MS,
   nextIncarnationSeq,
 } from "@intell/shared";
 import {
@@ -700,8 +702,9 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
   }
 
   /**
-   * Pad (or trim) a decoded music buffer to an exact whole-bar sample count
-   * so native looping cannot drift from the grove bar clock.
+   * Pad (or trim) a decoded music-loop buffer to an exact whole-bar sample
+   * count. Only touches buffers within MUSIC_PAD_MAX_DELTA_MS of a bar length
+   * (never narration / beds / accents / cues — callers gate by role).
    */
   padBufferToExactBars(
     sha: string,
@@ -712,22 +715,15 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     const cache = this.cache;
     if (!ctx || !internal || !cache) return null;
     const src = internal.buffer;
-    const meter = opts.meterBeats ?? 4;
-    const barSec = (60 / opts.tempoBpm) * meter;
-    if (!(barSec > 0) || !(src.sampleRate > 0)) return null;
-    const maxBars = opts.maxBars ?? 16;
-    const bars = Math.max(
-      1,
-      Math.min(maxBars, Math.round(src.duration / barSec)),
-    );
-    const targetSamples = Math.round(bars * barSec * src.sampleRate);
-    if (targetSamples === src.length) {
-      return { sha, durationMs: internal.durationMs };
-    }
-    if (Math.abs(targetSamples - src.length) > src.sampleRate) {
-      // More than 1 s off — not a near-bar loop; leave alone.
-      return { sha, durationMs: internal.durationMs };
-    }
+    const targetSamples = musicLoopPadTargetSamples({
+      lengthSamples: src.length,
+      sampleRate: src.sampleRate,
+      tempoBpm: opts.tempoBpm,
+      meterBeats: opts.meterBeats ?? 4,
+      maxDeltaMs: MUSIC_PAD_MAX_DELTA_MS,
+      maxBars: opts.maxBars ?? 16,
+    });
+    if (targetSamples == null || targetSamples === src.length) return null;
     const padded = ctx.createBuffer(
       src.numberOfChannels,
       targetSamples,
@@ -1066,7 +1062,12 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     this.logicalCurrent.set(logicalId, groupId);
     this.tick();
     // Return incarnation id so apply/stop address this instance specifically.
-    return { id: groupId, stemCount: stemVoiceIds.length };
+    // startedAtSec is the real sample-0 time (may be later than requested whenSec).
+    return {
+      id: groupId,
+      stemCount: stemVoiceIds.length,
+      startedAtSec: when,
+    };
   }
 
   crossfadeBed(

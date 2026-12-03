@@ -18,6 +18,8 @@ export interface VoiceHandle {
 export interface LoopGroupHandle {
   readonly id: string;
   readonly stemCount: number;
+  /** Audio-clock time at which sample 0 actually started (may differ from requested whenSec). */
+  readonly startedAtSec?: number;
 }
 
 export interface NowPlayingMeta {

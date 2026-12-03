@@ -344,6 +344,7 @@ export {
   barPhase,
   exactBarSampleCount,
   isWholeBarsDurationMs,
+  musicLoopPadTargetSamples,
   nextBarBoundarySec,
   WHOLE_BAR_TOLERANCE_MS,
 } from "./audio/barClock";

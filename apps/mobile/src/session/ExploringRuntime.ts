@@ -1478,6 +1478,18 @@ export class ExploringRuntime {
           onAssetFailed: (sha) => {
             void this.serial(() => this.reportAssetFailed(sha));
           },
+          onBuffersReady: (shas) => {
+            void this.serial(() => this.reportBuffersReady(shas));
+          },
+          onMusicLoopStarted: (startedAtSec) => {
+            // Real sample-0 time — keep the bar grid on the stems, not the arm time.
+            if (this.director.musicLoopAnchorSec !== startedAtSec) {
+              this.director = {
+                ...this.director,
+                musicLoopAnchorSec: startedAtSec,
+              };
+            }
+          },
           reduceMotion: getReduceMotionCached(),
           tempoBpm: this.directorTempoBpm,
           meterBeats: this.directorMeterBeats,
@@ -1502,6 +1514,28 @@ export class ExploringRuntime {
           ? String((e as { sha: string }).sha)
           : null;
       if (sha) await this.reportAssetFailed(sha);
+    }
+  }
+
+  private async reportBuffersReady(shas: readonly string[]): Promise<void> {
+    if (!this.packed || shas.length === 0) return;
+    const groveId =
+      this.session.currentGroveId ?? this.packed.world.groves[0]?.id ?? "unknown";
+    const world = await this.directorWorld(groveId);
+    const result = directorStep(
+      this.director,
+      {
+        type: "buffersReady",
+        shas,
+        audioSec: this.safeAudioSec(),
+        wallAtMs: Date.now(),
+      },
+      world,
+    );
+    this.director = result.state;
+    await this.applyCommands(result.commands);
+    if (this.session.phase === "exploring") {
+      await setKv(this.deps.db, DIRECTOR_KV_KEY, directorJsonForDisk(this.director));
     }
   }
 

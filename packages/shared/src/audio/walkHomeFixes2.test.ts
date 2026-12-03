@@ -5,7 +5,10 @@ import {
   initialDirectorState,
   type DirectorWorld,
 } from "./director";
-import { MUSIC_EDGE_GRACE_S } from "./soundFeatures";
+import {
+  MUSIC_EDGE_GRACE_S,
+  MUSIC_LOOP_START_LOOKAHEAD_S,
+} from "./soundFeatures";
 import type { AmbienceZoneInput } from "./ambience";
 
 const T0 = Date.parse("2026-06-15T17:00:00.000Z");
@@ -127,7 +130,7 @@ describe("WALK-HOME-FIXES-2 clock + grace + dwell", () => {
     ).toBe(1_396_364);
   });
 
-  it("anchors musicLoopAnchorSec when the cue first starts", () => {
+  it("arms musicLoopAnchorSec only after stems are decoded", () => {
     const w = baseWorld();
     const point = { lat: 40.961, lng: -111.929 };
     let state = initialDirectorState({
@@ -152,7 +155,30 @@ describe("WALK-HOME-FIXES-2 clock + grace + dwell", () => {
       w,
     );
     expect(r.state.currentCueId).toBe("cue-day");
-    expect(r.state.musicLoopAnchorSec).toBe(12.5);
+    expect(r.state.musicLoopAnchorSec).toBeNull();
+    expect(r.commands.some((c) => c.type === "load" && c.sha === "stem-f")).toBe(
+      true,
+    );
+
+    const ready = directorStep(
+      r.state,
+      {
+        type: "buffersReady",
+        shas: ["stem-f"],
+        audioSec: 12.5,
+        wallAtMs: T0,
+      },
+      w,
+    );
+    expect(ready.state.musicLoopAnchorSec).toBe(
+      12.5 + MUSIC_LOOP_START_LOOKAHEAD_S,
+    );
+    expect(ready.state.loadedShas).toContain("stem-f");
+    const start = ready.commands.find((c) => c.type === "startLoopGroup");
+    expect(start?.type).toBe("startLoopGroup");
+    if (start?.type === "startLoopGroup") {
+      expect(start.whenSec).toBe(12.5 + MUSIC_LOOP_START_LOOKAHEAD_S);
+    }
   });
 
   it("keeps music during grace then clears after MUSIC_EDGE_GRACE_S", () => {
@@ -295,7 +321,7 @@ describe("WALK-HOME-FIXES-2 clock + grace + dwell", () => {
     expect(state.currentCueId).toBe("cue-day");
   });
 
-  it("chord dwell: Δp winner waits one bar before switching", () => {
+  it("chord dwell: Δp winner waits one bar, and only switches once decoded", () => {
     const w = baseWorld({ tempoBpm: 60, meterBeats: 4 });
     const nearA = { lat: 40.961, lng: -111.929 };
     const nearB = { lat: 40.9614, lng: -111.9284 };
@@ -338,25 +364,38 @@ describe("WALK-HOME-FIXES-2 clock + grace + dwell", () => {
       w,
     ).state;
     // Still on A during dwell; candidate is B
-    if (state.chordCandidateId === "frag-b") {
-      expect(state.currentChordId).toBe("frag-a");
-      const bar = barDurationSec(60, 4)!;
-      state = directorStep(
-        state,
-        {
-          type: "location",
-          point: nearB,
-          courseDeg: null,
-          depthM: 20,
-          month: 6,
-          timeWindow: "day",
-          insideGrove: true,
-          audioSec: 0.5 + bar + 0.05,
-          wallAtMs: T0 + 500 + bar * 1000 + 50,
-        },
-        w,
-      ).state;
-      expect(state.currentChordId).toBe("frag-b");
-    }
+    expect(state.chordCandidateId).toBe("frag-b");
+    expect(state.currentChordId).toBe("frag-a");
+    const bar = barDurationSec(60, 4)!;
+    state = directorStep(
+      state,
+      {
+        type: "location",
+        point: nearB,
+        courseDeg: null,
+        depthM: 20,
+        month: 6,
+        timeWindow: "day",
+        insideGrove: true,
+        audioSec: 0.5 + bar + 0.05,
+        wallAtMs: T0 + 500 + bar * 1000 + 50,
+      },
+      w,
+    ).state;
+    // Dwell elapsed but B's chord file is not in loadedShas yet.
+    expect(state.currentChordId).toBe("frag-a");
+    expect(state.chordCandidateId).toBe("frag-b");
+
+    state = directorStep(
+      state,
+      {
+        type: "buffersReady",
+        shas: ["chord-b-sha"],
+        audioSec: 0.5 + bar + 0.1,
+        wallAtMs: T0 + 500 + bar * 1000 + 100,
+      },
+      w,
+    ).state;
+    expect(state.currentChordId).toBe("frag-b");
   });
 });
