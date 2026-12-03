@@ -5,8 +5,18 @@ import {
   type PackManifest,
 } from "@intell/shared";
 import { pushAudioBreadcrumb } from "../audio/session/audioBreadcrumbs";
+import { parseInstalledPacks } from "../chronicles/buildModel";
+import { historyPinShasFromInstalledPacks } from "../chronicles/priorTellings";
 import type { SqlDriver } from "../db/driver";
-import { deleteAsset, deletePack, getAsset, listAssets, listPacks, type PackRow } from "../db/repos";
+import {
+  deleteAsset,
+  deletePack,
+  getAsset,
+  listAssets,
+  listCompletions,
+  listPacks,
+  type PackRow,
+} from "../db/repos";
 import type { FileStore } from "../files/store";
 import { decideDownload, type Transport } from "./policy";
 import { assetsToDelete } from "./syncDiff";
@@ -94,6 +104,13 @@ async function runSyncContent(args: SyncContentArgs): Promise<void> {
     if (parsed) kept.push(parsed);
     else for (const sha of rawAssetShas(pack)) rawKeep.add(sha);
   }
+  // ADR 0015: never GC unlocked Prior Tellings audio (not in installer assets[]).
+  const packRows = await listPacks(args.db);
+  const { groves } = parseInstalledPacks(packRows);
+  const completions = await listCompletions(args.db);
+  const historyPins = historyPinShasFromInstalledPacks(groves, completions);
+  for (const sha of historyPins) rawKeep.add(sha);
+
   const local = await listAssets(args.db);
   const drop = assetsToDelete(
     local.map((asset) => asset.sha),

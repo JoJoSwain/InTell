@@ -1320,6 +1320,10 @@ export class ExploringRuntime {
     // Map/Chronicles read SQLite directly — bump before session pack rebuild.
     if (progressTouched) {
       useSessionStore.getState().bumpProgressVersion("completion");
+      // ADR 0015: quiet Wi‑Fi prefetch of unlocked Prior Tellings (≤ 5 MB / grove).
+      void import("../chronicles/historyAssets")
+        .then((m) => m.prefetchUnlockedHistoryForGroves())
+        .catch(() => undefined);
     }
 
     for (const effect of result.effects) {
