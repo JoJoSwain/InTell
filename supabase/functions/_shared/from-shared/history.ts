@@ -2,11 +2,42 @@
  * ADR 0015 — pure helpers for earlier Contingency history in packs / pins.
  */
 
+import { completionSatisfiesContingency } from "./contingency.ts";
+
 export type HistoryRevisionRef = {
   revisionNo: number;
   contingencyRevisionNo: number;
   changeKind: "contingency" | "correction";
 };
+
+export type HistoryCompletionLike = {
+  fragmentId: string;
+  revisionNo: number;
+  onSite: boolean;
+};
+
+/**
+ * True when any on-site completion satisfies the fragment's **current**
+ * Contingency epoch — unlocks every earlier Contingency telling wholesale.
+ */
+export function historyUnlockedForFragment(input: {
+  fragmentId: string;
+  currentContingencyRevisionNo: number;
+  completions: readonly HistoryCompletionLike[];
+}): boolean {
+  return input.completions.some(
+    (c) =>
+      c.fragmentId === input.fragmentId &&
+      c.onSite &&
+      completionSatisfiesContingency(
+        c.revisionNo,
+        input.currentContingencyRevisionNo,
+      ),
+  );
+}
+
+/** Soft Wi‑Fi prefetch cap for unlocked history per grove (bytes). */
+export const HISTORY_PREFETCH_SOFT_CAP_BYTES = 5_000_000;
 
 /**
  * For each Contingency epoch earlier than `currentContingencyNo`, pick the

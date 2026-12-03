@@ -18,6 +18,8 @@ import {
   fullCardMetrics,
 } from "./geometry";
 import { MomentsRows } from "./MomentsRows";
+import { PriorTellingsRows } from "./PriorTellingsRows";
+import type { PriorTellingRow } from "./priorTellings";
 import { Sheen } from "./Sheen";
 import { TiesChips } from "./TiesChips";
 import { TypeLine, type TypeLineVariant } from "./TypeLine";
@@ -36,6 +38,7 @@ export type FullCardModel = {
   gold: boolean;
   leitmotifSha: string | null;
   moments: MomentRowState[];
+  priorTellings: PriorTellingRow[];
   ties: TiesChipState[];
 };
 
@@ -51,6 +54,7 @@ type Props = {
   onClose?: () => void;
   onPlayLeitmotif?: () => void;
   onReplayMoment?: (row: MomentRowState, window: "day" | "night") => void;
+  onPlayPriorTelling?: (row: PriorTellingRow) => void;
 };
 
 export function FullCard(props: Props) {
@@ -235,6 +239,13 @@ export function FullCard(props: Props) {
             markSize={m.sunMoon}
             audioBlocked={audioBlocked}
             onReplay={(row, window) => props.onReplayMoment?.(row, window)}
+          />
+          <PriorTellingsRows
+            rows={props.model.priorTellings}
+            rowHeight={Math.max(44, m.momentRow)}
+            markSize={m.sunMoon}
+            audioBlocked={audioBlocked}
+            onPlay={(row) => props.onPlayPriorTelling?.(row)}
           />
           <TiesChips
             chips={props.model.ties}

@@ -58,6 +58,7 @@ function demoModel(overrides: Partial<FullCardModel> = {}): FullCardModel {
         completions: [],
       }),
     ],
+    priorTellings: [],
     ties: [
       buildTiesChip({
         characterId: "t1",
