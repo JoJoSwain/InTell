@@ -11,7 +11,7 @@ v3 incorporates ADR 0004 (product realignment, 2026-11-20) and ADR 0005 (listene
 | `AUDIO_SPEC.md` | The three audio layers, the engine, mixing, Hush moments |
 | `CHRONICLES_SPEC.md` | Chronicles: character cards, leitmotifs, highlights (M8) |
 | `JOURNAL_SPEC.md` | *(superseded by `CHRONICLES_SPEC.md`; background only)* |
-| `PARTICIPATION_SPEC.md` | *(superseded; to be rewritten before M9 as the Journal spec)* |
+| `PARTICIPATION_SPEC.md` | *(superseded by ADR 0016; background only)* |
 | `DATA_MODEL.md` | Database, content packs, device storage |
 | `TECH_SPEC.md` | Architecture, mobile and admin implementation, APIs, sync, testing |
 | `DESIGN.md` | Tokens, map style, components, screen layouts, copy |
@@ -47,8 +47,9 @@ InTell augments a place rather than replacing it. You walk, the place speaks, an
 | **Surroundings** | Randomly arranged sound effects and beds that match where you are, by geofenced zone |
 | **Soundtrack** | A grove's music in one key: a foundation (the tonic) and a texture, plus the **fragment music** of the place you're near (its chord and figures built from its characters' leitmotifs), rising as you approach, in time with the grove (ADRs 0008, 0009) |
 | **Hush** | A moment when all synthetic sound fades and a whispered "Listen." invites you to hear what's really there |
-| **Chronicles** | Your deck of character cards: every primary character in the story, earned by meeting them, with their melody and highlight replays (CHRONICLES_SPEC) |
-| **Journal** | Where you share thoughts (plot, characters, what you noticed) that Replaceplace's writers draw on |
+| **Chronicles** | Your deck of character cards: every primary character in the story, earned by meeting them, with their melody, highlight replays, and **Earlier** story-history rows after a Contingency (CHRONICLES_SPEC; ADR 0015) |
+| **Journal** | The place listens: calling points where the place asks aloud and you answer in words that writers draw on (ADR 0016; built in M9 after legal review) |
+| **Calling point** | An authored Journal landmark (not a story fragment) where the place may call; marked on your map only after you answer (ADR 0016) |
 | **Release** | A batch of content published together (staff-side only) |
 
 ### Success measures (details in TECH_SPEC §9)
@@ -77,17 +78,17 @@ Taking part (visits, fragments completed) · depth (share reaching branches and 
 | Area | v1 |
 |---|---|
 | Launch | Static splash → branded Replaceplace intro, a positive/negative swap (about 4.5 s, skippable by tap; every cold start; see `docs/briefs/M5e-brand-intro.md`) → first-launch welcome (2 cards + location explainer) |
-| Home: Map | Google base map (online): brand-blue day/night (ADR 0007); user puck; each grove's drawn outline from **revealed** fragments only (ADR 0010; pack boundary still gates the session); beacons for revealed fragments (unexplored pulse; revealed-but-locked and out-of-window per MOBILE_HOME_STANDARDS §5.2); a recenter button; the grove's name at top center while you're inside it; **Chronicle** (bottom left), **Embark** (center), **Journal** (bottom right); **Settings** (top right) |
+| Home: Map | Google base map (online): brand-blue day/night (ADR 0007); user puck; each grove's drawn outline from **revealed** fragments only (ADR 0010; pack boundary still gates the session); beacons for revealed fragments (unexplored pulse; revealed-but-locked and out-of-window per MOBILE_HOME_STANDARDS §5.2); one cycling map-mode control (**northUp → follow → compass**, ADR 0013); the grove's name at top center while you're inside it; **Chronicle** (bottom left), **Embark** (center), **Journal** (bottom right); **Settings** (top right) |
 | Embark | Routes to the nearest grove's opening (its first root) **on foot, by bike or by transit**, drawn on InTell's own map (Google Routes API through the `embark` relay); optional journey passage per mode; no driving, no spoken turn-by-turn (§5.4, ADR 0005 §5) |
 | Story playback | Automatic proximity triggering with tier priority, one fragment at a time; QR scan for physical markers (plays automatically on a successful scan); the accessible trigger; Day/Night version selection; replay after a Story Contingency; the dark playing overlay with pause; lock-screen controls |
 | Surroundings | Generative ambience from zones or land cover; Day/Night and month aware; wildlife-safe |
 | Soundtrack | Per grove: foundation + texture stems (Day/Night), fragment music per fragment or story version that rises inside the fragment's circle and starts on the bar; swell points under narration; a breath at sunset and sunrise (the music fades out and back in); crossfades (AUDIO_SPEC §4–5, ADRs 0008, 0009) |
 | Hush | Periodic silence (every 5–10 min at random) with a "Listen." cue (setting, default on) |
 | Locked cue | One standard voice line (e.g. "Getting closer…") at a locked fragment, at most once per fragment per day |
-| Chronicles | A grid of character cards, three across: met primary characters face up, the rest face down; each card has the character's art, name, home grove, melody button, a short description and up to three highlights (CHRONICLES_SPEC) |
-| Journal | Write or record thoughts about the story, private to Replaceplace staff; see what your ideas grew into; optional check-in (spec rewritten before M9) |
-| Settings | Text size; audio mixer (Story, Music, Surroundings); Hush on/off; arrival chime; playback speed; headphones tip; accessibility (accessible trigger, reduced motion, high-contrast markers); downloads; privacy (what we collect, where progress lives and that it travels with the phone's backup, Delete my data, Reset device ID); staff sign-in (preview mode); about |
-| Downloads | Grove packs (manifest, narration, music, images) and the region pack (ambience library, landcover grid) are downloaded before a walk so playback is smooth with the screen locked. The base map is online only. |
+| Chronicles | A grid of character cards, three across: met primary characters face up, the rest face down; each card has the character's art, name, home grove, melody button, a short description, up to three highlights, and **Earlier** history under moments after the current Contingency is completed on site (CHRONICLES_SPEC; ADR 0015) |
+| Journal | The place listens (ADR 0016): calling points speak first; you answer by voice-to-text (or typing); answers are anonymous to staff; sharing and sprouts as in the ADR. Built in M9 after legal review. |
+| Settings | Text size; audio mixer (Story, Music, Surroundings); Hush on/off; arrival chime; playback speed; headphones tip; accessibility (accessible trigger, reduced motion, high-contrast markers); downloads (cellular Ask / Off / Always per ADR 0012); privacy (what we collect, where progress lives and that it travels with the phone's backup, Delete my data, Reset device ID); staff sign-in (preview mode); about |
+| Downloads | **Invisible region-set downloads** (ADR 0012): when a region is associated, the phone fetches the region pack and every grove pack in that region as one unit (Wi‑Fi and cellular use the same unit; cellular defaults to Ask). No Install / MissingGroveOffer on the map home. Base map stays online only. Playback with the screen locked still needs downloaded packs (FR-10). |
 
 ### 3.2 Admin web app (Next.js, hosted)
 Staff sign-in and invites · regions · groves (fragments, from which each grove's outline is derived (ADR 0006), prerequisites across groves, story order, teasers, physical markers with printable QR codes, Embark journey passages) · revisions (Day/Night versions, transcripts, other-time hints, Story Contingency or Correction, change teasers) · releases (batch publish, scheduling, the publish checklist) · Story Notes (threads, private character notes, Indigeny notes) · characters (back story, portrait, home grove, card lines) · audio and image library with loudness and format checks · ambience profiles, layers and zones · music zones, cues and stems with a condition builder · **Listening Simulator** (AUDIO_SPEC §8) · Journal inbox and questions (M9) · dashboard · archive export (revisions, transcripts, Story Notes and metadata, so the content is preserved independently of the app) · audit log · staff.
@@ -118,6 +119,7 @@ AI generation of any kind; listener accounts or social features; public display 
 - **Marker states:** only **revealed** fragments are drawn (ADR 0010). Playable now (full beacon); revealed-but-locked or outside its time window (locked look — MOBILE_HOME_STANDARDS §5.2); unexplored playable markers pulse (ADR 0007); a fragment whose newest Story Contingency the listener hasn't heard pulses as changed and tapping it shows the writers' **change teaser** (ADR 0005 §3); retired and unrevealed (not drawn). The drawn grove pool is the union of revealed fragment circles; session enter / chip / edge still use the full pack boundary.
 - **Never drawn:** sound or music zones; unrevealed fragments. Sound is felt, not mapped.
 - **Tapping any marker (a beacon)** opens the **story bubble** (ADR 0007 decision 7; values in MOBILE_HOME_STANDARDS §5.4): the map glides so the beacon and bubble are centered; the bubble shows the grove name, the teaser (the change teaser for a changed fragment) and up to three character cards (met: the card front, which opens that card in Chronicles; not met: a silhouette with a ?). No title, tier, transcript, audio or distance. Completed fragments add **Replay**; physical markers add "Scan the code here to listen." There's no Play button: narration starts by itself on arrival.
+- **Map modes (ADR 0013):** one branded control cycles **northUp → follow → compass → northUp**. Finger pan/pinch exits to north-up. Mode name only is remembered (never heading). Pitch stays 45° in all modes. Compass needle only while in compass mode.
 - **Grove sheet:** name, premise, website link, download size, and the same Embark choices (on foot, by bike, by transit) for that grove.
 
 ---
@@ -133,10 +135,10 @@ AI generation of any kind; listener accounts or social features; public display 
 6. **End:** 15 minutes after leaving all groves, after 3 hours, or by tapping Stop (the grove sheet confirms first). After Stop inside a grove, auto-start stays gated until the listener leaves that grove's boundary **or** taps **Start exploring here** on that grove's sheet while still inside it.
 
 ### 5.2 Chronicles (`CHRONICLES_SPEC.md`)
-Chronicles is a grid of character cards, three across, showing every primary character who currently exists and can be met: met characters face up, the rest face down with the InTell logo. Completing a character's introducing fragment on site earns the card; the afterglow says "A new character card is available" and the card pulses until the listener turns it over. The front shows the character's art, name, home grove, a melody button (their leitmotif; the fragment music of their groves is built from it), the writers' one- or two-sentence description and up to three highlight buttons, shown even before they're heard; unheard ones show only their title, grove and teaser text. Heard highlights replay anywhere, narration only off site, for each time version completed on site, with the writers' **other-time hint** for an unheard Day/Night version (ADR 0005 §4). Other completed fragments replay from their map marker. After a Story Contingency, the superseded version leaves replay until the new one is completed on site. Details: `CHRONICLES_SPEC.md`.
+Chronicles is a grid of character cards, three across, showing every primary character who currently exists and can be met: met characters face up, the rest face down with the InTell logo. Completing a character's introducing fragment on site earns the card; the afterglow says "A new character card is available" and the card pulses until the listener turns it over. The front shows the character's art, name, home grove, a melody button (their leitmotif; the fragment music of their groves is built from it), the writers' one- or two-sentence description and up to three highlight buttons, shown even before they're heard; unheard ones show only their title, grove and teaser text. Heard highlights replay anywhere, narration only off site, for each time version completed on site, with the writers' **other-time hint** for an unheard Day/Night version (ADR 0005 §4). Other completed fragments replay from their map marker. After a Story Contingency, the **place** always plays the newest Contingency; completing that current version on site unlocks **Earlier** history rows on the fragment's primary character card (ADR 0015). Details: `CHRONICLES_SPEC.md`.
 
-### 5.3 Journal (spec rewritten before M9)
-Listeners write or record thoughts about the story. Replaceplace's writers read them and author new content informed by them (Journal-informed authoring). Entries are private to staff. Listeners can see when an idea of theirs grew into the story.
+### 5.3 Journal — the place listens (ADR 0016; M9)
+The Journal is how **the place listens to the person**. Writers place **calling points** at substantial public landmarks. The place calls aloud in its own voice; the listener answers only when called (voice becomes on-device text, or typing). Answers are anonymous to staff; the place may later acknowledge growth anonymously and show a private sprout. Map marks appear only after an answer. Full design, care rules, and legal-review gate: **ADR 0016**. Parked until M9 after counsel review.
 
 ### 5.4 Embark
 1. Tap **Embark**. The map widens to show you and the **nearest grove's opening**, its first root fragment by story order (straight-line distance). A card shows the grove's name and distance with three choices: **On foot · By bike · By transit**.
@@ -154,14 +156,14 @@ Tapping any grove on the map offers the same choices for that grove. There is no
 | FR-2 | **Unlock:** a fragment is unlocked when every prerequisite group has at least one member the device has **completed for that member's latest Story Contingency** (any time version). No prerequisites ⇒ unlocked from the start. Unlocked fragments stay unlocked, even after a later contingency on a prerequisite. |
 | FR-3 | **Trigger (automatic, hands-free):** 2 consecutive fixes within 60 s, inside the radius, with accuracy within a tolerance tuned in M6 field tests (a fix outside the tolerance is skipped: it neither counts nor breaks the pair; an accurate fix outside the radius breaks it). Radius 15–35 ft, default 35 ft for every tier. No Play button. **Exactly one narration at a time** (queue of one, never overlapping). |
 | FR-4 | **Visibility** `standard` / `physical`. Physical fragments play only via QR scan (`https://{LINK_DOMAIN}/f/{code}` on replaceplace.com), matched by hash, never by proximity; a scan alone suffices, prerequisites and time windows still apply. |
-| FR-5 | **Story Contingency** makes a completed fragment not-completed until its new revision is completed on site; it then triggers again on approach. **Story Correction** carries completion forward with no replay. |
+| FR-5 | **Story Contingency** makes a completed fragment not-completed until its new revision is completed on site; it then triggers again on approach. **Story Correction** carries completion forward with no replay. After the current Contingency is completed on site, earlier Contingency versions unlock as Chronicles history (ADR 0015). |
 | FR-6 | **Day / Night:** the current window comes from sunrise and sunset for the grove's region. A fragment plays the version for the current window; a fragment without one uses the locked look (MOBILE_HOME_STANDARDS §5.2). The version is chosen at playback start. |
 | FR-7 | **Accessible trigger** (setting): a more forgiving automatic trigger. An unlocked standard fragment starts on a **single** fix within **35 ft of its GPS point**, even if its own radius is smaller. Still automatic, still one at a time, still needs location (no fallback when location is off). It counts as on site. Physical markers still need a scan. |
 | FR-8 | Surroundings and soundtrack per AUDIO_SPEC §3–4 (zones and grove boundaries; the one exception is each fragment's music, heard inside that fragment's circle, ADRs 0008 and 0009); Hush and the locked cue per §5; buses and ducking per §2.3. Sound and music never gate the story: only root, branch and leaf fragments are in the logic chain. |
 | FR-9 | Wildlife calls never on the speaker; muted in nesting months. A grove's wildlife-speaker setting (off by default) silences all surroundings on the phone speaker inside that grove unless it's turned on. |
-| FR-10 | Playback works with the screen locked from downloaded packs. The base map, Journal submission and sync need signal. |
+| FR-10 | Playback works with the screen locked from downloaded packs (region-set auto-download, ADR 0012). The base map, Journal submission and sync need signal. |
 | FR-11 | Sync deletes any local asset not in the current manifests |
-| FR-12 | Chronicles and map replay play only versions completed on site; off site they play narration only |
+| FR-12 | Chronicles and map replay play only versions completed on site (current epoch); Earlier history rows (ADR 0015) unlock with current completion and replay narration-only off site |
 | FR-13 | Location is sent to the server only for an Embark route the listener asks for, and is never stored or logged; Journal entries send anchor ids only |
 | FR-14 | Anonymous `device_id` (UUID v4, secure storage, resettable); age gate stored per device |
 | FR-15 | Events per TECH_SPEC §8; no coordinates or free text in telemetry |
@@ -208,7 +210,7 @@ Tapping any grove on the map offers the same choices for that grove. There is no
 5. How completed markers look (DESIGN, before M5); the changed-since-heard **behavior** is decided (pulse + change teaser, ADR 0005).
 6. ~~Other-time hint~~ → yes, writer-composed (ADR 0005).
 7. ~~Listener progress backup~~ → on the phone, carried by the OS backup; no accounts (ADR 0005).
-8. Children and the Journal: confirm the under-13 rule and the children's-privacy approach with counsel before M9.
+8. Children and the Journal: legal review before M9 launch (ADR 0016 decision 14).
 9. Who triages Journal entries, and the target turnaround to "read" (recommended 14 days).
 10. The accessible trigger on or off by default.
 11. The audio engine choice, pending the M1 device tests (ADR 0001).

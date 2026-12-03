@@ -72,14 +72,20 @@ No number, rarity mark, stats or artist credit (the data model has no credits).
 - The buttons appear as soon as the card is face up (ADR 0011: **moments**, 24 pt tall rows with sun/moon marks per time window). **Only revealed highlights** show title/grove/teaser (ADR 0010); unrevealed highlight slots appear as **"?"** / "Not revealed yet" until a prerequisite is completed.
 - **Heard highlight** (replayable by the existing rule, DATA_MODEL §14: an on-site completion of the current revision's contingency epoch in that time window): tapping plays the fragment in the exploring player (pause, back 10 seconds, transcript). Off site, narration only. If only one of Day/Night has been heard, the button plays that one and the writers' other-time hint for the other shows under it (ADR 0005 §4); sun/moon marks fill once that window has been heard on site.
 - **Unheard but revealed highlight:** the button shows the highlight's title and "Not heard yet". Tapping it shows the fragment's teaser text and a "Show on map" link. **No audio plays** until the fragment is completed on site.
-- After a Story Contingency, a highlight shows as unheard until the new version is completed on site (the superseded version leaves replay, as today).
+- After a Story Contingency, a highlight tracks the **current** Contingency epoch: it shows as unheard until the new version is completed on site (ADR 0015). Earlier Contingency tellings unlock as **Earlier** history (below), not as the live highlight.
 - A **retired** highlight fragment still replays if the listener heard it (retired fragments stay in packs for replay); otherwise its button is hidden. A highlight whose fragment isn't published never reaches the phone.
 - Replays keep one voice at a time: a story that triggers during a replay waits in the queue of one, as today.
 - Fewer than three highlights is a publish warning (`FEW_HIGHLIGHTS`).
 
+### 7.1 Story history — "Earlier" (ADR 0015)
+- On site, a fragment always plays its **newest** Contingency revision; older Contingency revisions never auto-play there.
+- Completing the **current** version on site unlocks **every earlier Contingency revision** of that fragment (Day and Night where they exist), whether or not the listener heard them before.
+- History rows live on the card of the fragment's **primary character** (`fragment_characters.is_primary`), under moments, labelled **"Earlier: …"**, newest earlier first.
+- Replay of Earlier rows follows the usual rules (narration only off site; live narration owns the voice). Pack/download rules for earlier audio: ADR 0015 + ADR 0012.
+
 ## 8. Replaying other fragments
 
-Completed fragments that aren't highlights replay from the map: a completed marker's sheet shows **Replay** (replacing "Open in Chronicle"), under the same replay rules (completed on site, per time version, narration only off site).
+Completed fragments that aren't highlights replay from the map: a completed marker's sheet shows **Replay** for the **current** Contingency epoch (replacing "Open in Chronicle"), under the same replay rules (completed on site, per time version, narration only off site). Earlier Contingency versions replay from the primary character's **Earlier** rows (ADR 0015), not from the map marker.
 
 ## 9. Accessibility and motion
 
