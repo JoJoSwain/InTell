@@ -275,7 +275,21 @@ export class FakeExploringEngine implements ExploringEngine {
    * (decode-rate-mismatch guard). Cleared after use.
    */
   nextLoadBufferSampleRate: number | null = null;
+  /**
+   * When set, the next `load()` reports this as buffer length once (loop lens).
+   * Cleared after use. Prefer `lengthSamplesBySha` for multi-stem groups.
+   */
+  nextLoadLengthSamples: number | null = null;
+  /** Per-sha exact sample counts for loop-lens tests (overrides duration math). */
+  lengthSamplesBySha = new Map<string, number>();
+  /**
+   * When true, `padBufferToExactBars` rewrites length to `padTargetSamples`
+   * (or length+1) so loop-lens can assert `padded=yes`.
+   */
+  padActuallyChanges = false;
+  padTargetSamples: number | null = null;
   private bufferSampleRateBySha = new Map<string, number>();
+  private bufferLengthBySha = new Map<string, number>();
   private invalidated = new Set<string>();
   /** Mirrors RNAudioApiEngine: coalesce concurrent loads of the same sha. */
   private inflightLoads = new Map<string, Promise<BufferHandle>>();
@@ -300,6 +314,10 @@ export class FakeExploringEngine implements ExploringEngine {
 
   getBufferSampleRate(sha: string): number | undefined {
     return this.bufferSampleRateBySha.get(sha);
+  }
+
+  getBufferLengthSamples(sha: string): number | undefined {
+    return this.bufferLengthBySha.get(sha);
   }
 
   async load(sha: string, uri: string, sampleRate?: number): Promise<BufferHandle> {
@@ -343,6 +361,14 @@ export class FakeExploringEngine implements ExploringEngine {
       this.nextLoadBufferSampleRate = null;
     }
     this.bufferSampleRateBySha.set(sha, bufRate);
+    let lengthSamples =
+      this.lengthSamplesBySha.get(sha) ??
+      Math.round((durationMs / 1000) * bufRate);
+    if (this.nextLoadLengthSamples != null) {
+      lengthSamples = this.nextLoadLengthSamples;
+      this.nextLoadLengthSamples = null;
+    }
+    this.bufferLengthBySha.set(sha, lengthSamples);
     this.invalidated.delete(sha);
     return { sha, durationMs };
   }
@@ -516,8 +542,15 @@ export class FakeExploringEngine implements ExploringEngine {
     opts: { tempoBpm: number; meterBeats?: number },
   ): BufferHandle | null {
     this.padCalls.push({ sha, tempoBpm: opts.tempoBpm });
-    // Fake engine has no PCM — report "unchanged" (null) after recording the call.
-    return null;
+    if (!this.padActuallyChanges) return null;
+    const prev = this.bufferLengthBySha.get(sha);
+    if (prev == null) return null;
+    const next =
+      this.padTargetSamples ?? prev + 1;
+    if (next === prev) return null;
+    this.bufferLengthBySha.set(sha, next);
+    const rate = this.bufferSampleRateBySha.get(sha) ?? this.contextSampleRate;
+    return { sha, durationMs: (next / rate) * 1000 };
   }
 
   setLoopGroupGain(): void {

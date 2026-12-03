@@ -34,7 +34,7 @@ export async function playChroniclesMoment(input: {
   const load = input.loadBuffer ?? loadAtContextRate;
 
   try {
-    const handle = await load(deps, sha, uri, { role: "other" });
+    const { handle } = await load(deps, sha, uri, { role: "other" });
     engine.playOneShot(handle, {
       bus: "moment",
       gainDb: 0,

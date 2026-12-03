@@ -103,6 +103,8 @@ export type CommandApplyDeps = {
     getContextSampleRate?: () => number;
     /** Decoded AudioBuffer.sampleRate for a cached sha, if known. */
     getBufferSampleRate?: (sha: string) => number | undefined;
+    /** Exact PCM frame count (`AudioBuffer.length`) for a cached sha. */
+    getBufferLengthSamples?: (sha: string) => number | undefined;
   } & Partial<ChordEngine> &
     Partial<BeaconEngine>;
   resolveUri: (sha: string) => string | null;
@@ -137,6 +139,14 @@ let lastChordGainBreadcrumbAt = 0;
 const CHORD_GAIN_BREADCRUMB_MS = 5_000;
 let lastAccentSideBreadcrumbAt = 0;
 
+/** Warn-once set for loop-lens mismatch / not-whole-bars (by group id8). */
+const loopLensWarnedGroups = new Set<string>();
+
+/** @internal Clears warn-once state between unit tests. */
+export function clearLoopLensWarnState(): void {
+  loopLensWarnedGroups.clear();
+}
+
 function sha8(sha: string | undefined): string {
   return sha && sha.length > 0 ? sha.slice(0, 8) : "";
 }
@@ -150,6 +160,7 @@ export function resetBedShaTrackingForTests(): void {
   bedShaByVoiceId.clear();
   lastChordGainBreadcrumbAt = 0;
   lastAccentSideBreadcrumbAt = 0;
+  loopLensWarnedGroups.clear();
 }
 
 function breadcrumbApplied(command: DirectorCommand): void {
@@ -242,6 +253,12 @@ function commandSha(command: DirectorCommand): string | undefined {
   return undefined;
 }
 
+export type LoadAtContextRateResult = {
+  handle: BufferHandle;
+  /** True when `padBufferToExactBars` rewrote the buffer this call. */
+  padded: boolean;
+};
+
 /**
  * Decode at the AudioContext's own rate (pass context.sampleRate explicitly).
  * Never fall back to a hard-coded 48000 (C1). AAC at 44.1 kHz decoded without
@@ -254,7 +271,7 @@ export async function loadAtContextRate(
   sha: string,
   uri: string,
   opts?: { role?: LoadAudioRole },
-): Promise<BufferHandle> {
+): Promise<LoadAtContextRateResult> {
   const ctxRate = deps.engine.getContextSampleRate?.();
   if (ctxRate == null || !(ctxRate > 0)) {
     pushAudioBreadcrumb(`decode-skip-no-context-rate ${sha8(sha)}`);
@@ -284,6 +301,7 @@ export async function loadAtContextRate(
     }
   }
 
+  let padded = false;
   if (
     opts?.role === "musicLoop" &&
     deps.tempoBpm != null &&
@@ -296,14 +314,78 @@ export async function loadAtContextRate(
       ) => BufferHandle | null;
     };
     if (padder.padBufferToExactBars) {
-      const padded = padder.padBufferToExactBars(sha, {
+      const paddedHandle = padder.padBufferToExactBars(sha, {
         tempoBpm: deps.tempoBpm,
         meterBeats: deps.meterBeats ?? 4,
       });
-      if (padded) handle = padded;
+      if (paddedHandle) {
+        handle = paddedHandle;
+        padded = true;
+      }
     }
   }
-  return handle;
+  return { handle, padded };
+}
+
+/**
+ * Emit `loop lens group=… samples=… bars=… padded=…` and warn once on
+ * mismatch / non-whole-bars. Sample counts come from AudioBuffer.length.
+ */
+function emitLoopLensBreadcrumb(
+  groupId: string,
+  stemShas: readonly string[],
+  paddedFlags: readonly boolean[],
+  deps: CommandApplyDeps,
+): void {
+  const samples: number[] = [];
+  for (const sha of stemShas) {
+    const n = deps.engine.getBufferLengthSamples?.(sha);
+    if (n == null || !(n > 0)) return;
+    samples.push(n);
+  }
+  if (samples.length === 0) return;
+
+  const tempo = deps.tempoBpm;
+  const meter = deps.meterBeats ?? 4;
+  const rate =
+    deps.engine.getBufferSampleRate?.(stemShas[0]!) ??
+    deps.engine.getContextSampleRate?.();
+
+  let barsLabel = "?";
+  if (tempo != null && tempo > 0 && rate != null && rate > 0) {
+    const durationMs = (samples[0]! / rate) * 1000;
+    if (isWholeBarsDurationMs(durationMs, tempo, meter)) {
+      const bar = (60 / tempo) * meter;
+      barsLabel = String(Math.round(durationMs / 1000 / bar));
+    }
+  }
+
+  let paddedLabel: "yes" | "no" | "mixed" = "no";
+  if (paddedFlags.some(Boolean) && paddedFlags.every(Boolean)) {
+    paddedLabel = "yes";
+  } else if (paddedFlags.some(Boolean)) {
+    paddedLabel = "mixed";
+  }
+
+  const gid = id8(groupId);
+  pushAudioBreadcrumb(
+    `loop lens group=${gid} samples=${samples.join(",")} bars=${barsLabel} padded=${paddedLabel}`,
+  );
+
+  const mismatch = new Set(samples).size > 1;
+  const notWhole =
+    tempo != null &&
+    tempo > 0 &&
+    rate != null &&
+    rate > 0 &&
+    !samples.every((n) =>
+      isWholeBarsDurationMs((n / rate) * 1000, tempo, meter),
+    );
+  if ((mismatch || notWhole) && !loopLensWarnedGroups.has(gid)) {
+    loopLensWarnedGroups.add(gid);
+    const reason = mismatch ? "mismatch" : "not-whole-bars";
+    pushAudioBreadcrumb(`loop lens warn group=${gid} reason=${reason}`);
+  }
 }
 
 /**
@@ -408,7 +490,7 @@ export async function applyDirectorCommands(
             pushAudioBreadcrumb(`no-uri playNarration ${sha8(command.sha)}`);
             break;
           }
-          const handle = await loadAtContextRate(deps, command.sha, uri, {
+          const { handle } = await loadAtContextRate(deps, command.sha, uri, {
             role: "other",
           });
           deps.onBuffersReady?.([command.sha]);
@@ -429,7 +511,7 @@ export async function applyDirectorCommands(
             pushAudioBreadcrumb(`no-uri playMoment ${sha8(command.sha)}`);
             break;
           }
-          const handle = await loadAtContextRate(deps, command.sha, uri, {
+          const { handle } = await loadAtContextRate(deps, command.sha, uri, {
             role: "other",
           });
           deps.onBuffersReady?.([command.sha]);
@@ -448,7 +530,7 @@ export async function applyDirectorCommands(
             pushAudioBreadcrumb(`no-uri playOneShot ${sha8(command.sha)}`);
             break;
           }
-          const handle = await loadAtContextRate(deps, command.sha, uri, {
+          const { handle } = await loadAtContextRate(deps, command.sha, uri, {
             role: "other",
           });
           deps.onBuffersReady?.([command.sha]);
@@ -480,7 +562,7 @@ export async function applyDirectorCommands(
             pushAudioBreadcrumb(`no-uri crossfadeBed ${sha8(command.toSha)}`);
             break;
           }
-          const handle = await loadAtContextRate(deps, command.toSha, uri, {
+          const { handle } = await loadAtContextRate(deps, command.toSha, uri, {
             role: "other",
           });
           deps.onBuffersReady?.([command.toSha]);
@@ -523,18 +605,20 @@ export async function applyDirectorCommands(
             loopEndMs: number;
           }[] = [];
           const readyShas: string[] = [];
+          const paddedFlags: boolean[] = [];
           for (const stem of command.stems) {
             const uri = deps.resolveUri(stem.sha);
             if (!uri) {
               pushAudioBreadcrumb(`no-uri stem ${sha8(stem.sha)}`);
               continue;
             }
-            const h = await loadAtContextRate(deps, stem.sha, uri, {
+            const loaded = await loadAtContextRate(deps, stem.sha, uri, {
               role: "musicLoop",
             });
             readyShas.push(stem.sha);
+            paddedFlags.push(loaded.padded);
             stems.push({
-              h,
+              h: loaded.handle,
               gainDb: stem.gainDb,
               loopStartMs: stem.loopStartMs,
               loopEndMs: stem.loopEndMs,
@@ -542,6 +626,7 @@ export async function applyDirectorCommands(
           }
           if (stems.length === 0) break;
           if (readyShas.length > 0) deps.onBuffersReady?.(readyShas);
+          emitLoopLensBreadcrumb(command.id, readyShas, paddedFlags, deps);
           const group = deps.engine.startLoopGroup(command.bus, stems, {
             whenSec: command.whenSec,
             fadeInMs: command.fadeInMs,
@@ -634,7 +719,7 @@ export async function applyDirectorCommands(
             pushAudioBreadcrumb(`no-uri startChord ${sha8(command.sha)}`);
             break;
           }
-          const handle = await loadAtContextRate(deps, command.sha, uri, {
+          const { handle } = await loadAtContextRate(deps, command.sha, uri, {
             role: "musicLoop",
           });
           deps.onBuffersReady?.([command.sha]);

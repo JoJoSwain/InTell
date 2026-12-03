@@ -6,7 +6,11 @@ import type { DirectorCommand, NowPlayingMeta } from "@intell/shared";
 import { BUS_DEFAULT_DB } from "@intell/shared";
 import { getAudioBreadcrumbs, clearAudioBreadcrumbs } from "../session/audioBreadcrumbs";
 import { FakeExploringEngine } from "../../session/fakeExploringEngine";
-import { applyDirectorCommands } from "./applyDirectorCommands";
+import {
+  applyDirectorCommands,
+  clearLoopLensWarnState,
+} from "./applyDirectorCommands";
+import { exactBarSampleCount } from "@intell/shared";
 
 const META: NowPlayingMeta = {
   title: "Walk 2 QR",
@@ -650,5 +654,96 @@ describe("applyDirectorCommands (WALK-HOME-FIXES-2 review)", () => {
     expect(stopWhens).toEqual([8]);
     const crumbs = getAudioBreadcrumbs().map((c) => c.message);
     expect(crumbs.some((m) => m.includes("phase=0.00"))).toBe(true);
+  });
+
+  it("emits loop lens crumb from exact buffer lengths (whole bars)", async () => {
+    clearLoopLensWarnState();
+    const engine = new FakeExploringEngine();
+    engine.contextSampleRate = 48_000;
+    const tempoBpm = 66;
+    const meterBeats = 4;
+    const samples = exactBarSampleCount({
+      bars: 8,
+      tempoBpm,
+      meterBeats,
+      sampleRate: 48_000,
+    })!;
+    const a = "a".repeat(64);
+    const b = "b".repeat(64);
+    engine.lengthSamplesBySha.set(a, samples);
+    engine.lengthSamplesBySha.set(b, samples);
+    engine.defaultLoadDurationMs = (samples / 48_000) * 1000;
+
+    await applyDirectorCommands(
+      [
+        {
+          type: "startLoopGroup",
+          id: "music:cccccccc-dddd-4eee-8fff-000000000830",
+          bus: "music",
+          stems: [
+            { sha: a, gainDb: 0, loopStartMs: 0, loopEndMs: 29_091 },
+            { sha: b, gainDb: 0, loopStartMs: 0, loopEndMs: 29_091 },
+          ],
+        },
+      ],
+      {
+        engine: engine as never,
+        resolveUri: () => "file:///tmp/stem.m4a",
+        tempoBpm,
+        meterBeats,
+      },
+    );
+
+    const crumbs = getAudioBreadcrumbs().map((c) => c.message);
+    expect(
+      crumbs.some(
+        (m) =>
+          m ===
+          `loop lens group=music:cc samples=${samples},${samples} bars=8 padded=no`,
+      ),
+    ).toBe(true);
+    expect(crumbs.some((m) => m.startsWith("loop lens warn"))).toBe(false);
+  });
+
+  it("warns once when loop lens sample counts differ", async () => {
+    clearLoopLensWarnState();
+    const engine = new FakeExploringEngine();
+    engine.contextSampleRate = 48_000;
+    const a = "c".repeat(64);
+    const b = "d".repeat(64);
+    engine.lengthSamplesBySha.set(a, 100_000);
+    engine.lengthSamplesBySha.set(b, 100_100);
+    const groupId = "music:aaaaaaaa-bbbb-4ccc-8ddd-000000000001";
+
+    const deps = {
+      engine: engine as never,
+      resolveUri: () => "file:///tmp/stem.m4a",
+      tempoBpm: 66,
+      meterBeats: 4,
+    };
+    const cmd: DirectorCommand = {
+      type: "startLoopGroup",
+      id: groupId,
+      bus: "music",
+      stems: [
+        { sha: a, gainDb: 0, loopStartMs: 0, loopEndMs: 2000 },
+        { sha: b, gainDb: 0, loopStartMs: 0, loopEndMs: 2000 },
+      ],
+    };
+
+    await applyDirectorCommands([cmd], deps);
+    await applyDirectorCommands([cmd], deps);
+
+    const warns = getAudioBreadcrumbs()
+      .map((c) => c.message)
+      .filter((m) => m.startsWith("loop lens warn"));
+    expect(warns).toEqual([
+      "loop lens warn group=music:aa reason=mismatch",
+    ]);
+    expect(
+      getAudioBreadcrumbs().some((c) =>
+        c.message.includes("samples=100000,100100"),
+      ),
+    ).toBe(true);
   });
 });
