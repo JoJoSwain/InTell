@@ -65,7 +65,14 @@ export function MomentsRows(props: Props) {
             disabled={!row.canReplay || blocked}
             onPress={() => {
               if (!row.canReplay || blocked) return;
-              const window = row.day === "heard" ? "day" : "night";
+              const window =
+                row.hasDayVersion && row.day === "heard"
+                  ? "day"
+                  : row.hasNightVersion && row.night === "heard"
+                    ? "night"
+                    : row.hasDayVersion
+                      ? "day"
+                      : "night";
               props.onReplay(row, window);
             }}
             accessibilityRole="button"
@@ -81,18 +88,22 @@ export function MomentsRows(props: Props) {
             ]}
           >
             <View style={styles.marks}>
-              <Mark
-                kind="day"
-                state={row.day}
-                size={props.markSize}
-                afterDark={row.afterDark}
-              />
-              <Mark
-                kind="night"
-                state={row.night}
-                size={props.markSize}
-                afterDark={row.afterDark}
-              />
+              {row.hasDayVersion ? (
+                <Mark
+                  kind="day"
+                  state={row.day}
+                  size={props.markSize}
+                  afterDark={false}
+                />
+              ) : null}
+              {row.hasNightVersion ? (
+                <Mark
+                  kind="night"
+                  state={row.night}
+                  size={props.markSize}
+                  afterDark={row.afterDark}
+                />
+              ) : null}
             </View>
             <Text
               style={[styles.label, { opacity: row.revealed ? 1 : 0.85 }]}

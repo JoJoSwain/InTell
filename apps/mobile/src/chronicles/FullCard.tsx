@@ -60,7 +60,7 @@ export function FullCard(props: Props) {
   const outline = props.model.gold ? GOLD : DEEP_BLUE;
   const [pressed, setPressed] = useState(false);
   const audioBlocked = props.audioBlocked === true;
-  const noteColor = props.model.keyColor || DEEP_BLUE;
+  const noteColor = props.model.keyColor || MUTED;
 
   return (
     <View

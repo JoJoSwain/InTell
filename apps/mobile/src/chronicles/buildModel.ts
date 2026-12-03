@@ -5,13 +5,13 @@ import {
   GrovePackDevice,
   RegionPackDevice,
   isRevealed,
-  keyColor,
   pickL10n,
   type FragmentInput,
   type GrovePack,
   type RegionPack,
 } from "@intell/shared";
 import type { CompletionRow, MetCharacterRow, PackRow } from "../db/repos";
+import { resolveKeyColor } from "./keyColorResolve";
 import {
   buildMomentRow,
   buildTiesChip,
@@ -111,6 +111,28 @@ function featuringEndingIds(
     }
   }
   return ids;
+}
+
+/** Day/Night marks from the current revision's pack versions. */
+export function fragmentTimeWindows(
+  fragmentId: string,
+  groves: readonly ParsedGrove[],
+): { hasDayVersion: boolean; hasNightVersion: boolean } {
+  for (const g of groves) {
+    const revision = g.revisions
+      .filter((r) => r.fragmentId === fragmentId)
+      .sort((a, b) => b.revisionNo - a.revisionNo)[0];
+    if (!revision) continue;
+    let hasDayVersion = false;
+    let hasNightVersion = false;
+    for (const v of revision.versions) {
+      if (v.timeWindow === "day") hasDayVersion = true;
+      if (v.timeWindow === "night") hasNightVersion = true;
+    }
+    return { hasDayVersion, hasNightVersion };
+  }
+  // Grove pack not installed — don't invent a Night face.
+  return { hasDayVersion: true, hasNightVersion: false };
 }
 
 function externalPrereqs(groves: readonly ParsedGrove[]) {
@@ -231,8 +253,9 @@ export function buildChroniclesData(input: {
 
     const moments: MomentRowState[] = [...c.highlights]
       .sort((a, b) => a.slot - b.slot)
-      .map((h) =>
-        buildMomentRow({
+      .map((h) => {
+        const windows = fragmentTimeWindows(h.fragmentId, groves);
+        return buildMomentRow({
           slot: h.slot,
           fragmentId: h.fragmentId,
           title: pickL10n(h.title, lang) ?? "Moment",
@@ -240,8 +263,10 @@ export function buildChroniclesData(input: {
           retired: h.retired,
           revealed: revealed.has(h.fragmentId),
           completions: input.completions,
-        }),
-      );
+          hasDayVersion: windows.hasDayVersion,
+          hasNightVersion: windows.hasNightVersion,
+        });
+      });
 
     const ties: TiesChipState[] = (c.ties ?? []).map((tieId) => {
       const other = charById.get(tieId);
@@ -250,11 +275,10 @@ export function buildChroniclesData(input: {
         characterId: tieId,
         name: other ? (pickL10n(other.publicName, lang) ?? "?") : "?",
         met: otherMet,
-        keyColor: other?.homeGroveKey ? keyColor(other.homeGroveKey) : null,
+        keyColor: resolveKeyColor(other?.homeGroveKey),
       });
     });
 
-    const kc = c.homeGroveKey ? keyColor(c.homeGroveKey) : null;
     byId.set(id, {
       id,
       name,
@@ -264,7 +288,7 @@ export function buildChroniclesData(input: {
       fieldNote: note,
       portraitUri: input.assetUriBySha.get(c.portraitSha) ?? null,
       portraitAlt: pickL10n(c.portraitAlt, lang) ?? name,
-      keyColor: kc ?? "#817437",
+      keyColor: resolveKeyColor(c.homeGroveKey),
       gold,
       leitmotifSha: c.leitmotifSha ?? null,
       moments,
@@ -275,7 +299,7 @@ export function buildChroniclesData(input: {
   const sections = groupChroniclesGrid({
     characters: gridChars,
     groveNameById,
-    keyColorFor: (k) => (k ? keyColor(k) : null),
+    keyColorFor: (k) => resolveKeyColor(k),
   });
 
   return { sections, byId, portraitUriBySha: new Map(input.assetUriBySha) };

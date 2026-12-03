@@ -14,13 +14,20 @@ export type MomentRowState = {
   teaser: string;
   retired: boolean;
   revealed: boolean;
+  /** Current revision has a Day version in the pack. */
+  hasDayVersion: boolean;
+  /** Current revision has a Night version in the pack. */
+  hasNightVersion: boolean;
   day: MomentWindowState;
   night: MomentWindowState;
-  /** Day heard on site, night not — label hint for the night mark. */
+  /**
+   * Day heard on site and Night not — only when the fragment has both
+   * versions. Never for Day-only or Night-only fragments.
+   */
   afterDark: boolean;
   /** Primary row label / a11y. */
   label: string;
-  /** Can tap to replay (at least one heard window). */
+  /** Can tap to replay (at least one heard window that exists). */
   canReplay: boolean;
 };
 
@@ -119,24 +126,38 @@ export function buildMomentRow(input: {
   retired: boolean;
   revealed: boolean;
   completions: readonly CompletionLike[];
+  /** Pack current-revision windows; default both when omitted (tests). */
+  hasDayVersion?: boolean;
+  hasNightVersion?: boolean;
 }): MomentRowState {
-  const day = momentWindowState(
-    input.fragmentId,
-    "day",
-    input.revealed,
-    input.completions,
-  );
-  const night = momentWindowState(
-    input.fragmentId,
-    "night",
-    input.revealed,
-    input.completions,
-  );
-  const afterDark = day === "heard" && night !== "heard";
+  // Missing flags → both (legacy tests / unknown pack); otherwise honour each.
+  const dayOn = input.hasDayVersion ?? true;
+  const nightOn = input.hasNightVersion ?? true;
+
+  const day = dayOn
+    ? momentWindowState(
+        input.fragmentId,
+        "day",
+        input.revealed,
+        input.completions,
+      )
+    : "unheard";
+  const night = nightOn
+    ? momentWindowState(
+        input.fragmentId,
+        "night",
+        input.revealed,
+        input.completions,
+      )
+    : "unheard";
+  const afterDark =
+    dayOn && nightOn && day === "heard" && night !== "heard";
+  const dayHeard = dayOn && day === "heard";
+  const nightHeard = nightOn && night === "heard";
   let label: string;
   if (!input.revealed) {
     label = "? Not revealed yet";
-  } else if (day === "heard" || night === "heard") {
+  } else if (dayHeard || nightHeard) {
     label = input.title;
   } else {
     label = "Not heard yet";
@@ -148,11 +169,13 @@ export function buildMomentRow(input: {
     teaser: input.teaser,
     retired: input.retired,
     revealed: input.revealed,
+    hasDayVersion: dayOn,
+    hasNightVersion: nightOn,
     day,
     night,
     afterDark,
     label,
-    canReplay: day === "heard" || night === "heard",
+    canReplay: dayHeard || nightHeard,
   };
 }
 

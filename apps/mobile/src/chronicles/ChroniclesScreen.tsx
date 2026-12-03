@@ -10,8 +10,9 @@ import {
 } from "react-native";
 import * as Haptics from "expo-haptics";
 import { useFocusEffect } from "expo-router";
-import { keyColor } from "@intell/shared";
 import { dataLayer } from "../runtime/dataLayer";
+import { MUTED } from "./geometry";
+import { resolveKeyColor } from "./keyColorResolve";
 import {
   listAssets,
   listCompletions,
@@ -235,7 +236,7 @@ export function ChroniclesScreen(props: Props) {
                 <View
                   style={[
                     styles.groveDot,
-                    { backgroundColor: section.keyColor ?? tokens.day.primary },
+                    { backgroundColor: section.keyColor ?? MUTED },
                   ]}
                 />
                 <Text style={styles.groveName} maxFontSizeMultiplier={1.6}>
@@ -257,9 +258,7 @@ export function ChroniclesScreen(props: Props) {
                         gold={model?.gold}
                         name={c.name}
                         portraitUri={model?.portraitUri}
-                        groveKeyColor={
-                          c.homeGroveKey ? keyColor(c.homeGroveKey) : null
-                        }
+                        groveKeyColor={resolveKeyColor(c.homeGroveKey)}
                         reduceMotion={reduceMotion}
                         onPress={
                           c.simpleState === "notMetGrid"

@@ -63,7 +63,7 @@ describe("fieldNoteVisible", () => {
 });
 
 describe("buildMomentRow", () => {
-  it("covers heard, unheard, unrevealed, and after dark", () => {
+  it("covers heard, unheard, unrevealed, and after dark when both windows exist", () => {
     const unrevealed = buildMomentRow({
       slot: 1,
       fragmentId: "h1",
@@ -72,6 +72,8 @@ describe("buildMomentRow", () => {
       retired: false,
       revealed: false,
       completions: [],
+      hasDayVersion: true,
+      hasNightVersion: true,
     });
     expect(unrevealed.label).toBe("? Not revealed yet");
     expect(unrevealed.day).toBe("unrevealed");
@@ -84,6 +86,8 @@ describe("buildMomentRow", () => {
       retired: false,
       revealed: true,
       completions: [],
+      hasDayVersion: true,
+      hasNightVersion: true,
     });
     expect(unheard.label).toBe("Not heard yet");
     expect(unheard.canReplay).toBe(false);
@@ -96,11 +100,53 @@ describe("buildMomentRow", () => {
       retired: false,
       revealed: true,
       completions: [{ fragment_id: "h1", time_window: "day", on_site: 1 }],
+      hasDayVersion: true,
+      hasNightVersion: true,
     });
     expect(afterDark.afterDark).toBe(true);
+    expect(afterDark.hasDayVersion).toBe(true);
+    expect(afterDark.hasNightVersion).toBe(true);
     expect(afterDark.day).toBe("heard");
     expect(afterDark.night).toBe("unheard");
     expect(afterDark.canReplay).toBe(true);
+  });
+
+  it("Day-only: sun mark only, never after dark", () => {
+    const row = buildMomentRow({
+      slot: 1,
+      fragmentId: "h1",
+      title: "Noon",
+      teaser: "t",
+      retired: false,
+      revealed: true,
+      completions: [{ fragment_id: "h1", time_window: "day", on_site: 1 }],
+      hasDayVersion: true,
+      hasNightVersion: false,
+    });
+    expect(row.hasDayVersion).toBe(true);
+    expect(row.hasNightVersion).toBe(false);
+    expect(row.afterDark).toBe(false);
+    expect(row.day).toBe("heard");
+    expect(row.canReplay).toBe(true);
+  });
+
+  it("Night-only: moon mark only, never after dark", () => {
+    const row = buildMomentRow({
+      slot: 1,
+      fragmentId: "h1",
+      title: "Dusk",
+      teaser: "t",
+      retired: false,
+      revealed: true,
+      completions: [{ fragment_id: "h1", time_window: "night", on_site: 1 }],
+      hasDayVersion: false,
+      hasNightVersion: true,
+    });
+    expect(row.hasDayVersion).toBe(false);
+    expect(row.hasNightVersion).toBe(true);
+    expect(row.afterDark).toBe(false);
+    expect(row.night).toBe("heard");
+    expect(row.canReplay).toBe(true);
   });
 });
 
@@ -173,5 +219,25 @@ describe("groupChroniclesGrid", () => {
     const home = sections.find((s) => s.homeGroveId === "g1")!;
     expect(home.characters.map((c) => c.id)).toEqual(["b", "a"]);
     expect(home.keyColor).toBe("#817437");
+  });
+
+  it("uses muted fallback from keyColorFor when key is missing", () => {
+    const sections = groupChroniclesGrid({
+      characters: [
+        {
+          id: "a",
+          name: "A",
+          homeGroveId: "g1",
+          homeGroveKey: undefined,
+          introStoryOrder: 1,
+          met: true,
+          seenAt: "x",
+          simpleState: "met",
+        },
+      ],
+      groveNameById: new Map([["g1", "Home"]]),
+      keyColorFor: () => "#8FA4B0",
+    });
+    expect(sections[0]?.keyColor).toBe("#8FA4B0");
   });
 });

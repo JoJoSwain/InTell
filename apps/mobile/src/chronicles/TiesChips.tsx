@@ -33,7 +33,7 @@ export function TiesChips(props: Props) {
                   height: props.dotSize,
                   borderRadius: props.dotSize / 2,
                   backgroundColor: chip.met
-                    ? (chip.keyColor ?? DEEP_BLUE)
+                    ? (chip.keyColor ?? MUTED)
                     : "transparent",
                   borderColor: chip.met ? "transparent" : MUTED,
                   borderStyle: chip.met ? "solid" : "dashed",
