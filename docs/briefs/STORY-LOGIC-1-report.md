@@ -1,5 +1,7 @@
 # STORY-LOGIC-1 report (Lane B)
 
+**PR:** [#87](https://github.com/JoJoSwain/InTell/pull/87)  
+**Head:** `98a2d3b`  
 **Branch:** `b/story-logic-1`  
 **Base:** `origin/master` @ `c30de11` (#83 Chronicles cards already on master; `buildChroniclesData` switched to sticky helper here)
 
