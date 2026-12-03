@@ -13,7 +13,11 @@ async function fillFirstRevisionDayOnly(
   page: import("@playwright/test").Page,
   transcript: string,
 ) {
-  await expect(page.getByLabel("Story Contingency")).toBeVisible();
+  await expect(page.getByLabel("Original telling")).toBeVisible();
+  const telling = page.getByLabel("Telling title", { exact: true });
+  if (await telling.isVisible().catch(() => false)) {
+    await telling.fill("E2E original telling");
+  }
   await page.getByLabel("Include Day version").check();
   const dayAsset = page.getByLabel("Day narration asset");
   await dayAsset.selectOption({ index: 1 });
@@ -168,7 +172,7 @@ test.describe("M3d publish from scratch", () => {
     await page.getByRole("link", { name: "Add first revision" }).click();
     await expect(
       page.getByText(
-        "The first revision of a fragment is always a Story Contingency.",
+        "The first published version of a fragment. It becomes a Prior Telling after the first Story Contingency.",
       ),
     ).toBeVisible();
     await page.screenshot({
