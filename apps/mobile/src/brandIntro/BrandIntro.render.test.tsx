@@ -1,7 +1,7 @@
 import { Dimensions, Image, StyleSheet } from "react-native";
 import renderer, { act } from "react-test-renderer";
 import { BrandIntro } from "./BrandIntro";
-import { logoBoxLayout } from "./timeline";
+import { logoBoxLayout, startDotEndsAtS } from "./timeline";
 
 jest.mock("react-native-reanimated", () => {
   const React = require("react") as typeof import("react");
@@ -67,7 +67,9 @@ describe("BrandIntro logo Image sizing", () => {
   });
 
   afterEach(() => {
-    jest.runOnlyPendingTimers();
+    act(() => {
+      jest.runOnlyPendingTimers();
+    });
     jest.useRealTimers();
   });
 
@@ -87,6 +89,10 @@ describe("BrandIntro logo Image sizing", () => {
       tree = renderer.create(
         <BrandIntro reduceMotion={false} onDone={() => undefined} />,
       );
+    });
+    // Bursts (and their logo Images) mount only after the start-dot finishes.
+    act(() => {
+      jest.advanceTimersByTime(Math.round(startDotEndsAtS() * 1000));
     });
     assertLogoImagesSized(tree);
     act(() => {
