@@ -24,7 +24,8 @@ describe("playChroniclesMoment context-rate loading", () => {
         const rate = deps.engine.getContextSampleRate?.();
         expect(rate).toBe(48_000);
         // Mimic loadAtContextRate: always pass context rate as 3rd arg.
-        return deps.engine.load(sha, uri, rate);
+        const loaded = await deps.engine.load(sha, uri, rate);
+        return { handle: loaded, padded: false };
       },
     );
 
