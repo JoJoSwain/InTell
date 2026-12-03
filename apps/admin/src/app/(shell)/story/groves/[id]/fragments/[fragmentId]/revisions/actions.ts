@@ -15,6 +15,11 @@ import {
 } from "@/lib/server-action-result";
 import { parseCommaSeparatedInts } from "@/lib/sound/helpers";
 import { normalizeTimingMsList } from "@/lib/sound/validate";
+import {
+  parseEarlierOriginalTitle,
+  parseTellingTitle,
+  tellingTitleForInsert,
+} from "./telling-title";
 
 type TimeWindow = "day" | "night";
 type ChangeKind = "contingency" | "correction";
@@ -213,6 +218,8 @@ export async function createRevision(formData: FormData) {
   const changeNote =
     String(formData.get("change_note") ?? "").trim() || null;
   const changeTeaserEn = String(formData.get("change_teaser_en") ?? "").trim();
+  const tellingTitleRaw = String(formData.get("telling_title") ?? "");
+  const earlierTitleRaw = String(formData.get("earlier_telling_title") ?? "");
 
   if (!groveId || !fragmentId) {
     return serverActionError("grove and fragment required");
@@ -226,6 +233,49 @@ export async function createRevision(formData: FormData) {
       return serverActionError("change_kind required");
     }
     changeKind = changeKindRaw;
+  }
+
+  const titleParsed = tellingTitleForInsert({
+    changeKind,
+    isFirst,
+    tellingTitleRaw,
+  });
+  if (!titleParsed.ok) return serverActionError(titleParsed.error);
+
+  let earlierOriginalTitle: string | null = null;
+  if (!isFirst && changeKind === "contingency") {
+    const { data: contingencies, error: contErr } = await supabase
+      .from("fragment_revisions")
+      .select("id, revision_no, telling_title, change_kind")
+      .eq("fragment_id", fragmentId)
+      .eq("change_kind", "contingency")
+      .order("revision_no", { ascending: true });
+    if (contErr) return serverActionError(contErr.message);
+    const original = (contingencies ?? []).find((r) => Number(r.revision_no) === 1);
+    const laterContingencies = (contingencies ?? []).filter(
+      (r) => Number(r.revision_no) > 1,
+    );
+    const isFirstContingencyAfterOriginal = laterContingencies.length === 0;
+    const earlierParsed = parseEarlierOriginalTitle({
+      isFirstContingencyAfterOriginal,
+      originalTitle:
+        typeof original?.telling_title === "string"
+          ? original.telling_title
+          : null,
+      earlierTitleRaw,
+    });
+    if (!earlierParsed.ok) return serverActionError(earlierParsed.error);
+    earlierOriginalTitle = earlierParsed.value;
+    if (earlierOriginalTitle && original?.id) {
+      const { error: nameErr } = await supabase
+        .from("fragment_revisions")
+        .update({
+          telling_title: earlierOriginalTitle,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", original.id as string);
+      if (nameErr) return serverActionError(nameErr.message);
+    }
   }
 
   let day: ReturnType<typeof parseVersion>;
@@ -243,6 +293,7 @@ export async function createRevision(formData: FormData) {
   }
 
   // Do NOT send revision_no — DB trigger assigns it (M3d D2).
+  // Corrections leave telling_title null; titles are read from the epoch Contingency.
   const { data, error } = await supabase
     .from("fragment_revisions")
     .insert({
@@ -250,6 +301,7 @@ export async function createRevision(formData: FormData) {
       change_kind: changeKind,
       change_note: changeNote,
       change_teaser: asL10nOrEmpty(changeTeaserEn),
+      telling_title: titleParsed.value,
       status: "draft",
       created_by: userId,
     })
@@ -279,6 +331,7 @@ export async function updateRevision(formData: FormData) {
   const changeNote =
     String(formData.get("change_note") ?? "").trim() || null;
   const changeTeaserEn = String(formData.get("change_teaser_en") ?? "").trim();
+  const tellingTitleRaw = String(formData.get("telling_title") ?? "");
 
   if (!groveId || !fragmentId || !revisionId) {
     return serverActionError("grove, fragment and revision required");
@@ -286,7 +339,7 @@ export async function updateRevision(formData: FormData) {
 
   const { data: existing, error: loadErr } = await supabase
     .from("fragment_revisions")
-    .select("id, status, revision_no")
+    .select("id, status, revision_no, change_kind")
     .eq("id", revisionId)
     .maybeSingle();
   if (loadErr) return serverActionError(loadErr.message);
@@ -304,6 +357,13 @@ export async function updateRevision(formData: FormData) {
     }
     changeKind = changeKindRaw;
   }
+
+  const titleParsed = tellingTitleForInsert({
+    changeKind,
+    isFirst: isFirst || Number(existing.revision_no) === 1,
+    tellingTitleRaw,
+  });
+  if (!titleParsed.ok) return serverActionError(titleParsed.error);
 
   let day: ReturnType<typeof parseVersion>;
   let night: ReturnType<typeof parseVersion>;
@@ -325,12 +385,65 @@ export async function updateRevision(formData: FormData) {
       change_kind: changeKind,
       change_note: changeNote,
       change_teaser: asL10nOrEmpty(changeTeaserEn),
+      telling_title: titleParsed.value,
     })
     .eq("id", revisionId);
   if (error) return serverActionError(error.message);
 
   const synced = await syncVersions(supabase, revisionId, day, night);
   if (!synced.ok) return synced;
+
+  const base = revisionsBase(groveId, fragmentId);
+  revalidatePath(base);
+  revalidatePath(`${base}/${revisionId}`);
+  revalidatePath(`/story/groves/${groveId}`);
+  return { ok: true as const, href: saveHref(`${base}/${revisionId}`) };
+}
+
+/**
+ * Label-only fix on the Contingency / original that started an epoch.
+ * Does not create a revision or touch audio.
+ */
+export async function updateTellingTitle(formData: FormData) {
+  const auth = await requireRevisionWriter();
+  if (!auth.ok) return auth;
+  const { supabase } = auth;
+  const groveId = String(formData.get("grove_id") ?? "");
+  const fragmentId = String(formData.get("fragment_id") ?? "");
+  const revisionId = String(formData.get("revision_id") ?? "");
+  const tellingTitleRaw = String(formData.get("telling_title") ?? "");
+
+  if (!groveId || !fragmentId || !revisionId) {
+    return serverActionError("grove, fragment and revision required");
+  }
+
+  const { data: existing, error: loadErr } = await supabase
+    .from("fragment_revisions")
+    .select("id, status, change_kind, revision_no")
+    .eq("id", revisionId)
+    .eq("fragment_id", fragmentId)
+    .maybeSingle();
+  if (loadErr) return serverActionError(loadErr.message);
+  if (!existing) return serverActionError("revision not found");
+  if (existing.change_kind !== "contingency") {
+    return serverActionError(
+      "Telling title is edited on the Contingency that started the telling",
+    );
+  }
+
+  // Original (rev 1): optional. Later Contingency: required.
+  const isOriginal = Number(existing.revision_no) === 1;
+  const parsed = parseTellingTitle(tellingTitleRaw, { required: !isOriginal });
+  if (!parsed.ok) return serverActionError(parsed.error);
+
+  const { error } = await supabase
+    .from("fragment_revisions")
+    .update({
+      telling_title: parsed.value,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", revisionId);
+  if (error) return serverActionError(error.message);
 
   const base = revisionsBase(groveId, fragmentId);
   revalidatePath(base);

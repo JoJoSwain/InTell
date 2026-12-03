@@ -10,7 +10,7 @@ import {
 import { l10nEn } from "@/lib/geo";
 import { StatusBadge } from "@/components/status-badge";
 import { UnpublishButton } from "@/components/unpublish-button";
-import { RevisionForm } from "../revision-form";
+import { RevisionForm, TellingTitleEditForm } from "../revision-form";
 import { deleteDraftRevision } from "../actions";
 
 type Props = {
@@ -36,7 +36,9 @@ export default async function RevisionDetailPage({ params }: Props) {
 
   const { data: revision } = await supabase
     .from("fragment_revisions")
-    .select("id, revision_no, change_kind, status, change_note, change_teaser")
+    .select(
+      "id, revision_no, change_kind, status, change_note, change_teaser, telling_title",
+    )
     .eq("id", revisionId)
     .eq("fragment_id", fragmentId)
     .maybeSingle();
@@ -54,13 +56,45 @@ export default async function RevisionDetailPage({ params }: Props) {
     .select("id, title, kind, staging_path")
     .order("title");
 
+  // Epoch telling title always from the Contingency that started this epoch.
+  let epochTellingTitle: string | null =
+    typeof revision.telling_title === "string" && revision.telling_title.trim()
+      ? revision.telling_title.trim()
+      : null;
+  let epochStartId = revision.id as string;
+  let epochStartRevisionNo = Number(revision.revision_no);
+  if (revision.change_kind === "correction") {
+    const { data: contingencies } = await supabase
+      .from("fragment_revisions")
+      .select("id, revision_no, telling_title")
+      .eq("fragment_id", fragmentId)
+      .eq("change_kind", "contingency")
+      .lte("revision_no", Number(revision.revision_no))
+      .order("revision_no", { ascending: false })
+      .limit(1);
+    const start = contingencies?.[0];
+    if (start) {
+      epochStartId = start.id as string;
+      epochStartRevisionNo = Number(start.revision_no);
+      epochTellingTitle =
+        typeof start.telling_title === "string" && start.telling_title.trim()
+          ? start.telling_title.trim()
+          : null;
+    }
+  }
+
   const day = (versions ?? []).find((v) => v.time_window === "day");
   const night = (versions ?? []).find((v) => v.time_window === "night");
   const isDraft = revision.status === "draft";
   const canWrite = canWriteRevisions(staff.role) && isDraft;
   const canUnpublish = canPublishRelease(staff.role) && !isDraft;
+  const canEditTitle =
+    canWriteRevisions(staff.role) &&
+    !isDraft &&
+    revision.change_kind === "contingency";
   const title = l10nEn(fragment.title as Record<string, string>);
   const isFirst = Number(revision.revision_no) === 1;
+  const isOriginalEpoch = epochStartRevisionNo === 1;
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
@@ -79,6 +113,18 @@ export default async function RevisionDetailPage({ params }: Props) {
           </h1>
           <StatusBadge status={String(revision.status)} />
         </div>
+        {epochTellingTitle ? (
+          <p className="mt-2 text-sm text-muted-foreground">
+            Telling title: {epochTellingTitle}
+            {revision.change_kind === "correction"
+              ? " (from the Contingency that started this telling)"
+              : null}
+          </p>
+        ) : (
+          <p className="mt-2 text-sm text-muted-foreground">
+            Telling title: not set (listeners see the fragment title).
+          </p>
+        )}
       </div>
 
       <RevisionForm
@@ -98,6 +144,10 @@ export default async function RevisionDetailPage({ params }: Props) {
           change_kind: revision.change_kind as "contingency" | "correction",
           change_note: (revision.change_note as string) ?? "",
           change_teaser: l10nEn(revision.change_teaser),
+          telling_title:
+            revision.change_kind === "contingency"
+              ? (epochTellingTitle ?? "")
+              : "",
           status: String(revision.status),
           day: day
             ? {
@@ -127,6 +177,38 @@ export default async function RevisionDetailPage({ params }: Props) {
             : null,
         }}
       />
+
+      {canEditTitle ? (
+        <TellingTitleEditForm
+          groveId={groveId}
+          fragmentId={fragmentId}
+          revisionId={epochStartId}
+          initialTitle={epochTellingTitle ?? ""}
+          isOriginal={isOriginalEpoch}
+        />
+      ) : null}
+
+      {revision.change_kind === "correction" &&
+      canWriteRevisions(staff.role) &&
+      !isDraft ? (
+        <p className="text-sm text-muted-foreground">
+          To rename this telling, edit the Contingency that started it
+          {epochStartId !== revisionId ? (
+            <>
+              {" "}
+              (
+              <Link
+                href={`/story/groves/${groveId}/fragments/${fragmentId}/revisions/${epochStartId}`}
+                className="underline-offset-4 hover:underline"
+              >
+                Rev {epochStartRevisionNo}
+              </Link>
+              )
+            </>
+          ) : null}
+          .
+        </p>
+      ) : null}
 
       <div className="flex flex-wrap gap-3">
         {isDraft && canWriteRevisions(staff.role) ? (

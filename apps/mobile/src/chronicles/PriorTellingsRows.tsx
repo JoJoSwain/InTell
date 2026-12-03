@@ -2,10 +2,10 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { brandFont } from "../ui/fonts";
 import { strings } from "../ui/strings";
 import { DEEP_BLUE, MUTED } from "./geometry";
-import type { PriorTellingRow } from "./priorTellings";
+import type { PriorTellingGroup, PriorTellingRow } from "./priorTellings";
 
 type Props = {
-  rows: readonly PriorTellingRow[];
+  groups: readonly PriorTellingGroup[];
   /** Minimum 44 pt hit target. */
   rowHeight: number;
   markSize: number;
@@ -65,7 +65,8 @@ function a11yLabel(row: PriorTellingRow, blocked: boolean): string {
 }
 
 export function PriorTellingsRows(props: Props) {
-  if (props.rows.length === 0) return null;
+  const total = props.groups.reduce((n, g) => n + g.rows.length, 0);
+  if (total === 0) return null;
   const height = Math.max(44, props.rowHeight);
 
   return (
@@ -73,58 +74,70 @@ export function PriorTellingsRows(props: Props) {
       <Text style={styles.heading} maxFontSizeMultiplier={1.5}>
         {strings.priorTellings}
       </Text>
-      <View style={styles.list}>
-        {props.rows.map((row) => {
-          const blocked = props.audioBlocked;
-          const hint = blocked
-            ? strings.priorTellingsAvailableAfter
-            : fetchHint(row.fetchState);
-          const key = `${row.fragmentId}:${row.contingencyRevisionNo}:${row.timeWindow}`;
-          return (
-            <Pressable
-              key={key}
-              disabled={blocked}
-              onPress={() => {
-                if (blocked) return;
-                props.onPlay(row);
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={a11yLabel(row, blocked)}
-              accessibilityHint={hint}
-              accessibilityState={{ disabled: blocked }}
-              style={[
-                styles.row,
-                {
-                  minHeight: height,
-                  opacity: blocked ? 0.4 : 1,
-                },
-              ]}
-            >
-              <WindowMark timeWindow={row.timeWindow} size={props.markSize} />
-              <Text
-                style={styles.label}
-                numberOfLines={1}
-                maxFontSizeMultiplier={1.5}
-              >
-                {row.title}
-              </Text>
-              {row.fetchState === "downloading" ||
-              row.fetchState === "offline" ||
-              row.fetchState === "missing" ? (
-                <Text
-                  style={styles.fetch}
-                  accessible={false}
-                  maxFontSizeMultiplier={1.3}
+      {props.groups.map((group, gi) => (
+        <View
+          key={group.heading ?? `unheaded-${gi}`}
+          style={styles.group}
+        >
+          {group.heading ? (
+            <Text style={styles.groupHeading} maxFontSizeMultiplier={1.5}>
+              {group.heading}
+            </Text>
+          ) : null}
+          <View style={styles.list}>
+            {group.rows.map((row) => {
+              const blocked = props.audioBlocked;
+              const hint = blocked
+                ? strings.priorTellingsAvailableAfter
+                : fetchHint(row.fetchState);
+              const key = `${row.fragmentId}:${row.contingencyRevisionNo}:${row.timeWindow}`;
+              return (
+                <Pressable
+                  key={key}
+                  disabled={blocked}
+                  onPress={() => {
+                    if (blocked) return;
+                    props.onPlay(row);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={a11yLabel(row, blocked)}
+                  accessibilityHint={hint}
+                  accessibilityState={{ disabled: blocked }}
+                  style={[
+                    styles.row,
+                    {
+                      minHeight: height,
+                      opacity: blocked ? 0.4 : 1,
+                    },
+                  ]}
                 >
-                  {row.fetchState === "downloading"
-                    ? strings.priorTellingsDownloading
-                    : strings.priorTellingsOffline}
-                </Text>
-              ) : null}
-            </Pressable>
-          );
-        })}
-      </View>
+                  <WindowMark timeWindow={row.timeWindow} size={props.markSize} />
+                  <Text
+                    style={styles.label}
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1.5}
+                  >
+                    {row.title}
+                  </Text>
+                  {row.fetchState === "downloading" ||
+                  row.fetchState === "offline" ||
+                  row.fetchState === "missing" ? (
+                    <Text
+                      style={styles.fetch}
+                      accessible={false}
+                      maxFontSizeMultiplier={1.3}
+                    >
+                      {row.fetchState === "downloading"
+                        ? strings.priorTellingsDownloading
+                        : strings.priorTellingsOffline}
+                    </Text>
+                  ) : null}
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      ))}
     </View>
   );
 }
@@ -135,6 +148,13 @@ const styles = StyleSheet.create({
     fontFamily: brandFont,
     fontSize: 13,
     color: MUTED,
+  },
+  group: { gap: 2 },
+  groupHeading: {
+    fontFamily: brandFont,
+    fontSize: 13,
+    color: MUTED,
+    marginTop: 4,
   },
   list: { gap: 2 },
   row: {

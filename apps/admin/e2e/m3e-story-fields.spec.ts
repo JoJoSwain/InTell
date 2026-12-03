@@ -126,6 +126,11 @@ test.describe("M3e story fields", () => {
       timeout: 20_000,
     });
     await page.getByLabel("Story Contingency").check();
+    await page.getByLabel("Telling title", { exact: true }).fill("E2E telling");
+    const earlier = page.getByLabel("Earlier telling title");
+    if (await earlier.isVisible().catch(() => false)) {
+      await earlier.fill("E2E earlier telling");
+    }
     await page.getByLabel("Change teaser").fill(teaser);
     await page.getByLabel("Include Day version").check();
     await page.getByLabel("Include Night version").check();

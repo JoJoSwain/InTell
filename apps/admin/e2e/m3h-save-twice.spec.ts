@@ -689,6 +689,7 @@ test.describe("M3h save twice (no doubled text)", () => {
     const note = stamp("rev-note");
 
     await fillExact(page, "Change note", note);
+    await fillExact(page, "Telling title", stamp("rev-telling"));
     await fillExact(page, "Change teaser", teaser);
     await fillExact(page, "Day other-time hint", hint);
     await fillExact(page, "Day transcript", transcript);

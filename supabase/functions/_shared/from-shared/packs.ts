@@ -118,12 +118,19 @@ function makePackSchemas(mode: PackObjMode) {
               revisionNo: z.number().int().positive(),
               contingencyRevisionNo: z.number().int().positive(),
               retired: z.boolean(),
+              /** Writer Telling title for the Contingency that started this epoch. */
+              tellingTitle: z.string().trim().min(1).max(60).optional(),
+              /** Go-live of that Contingency's release (releases.published_at). */
+              publishedAt: z.string().datetime({ offset: true }).optional(),
               versions: z.array(
                 packObj(
                   {
                     lang: z.string().min(1),
                     timeWindow: TimeWindow,
-                    /** Fragment title at pack time (not changeTeaser). */
+                    /**
+                     * Fallback label: tellingTitle when set, else fragment title
+                     * at pack time (not changeTeaser).
+                     */
                     title: L10n,
                     assetSha: Sha256,
                     durationMs: z.number().int().positive(),

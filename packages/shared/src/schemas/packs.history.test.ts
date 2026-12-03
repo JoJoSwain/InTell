@@ -74,11 +74,13 @@ function minimalGrove(extra: Record<string, unknown> = {}) {
             revisionNo: 2,
             contingencyRevisionNo: 1,
             retired: false,
+            tellingTitle: "First light",
+            publishedAt: "2027-06-15T18:00:00.000Z",
             versions: [
               {
                 lang: "en",
                 timeWindow: "day" as const,
-                title: { en: "Beginning" },
+                title: { en: "First light" },
                 assetSha: "b".repeat(64),
                 durationMs: 1000,
                 bytes: 100,
@@ -128,11 +130,27 @@ describe("ADR 0015 pack history fields", () => {
     expect(parsed.revisions).toHaveLength(1);
     expect(parsed.revisions[0]?.revisionNo).toBe(3);
     expect(parsed.fragments[0]?.earlierRevisions).toHaveLength(1);
+    expect(parsed.fragments[0]?.earlierRevisions?.[0]?.tellingTitle).toBe(
+      "First light",
+    );
+    expect(parsed.fragments[0]?.earlierRevisions?.[0]?.publishedAt).toBe(
+      "2027-06-15T18:00:00.000Z",
+    );
     expect(parsed.fragments[0]?.earlierRevisions?.[0]?.versions[0]?.title).toEqual({
-      en: "Beginning",
+      en: "First light",
     });
     expect(parsed.historyAssets).toHaveLength(1);
     expect(parsed.fragments[0]?.characters[0]?.isPrimary).toBe(true);
+  });
+
+  it("tolerates earlierRevisions without tellingTitle or publishedAt", () => {
+    const raw = minimalGrove();
+    const earlier = raw.fragments[0]!.earlierRevisions![0]!;
+    delete (earlier as { tellingTitle?: string }).tellingTitle;
+    delete (earlier as { publishedAt?: string }).publishedAt;
+    const parsed = GrovePackDevice.parse(raw);
+    expect(parsed.fragments[0]?.earlierRevisions?.[0]?.tellingTitle).toBeUndefined();
+    expect(parsed.fragments[0]?.earlierRevisions?.[0]?.publishedAt).toBeUndefined();
   });
 
   it("device GrovePackDevice keeps known history fields and strips unknowns", () => {

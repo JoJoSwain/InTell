@@ -5,7 +5,12 @@ import {
   ServerActionSubmit,
 } from "@/components/server-action-form";
 import { BreathPointsField } from "@/components/sound/breath-points-field";
-import { createRevision, updateRevision } from "./actions";
+import {
+  createRevision,
+  updateRevision,
+  updateTellingTitle,
+} from "./actions";
+import { TELLING_TITLE_MAX } from "./telling-title";
 
 export type AudioOption = {
   id: string;
@@ -31,6 +36,7 @@ export type RevisionFormInitial = {
   change_kind?: "contingency" | "correction" | "";
   change_note?: string;
   change_teaser?: string;
+  telling_title?: string;
   status?: string;
   day?: VersionInitial | null;
   night?: VersionInitial | null;
@@ -181,6 +187,7 @@ export function RevisionForm({
   canWrite,
   audioAssets,
   initial,
+  needsEarlierTitle = false,
 }: {
   groveId: string;
   fragmentId: string;
@@ -188,6 +195,8 @@ export function RevisionForm({
   canWrite: boolean;
   audioAssets: AudioOption[];
   initial?: RevisionFormInitial;
+  /** First Contingency after original when original has no telling title. */
+  needsEarlierTitle?: boolean;
 }) {
   const readOnly =
     !canWrite || (initial?.status != null && initial.status !== "draft");
@@ -197,8 +206,8 @@ export function RevisionForm({
     : (initial?.change_kind ?? "");
   // Remount when server-provided field values change after save (R1 / save-twice).
   const remountKey = initial?.id
-    ? `rev:${initial.id}:${initial.change_teaser ?? ""}:${initial.day?.other_time_hint ?? ""}:${initial.night?.other_time_hint ?? ""}:${(initial.day?.breath_points_ms ?? []).join(",")}`
-    : `rev:new:${fragmentId}`;
+    ? `rev:${initial.id}:${initial.change_teaser ?? ""}:${initial.telling_title ?? ""}:${initial.day?.other_time_hint ?? ""}:${initial.night?.other_time_hint ?? ""}:${(initial.day?.breath_points_ms ?? []).join(",")}`
+    : `rev:new:${fragmentId}:${needsEarlierTitle ? "earlier" : ""}`;
   const stagingByAssetId: Record<string, string> = {};
   for (const a of audioAssets) {
     if (a.staging_path) stagingByAssetId[a.id] = a.staging_path;
@@ -224,12 +233,13 @@ export function RevisionForm({
             <input type="hidden" name="change_kind" value="contingency" />
             <p
               className="inline-flex items-center rounded-md bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary"
-              aria-label="Story Contingency"
+              aria-label="Original telling"
             >
-              Story Contingency
+              Original telling
             </p>
             <p className="text-sm text-textMuted">
-              The first revision of a fragment is always a Story Contingency.
+              The first published version of a fragment. It becomes a Prior
+              Telling after the first Story Contingency.
             </p>
           </>
         ) : (
@@ -240,7 +250,7 @@ export function RevisionForm({
                 name="change_kind"
                 value="contingency"
                 required
-                defaultChecked={changeKind === "contingency"}
+                defaultChecked={changeKind === "contingency" || changeKind === ""}
                 disabled={readOnly}
                 aria-label="Story Contingency"
               />
@@ -273,6 +283,49 @@ export function RevisionForm({
           className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
         />
       </label>
+
+      {/* Telling title: original optional; Contingency required (server); Correction ignored. */}
+      {isFirst || initial?.change_kind !== "correction" ? (
+        <label className="block text-sm">
+          <span className="text-textMuted">
+            Telling title{isFirst ? " (optional)" : ""}
+          </span>
+          <input
+            type="text"
+            name="telling_title"
+            maxLength={TELLING_TITLE_MAX}
+            defaultValue={initial?.telling_title ?? ""}
+            disabled={readOnly}
+            aria-label="Telling title"
+            className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
+          />
+          <span className="mt-1 block text-xs text-textMuted">
+            Listeners see this in Prior Tellings.
+            {!isFirst
+              ? " Required for Story Contingency; leave blank for Story Correction."
+              : null}
+          </span>
+        </label>
+      ) : null}
+
+      {!isFirst && needsEarlierTitle ? (
+        <label className="block text-sm">
+          <span className="text-textMuted">Earlier telling title</span>
+          <input
+            type="text"
+            name="earlier_telling_title"
+            maxLength={TELLING_TITLE_MAX}
+            disabled={readOnly}
+            aria-label="Earlier telling title"
+            className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
+          />
+          <span className="mt-1 block text-xs text-textMuted">
+            Name the earlier telling — listeners see it in Prior Tellings.
+            Required when creating the first Story Contingency if the original
+            has no title.
+          </span>
+        </label>
+      ) : null}
 
       {!isFirst ? (
         <label className="block text-sm">
@@ -321,9 +374,58 @@ export function RevisionForm({
         <p className="text-sm text-textMuted">
           {initial?.status === "draft"
             ? "View only."
-            : "Published revisions are immutable. Create a new revision to change content."}
+            : "Published audio and text are fixed. Create a new revision to change content. Telling title can still be fixed below when this row started the telling."}
         </p>
       )}
+    </ServerActionForm>
+  );
+}
+
+/** Label-only edit on the Contingency / original that started an epoch. */
+export function TellingTitleEditForm({
+  groveId,
+  fragmentId,
+  revisionId,
+  initialTitle,
+  isOriginal,
+}: {
+  groveId: string;
+  fragmentId: string;
+  revisionId: string;
+  initialTitle: string;
+  isOriginal: boolean;
+}) {
+  return (
+    <ServerActionForm
+      formKey={`telling:${revisionId}:${initialTitle}`}
+      action={updateTellingTitle}
+      className="space-y-3 rounded-md border border-border p-4"
+    >
+      <input type="hidden" name="grove_id" value={groveId} />
+      <input type="hidden" name="fragment_id" value={fragmentId} />
+      <input type="hidden" name="revision_id" value={revisionId} />
+      <p className="text-sm font-medium">Telling title</p>
+      <label className="block text-sm">
+        <span className="text-textMuted">
+          {isOriginal ? "Original telling title (optional)" : "Telling title"}
+        </span>
+        <input
+          type="text"
+          name="telling_title"
+          maxLength={TELLING_TITLE_MAX}
+          defaultValue={initialTitle}
+          required={!isOriginal}
+          aria-label="Telling title"
+          className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
+        />
+        <span className="mt-1 block text-xs text-textMuted">
+          Listeners see this in Prior Tellings. Takes effect on the next pack
+          publish. Does not create a new version or change audio.
+        </span>
+      </label>
+      <ServerActionSubmit aria-label="Save telling title">
+        Save telling title
+      </ServerActionSubmit>
     </ServerActionForm>
   );
 }

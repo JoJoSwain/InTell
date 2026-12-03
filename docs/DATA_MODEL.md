@@ -238,11 +238,13 @@ create table fragment_revisions (
   change_note text,                                -- internal: why this revision exists
   change_teaser jsonb not null default '{}',       -- L10n, public: shown when a listener taps a fragment pulsing after this
                                                    -- contingency (ADR 0005 §3); required for contingencies after revision 1
+  telling_title text,                              -- Prior Tellings label for the Contingency/original that starts an epoch
+                                                   -- (1–60 trimmed when set; null on Corrections; no backfill)
   created_by uuid references auth.users(id),
   …ts, unique (fragment_id, revision_no),
   check (revision_no > 1 or change_kind = 'contingency')
 );
--- A published revision is immutable; any change is a new revision.
+-- A published revision is immutable except label-only edits to telling_title; any other change is a new revision.
 
 create table revision_versions (
   id uuid pk, revision_id uuid not null references fragment_revisions(id) on delete cascade,
@@ -673,7 +675,7 @@ Retired by ADR 0008 / SOUND-V2 Part 2: `RESOLVE_MISSING`, `RESOLVE_DURATION`, `G
   historyAssets?: [{ sha, ext, bytes, kind }]   // ADR 0015 / 0012: earlier Contingency narration; set planner fetches later
 }
 ```
-**`earlierRevisions` (ADR 0015):** on each fragment, optional `[{ revisionNo, contingencyRevisionNo, retired, versions: [{ lang, timeWindow, title /* fragment title at pack time — not changeTeaser */, assetSha, durationMs, bytes, transcript, vtt? }] }]` — one entry per earlier Contingency epoch (newest Correction of that epoch), newest earlier first. Retired fragments/revisions may remain. Device parsers strip unknown keys; story playback reads **only** `revisions[]`.
+**`earlierRevisions` (ADR 0015):** on each fragment, optional `[{ revisionNo, contingencyRevisionNo, retired, tellingTitle?, publishedAt?, versions: [{ lang, timeWindow, title /* tellingTitle or fragment title — not changeTeaser */, assetSha, durationMs, bytes, transcript, vtt? }] }]` — one entry per earlier Contingency epoch (newest Correction of that epoch), newest earlier first. `tellingTitle` / `publishedAt` come from the Contingency that started the epoch (`releases.published_at` via that row’s `release_id`). Retired fragments/revisions may remain. Device parsers strip unknown keys; story playback reads **only** `revisions[]`.
 
 Fragments also optionally carry `beaconAssetSha?`, `resolveAssetSha?`, `teaserLockedAssetSha?`. Grove may carry `depthBloomTextureM?` (default 15 when omitted on device).
 

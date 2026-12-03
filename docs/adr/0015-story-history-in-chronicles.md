@@ -81,6 +81,14 @@ Once a fragment’s **current** version is completed on site (Decision 2), the p
 - **Shared logic:** pure helpers for “history unlocked for fragment?”, ordered Earlier rows, and pin-set of asset shas for eviction—unit-tested; no coordinates in telemetry.
 - **Docs PR (later):** land this ADR in `docs/adr/`, amend CHRONICLES_SPEC and DATA_MODEL; coordinate with ADR 0014.
 
+### Telling titles and grouping (2026-12-03)
+
+Writers name each **telling**. The title lives on the `fragment_revisions` row that **starts** the epoch: the original first version (`revision_no = 1`) or a later Story Contingency. Corrections leave `telling_title` null and always inherit the epoch-start title. Listeners never see revision numbers.
+
+- **Admin:** original telling title is optional; every later Contingency requires a title. When creating the first Contingency after an untitled original, the form also requires naming that earlier telling (both saved in one action). Published Contingency / original rows allow a **label-only** edit of `telling_title` (no new revision, no audio change); it ships on the next pack publish.
+- **Packs:** each `earlierRevisions[]` entry may carry optional `tellingTitle` (1–60) and `publishedAt` (ISO go-live from that Contingency’s `releases.published_at` via `release_id`). Version `title` remains a fallback (telling title when set, else fragment title). Old packs without the keys still load.
+- **Phone (Prior Tellings):** row label = `tellingTitle`, else version / fragment title. Rows group under locale month-year headings from `publishedAt` (newest group first; Day before Night within a telling). Missing `publishedAt` → last group with no heading (no “Unknown”).
+
 ### Lane B (mobile)
 - **Chronicles UI:** Earlier moment rows on the primary character’s full-detail card (“Earlier: …”), reverse order; a11y labels; sun/moon only where a history row is itself a time window (or one row per window—Still open).
 - **Downloads:** after current completion, enqueue earlier-version assets via ADR 0012 set planner; pin while met card references them; respect budget.
@@ -94,10 +102,9 @@ Keeping only the current epoch in Chronicles after Contingency (ADR 0004 §16 as
 
 ## Still open (engineering)
 
-- Exact Earlier row copy, typography, and whether Day/Night are one row with marks or two rows.
-- Whether history titles use `change_teaser`, a new short field, or the fragment title + epoch label.
-- Pack schema bump vs additive optional keys (device parsers already strip unknown keys on region chronicles).
+- Exact Earlier row typography (Lane D visuals). Day/Night are separate rows with sun/moon marks (Prior Tellings).
 - Behaviour when primary is set but the character is not carded / not meetable.
 - UX while earlier audio is still downloading.
 - How many earlier Contingency epochs to keep in packs (product soft cap vs all of them).
 - Analytics event shape for history plays (staff-only; no free text / audio).
+- Writers’ guide wording for Telling titles (Lane C local folder / docs PR — not in this repo yet).

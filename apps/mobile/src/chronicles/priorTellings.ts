@@ -17,10 +17,19 @@ export type PriorTellingRow = {
   groveId: string;
   contingencyRevisionNo: number;
   timeWindow: "day" | "night";
+  /** Visible label — never a revision number. */
   title: string;
+  /** Go-live of the Contingency that started this telling, if known. */
+  publishedAt: string | null;
   assetSha: string;
   fetchState: HistoryFetchState;
   markFilled: true;
+};
+
+export type PriorTellingGroup = {
+  /** Locale month-year, or null for the unheaded (missing publishedAt) group. */
+  heading: string | null;
+  rows: PriorTellingRow[];
 };
 
 export type PriorTellingCompletion = {
@@ -40,6 +49,8 @@ type EarlierRevision = {
   revisionNo: number;
   contingencyRevisionNo: number;
   retired: boolean;
+  tellingTitle?: string;
+  publishedAt?: string;
   versions: EarlierVersion[];
 };
 
@@ -78,6 +89,98 @@ function resolveFetchState(
   if (override) return override;
   if (assetUriBySha.has(sha)) return "ready";
   return "missing";
+}
+
+function rowLabel(
+  rev: EarlierRevision,
+  version: EarlierVersion,
+  lang: string,
+): string {
+  const fromTelling =
+    typeof rev.tellingTitle === "string" ? rev.tellingTitle.trim() : "";
+  if (fromTelling) return fromTelling;
+  return pickL10n(version.title, lang) ?? "Telling";
+}
+
+/** Year-month key for grouping; null publishedAt → null key (unheaded). */
+export function priorTellingMonthKey(publishedAt: string | null): string | null {
+  if (!publishedAt) return null;
+  const d = new Date(publishedAt);
+  if (Number.isNaN(d.getTime())) return null;
+  const y = d.getUTCFullYear();
+  const m = d.getUTCMonth(); // 0–11
+  return `${y}-${String(m + 1).padStart(2, "0")}`;
+}
+
+export function formatPriorTellingMonthHeading(
+  publishedAt: string,
+  locale: string,
+): string {
+  const d = new Date(publishedAt);
+  return new Intl.DateTimeFormat(locale, {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(d);
+}
+
+/**
+ * Group rows under month-year headings (newest group first).
+ * Missing publishedAt → last group with heading null (no "Unknown").
+ * Within a group: newer telling first; Day before Night for the same telling.
+ */
+export function groupPriorTellings(
+  rows: readonly PriorTellingRow[],
+  locale = "en",
+): PriorTellingGroup[] {
+  const buckets = new Map<
+    string,
+    { key: string | null; sortMs: number; rows: PriorTellingRow[]; sampleAt: string | null }
+  >();
+
+  for (const row of rows) {
+    const key = priorTellingMonthKey(row.publishedAt);
+    const mapKey = key ?? "__none__";
+    const ms = row.publishedAt ? Date.parse(row.publishedAt) : Number.NEGATIVE_INFINITY;
+    let bucket = buckets.get(mapKey);
+    if (!bucket) {
+      bucket = {
+        key,
+        sortMs: ms,
+        rows: [],
+        sampleAt: row.publishedAt,
+      };
+      buckets.set(mapKey, bucket);
+    } else if (ms > bucket.sortMs) {
+      bucket.sortMs = ms;
+      bucket.sampleAt = row.publishedAt;
+    }
+    bucket.rows.push(row);
+  }
+
+  const groups = [...buckets.values()].sort((a, b) => {
+    if (a.key == null && b.key != null) return 1;
+    if (a.key != null && b.key == null) return -1;
+    return b.sortMs - a.sortMs;
+  });
+
+  return groups.map((g) => {
+    const sorted = [...g.rows].sort((a, b) => {
+      const aMs = a.publishedAt ? Date.parse(a.publishedAt) : 0;
+      const bMs = b.publishedAt ? Date.parse(b.publishedAt) : 0;
+      if (aMs !== bMs) return bMs - aMs;
+      if (a.contingencyRevisionNo !== b.contingencyRevisionNo) {
+        return b.contingencyRevisionNo - a.contingencyRevisionNo;
+      }
+      if (a.timeWindow === b.timeWindow) return 0;
+      return a.timeWindow === "day" ? -1 : 1;
+    });
+    const heading =
+      g.key != null && g.sampleAt
+        ? formatPriorTellingMonthHeading(g.sampleAt, locale)
+        : null;
+    return { heading, rows: sorted };
+  });
 }
 
 /**
@@ -127,10 +230,13 @@ export function buildPriorTellings(input: {
         continue;
       }
 
-      // Pack already ships newest-earlier-first.
       for (const rev of earlier) {
         const day = rev.versions.find((v) => v.timeWindow === "day");
         const night = rev.versions.find((v) => v.timeWindow === "night");
+        const publishedAt =
+          typeof rev.publishedAt === "string" && rev.publishedAt
+            ? rev.publishedAt
+            : null;
         for (const version of [day, night]) {
           if (!version) continue;
           rows.push({
@@ -139,7 +245,8 @@ export function buildPriorTellings(input: {
             groveId: grove.grove.id,
             contingencyRevisionNo: rev.contingencyRevisionNo,
             timeWindow: version.timeWindow,
-            title: pickL10n(version.title, lang) ?? "Telling",
+            title: rowLabel(rev, version, lang),
+            publishedAt,
             assetSha: version.assetSha,
             fetchState: resolveFetchState(
               version.assetSha,
