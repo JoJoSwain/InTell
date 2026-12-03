@@ -301,7 +301,11 @@ export async function assembleRegionPackObject(
     storyOrder: number;
     status: string;
     teaser: Record<string, string>;
-    characters: { characterId: string; introduces: boolean }[];
+    characters: {
+      characterId: string;
+      introduces: boolean;
+      isPrimary?: boolean;
+    }[];
   };
   const fragById = new Map<string, FragInfo>();
   for (const row of fragSnapRows ?? []) {
@@ -316,6 +320,7 @@ export async function assembleRegionPackObject(
       characters: f.characters.map((c) => ({
         characterId: c.characterId,
         introduces: c.introduces,
+        ...(c.isPrimary === true ? { isPrimary: true } : {}),
       })),
     });
   }
