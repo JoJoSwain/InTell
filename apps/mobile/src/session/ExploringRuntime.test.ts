@@ -219,6 +219,7 @@ function buildPacked(overrides?: {
     markers: { "marker-hash-phys": "phys" },
     completions: [],
     unlocks: [],
+    reveals: [],
     timeWindow: "day",
     lang: "en",
     settings: {

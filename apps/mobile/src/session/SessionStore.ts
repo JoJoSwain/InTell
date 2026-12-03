@@ -17,6 +17,8 @@ export type OverlayModel = {
   fragmentId: string;
   /** Focus-denied hint (M6 F2); shown while paused. */
   busyHint?: string;
+  /** Transient: paused or outside the fragment circle mid-story (ADR 0014). */
+  leavingEarlyHint?: string;
 } | null;
 
 type SessionStoreState = {

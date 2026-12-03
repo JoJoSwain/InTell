@@ -5,11 +5,13 @@ import { AppState, type AppStateStatus } from "react-native";
 import * as Haptics from "expo-haptics";
 import { randomUUID } from "expo-crypto";
 import {
+  ACCESSIBLE_RADIUS_M,
   backSkipMs,
   computedPlayedMs,
   currentTimeWindow,
   directorStep,
   distanceInsideMeters,
+  distanceMeters,
   emptyTargetMix,
   foundationWobbleAllowed,
   foundationWobbleKick,
@@ -27,6 +29,7 @@ import {
   type SessionState,
   type StoryState,
   type TimeWindow,
+  revealsToWrite,
   unlockedFragmentIds,
 } from "@intell/shared";
 import type { SqlDriver } from "../db/driver";
@@ -37,8 +40,10 @@ import {
   listAssets,
   listCompletions,
   listPacks,
+  listReveals,
   listUnlocks,
   setKv,
+  upsertReveal,
 } from "../db/repos";
 import type { LocationService } from "../location/LocationService";
 import { applyDirectorCommands } from "../audio/director/applyDirectorCommands";
@@ -76,7 +81,7 @@ import {
   type ExploringSettings,
 } from "./settingsKeys";
 import { buildPackedSession, type PackedSession } from "./sessionWorld";
-import { useSessionStore } from "./SessionStore";
+import { useSessionStore, type OverlayModel } from "./SessionStore";
 import { hashMarkerCode } from "./markerCode";
 import type { ExploringEngine } from "./enginePort";
 import { strings } from "../ui/strings";
@@ -805,15 +810,35 @@ export class ExploringRuntime {
     const unlocks = (await listUnlocks(this.deps.db)).map((row) => ({
       fragmentId: row.fragment_id,
     }));
+    let reveals = (await listReveals(this.deps.db)).map((row) => ({
+      fragmentId: row.fragment_id,
+    }));
 
     if (this.deps.packedForTest) {
       const base = this.deps.packedForTest;
+      const backfill = revealsToWrite(
+        base.world.fragments,
+        base.world.externalPrerequisites,
+        completions,
+        unlocks,
+        reveals,
+      );
+      if (backfill.length > 0) {
+        const now = new Date().toISOString();
+        for (const fragmentId of backfill) {
+          await upsertReveal(this.deps.db, fragmentId, now);
+        }
+        reveals = (await listReveals(this.deps.db)).map((row) => ({
+          fragmentId: row.fragment_id,
+        }));
+      }
       this.packed = {
         ...base,
         world: {
           ...base.world,
           completions,
           unlocks,
+          reveals,
           settings: {
             accessibleTrigger: this.settings.accessibleTrigger,
             locationAvailable: this.settings.locationAvailable,
@@ -836,13 +861,40 @@ export class ExploringRuntime {
             ? `file://${u}`
             : `file:///${u}`;
     }
-    this.packed = buildPackedSession({
+    // Provisional pack so we can backfill sticky reveals from live unlock/reveal math.
+    let packed = buildPackedSession({
       packs,
       completions,
       unlocks,
+      reveals,
       settings: this.settings,
       assetUris,
     });
+    const backfill = revealsToWrite(
+      packed.world.fragments,
+      packed.world.externalPrerequisites,
+      completions,
+      unlocks,
+      reveals,
+    );
+    if (backfill.length > 0) {
+      const now = new Date().toISOString();
+      for (const fragmentId of backfill) {
+        await upsertReveal(this.deps.db, fragmentId, now);
+      }
+      reveals = (await listReveals(this.deps.db)).map((row) => ({
+        fragmentId: row.fragment_id,
+      }));
+      packed = buildPackedSession({
+        packs,
+        completions,
+        unlocks,
+        reveals,
+        settings: this.settings,
+        assetUris,
+      });
+    }
+    this.packed = packed;
   }
 
   async scanCode(code: string): Promise<void> {
@@ -889,10 +941,14 @@ export class ExploringRuntime {
       return;
     }
     const wantPause = !overlay.paused;
-    useSessionStore.getState().setOverlay({
+    const nextOverlay: NonNullable<OverlayModel> = {
       ...overlay,
       paused: wantPause,
       busyHint: wantPause ? overlay.busyHint : undefined,
+    };
+    useSessionStore.getState().setOverlay({
+      ...nextOverlay,
+      leavingEarlyHint: this.leavingEarlyHintFor(nextOverlay),
     });
     if (wantPause) {
       pushAudioBreadcrumb("togglePause:pause");
@@ -917,7 +973,11 @@ export class ExploringRuntime {
     // Re-assert after a queued resumeNow may have cleared optimistic paused.
     const overlay = useSessionStore.getState().overlay;
     if (overlay) {
-      useSessionStore.getState().setOverlay({ ...overlay, paused: true });
+      const next = { ...overlay, paused: true };
+      useSessionStore.getState().setOverlay({
+        ...next,
+        leavingEarlyHint: this.leavingEarlyHintFor(next),
+      });
     }
   }
 
@@ -968,10 +1028,10 @@ export class ExploringRuntime {
     this.pauseOwner = null;
     const after = useSessionStore.getState().overlay;
     if (after) {
+      const next = { ...after, paused: false, busyHint: undefined };
       useSessionStore.getState().setOverlay({
-        ...after,
-        paused: false,
-        busyHint: undefined,
+        ...next,
+        leavingEarlyHint: this.leavingEarlyHintFor(next),
       });
     }
   }
@@ -1163,6 +1223,7 @@ export class ExploringRuntime {
         const acc = Math.round(event.accuracyM);
         pushAudioBreadcrumb(`fix acc=${acc}`);
       }
+      this.refreshLeavingEarlyHint();
     }
 
     // C1: start silent session clock when we become exploring
@@ -1266,7 +1327,10 @@ export class ExploringRuntime {
 
     if (
       result.effects.some(
-        (e) => e.type === "recordCompletion" || e.type === "writeUnlocks",
+        (e) =>
+          e.type === "recordCompletion" ||
+          e.type === "writeUnlocks" ||
+          e.type === "writeReveals",
       )
     ) {
       await this.reloadPacksNow();
@@ -1316,6 +1380,37 @@ export class ExploringRuntime {
       this.session.phase === "exploring" &&
       this.session.playing?.fragmentId === fragmentId
     );
+  }
+
+  /** ADR 0014: show leave-early copy while paused or outside the circle. */
+  private leavingEarlyHintFor(
+    overlay: NonNullable<OverlayModel>,
+  ): string | undefined {
+    if (overlay.paused) return strings.leavingEarlyHint;
+    const f = this.packed?.world.fragments.find(
+      (frag) => frag.id === overlay.fragmentId,
+    );
+    const last =
+      this.session.recentFixes[this.session.recentFixes.length - 1];
+    if (!f || !last || f.visibility === "physical") return undefined;
+    if (f.radiusM === undefined) return undefined;
+    const r = this.packed!.world.settings.accessibleTrigger
+      ? Math.max(f.radiusM, ACCESSIBLE_RADIUS_M)
+      : f.radiusM;
+    const outside =
+      distanceMeters({ lat: last.lat, lng: last.lng }, f) > r;
+    return outside ? strings.leavingEarlyHint : undefined;
+  }
+
+  private refreshLeavingEarlyHint(): void {
+    const overlay = useSessionStore.getState().overlay;
+    if (!overlay) return;
+    const hint = this.leavingEarlyHintFor(overlay);
+    if (overlay.leavingEarlyHint === hint) return;
+    useSessionStore.getState().setOverlay({
+      ...overlay,
+      leavingEarlyHint: hint,
+    });
   }
 
   private async abandonPlay(
@@ -1780,9 +1875,13 @@ export class ExploringRuntime {
     }
     const overlay = useSessionStore.getState().overlay;
     if (overlay && p.durationMs > 0) {
-      useSessionStore.getState().setOverlay({
+      const next = {
         ...overlay,
         progress: Math.min(1, p.positionMs / p.durationMs),
+      };
+      useSessionStore.getState().setOverlay({
+        ...next,
+        leavingEarlyHint: this.leavingEarlyHintFor(next),
       });
     }
   }

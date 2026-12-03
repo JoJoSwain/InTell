@@ -18,6 +18,8 @@ import {
   listCompletions,
   listMetCharacters,
   listPacks,
+  listReveals,
+  listUnlocks,
   markCharacterSeen,
 } from "../db/repos";
 import { useExploringRuntime } from "../session/ExploringProvider";
@@ -85,10 +87,12 @@ export function ChroniclesScreen(props: Props) {
 
   const reload = useCallback(async () => {
     const { db } = await dataLayer();
-    const [packs, met, completions, assets] = await Promise.all([
+    const [packs, met, completions, unlocks, reveals, assets] = await Promise.all([
       listPacks(db),
       listMetCharacters(db),
       listCompletions(db),
+      listUnlocks(db),
+      listReveals(db),
       listAssets(db),
     ]);
     const assetUriBySha = new Map(assets.map((a) => [a.sha, a.local_uri]));
@@ -97,6 +101,8 @@ export function ChroniclesScreen(props: Props) {
         packs,
         met,
         completions,
+        unlocks,
+        reveals,
         assetUriBySha,
         dev: props.dev,
       }),

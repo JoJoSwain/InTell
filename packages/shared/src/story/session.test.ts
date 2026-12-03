@@ -73,6 +73,7 @@ function world(overrides: Partial<SessionWorld> = {}): SessionWorld {
     markers: {},
     completions: [],
     unlocks: [],
+    reveals: [],
     timeWindow: "day",
     lang: "en",
     settings: {
@@ -511,6 +512,15 @@ describe("eligibility table", () => {
       expectPlay: false,
     },
     {
+      name: "Day done → Night first listen still plays (ADR 0014)",
+      fragment: {},
+      completions: [
+        { fragmentId: "f1", revisionNo: 1, timeWindow: "day", onSite: true },
+      ],
+      timeWindow: "night" as const,
+      expectPlay: true,
+    },
+    {
       name: "changed (older contingency)",
       fragment: { contingencyRevisionNo: 3 },
       completions: [
@@ -730,6 +740,7 @@ describe("natural end effect order", () => {
     expect(types).toEqual([
       "recordCompletion",
       "writeUnlocks",
+      "writeReveals",
       "metCharacters",
       "analytics",
       "analytics",

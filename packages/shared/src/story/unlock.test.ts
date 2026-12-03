@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   chronicleReplay,
+  completedEpochForWindow,
+  effectiveRevealedIds,
   isRevealed,
   isUnlocked,
   markerState,
   memberSatisfied,
   pickVersion,
   revealedFragmentIds,
+  revealsToWrite,
   unlockedFragmentIds,
   unlocksToWrite,
   type CompletionRow,
@@ -91,10 +94,10 @@ describe("memberSatisfied", () => {
     ).toBe(false);
   });
 
-  it("counts an off-site completion toward the group", () => {
+  it("rejects an off-site completion for the group (ADR 0014)", () => {
     expect(
       memberSatisfied("needed", [needed], [], [completion("needed", 3, "day", false)]),
-    ).toBe(true);
+    ).toBe(false);
   });
 });
 
@@ -265,6 +268,35 @@ describe("markerState", () => {
     ).toEqual({ opacity: 1, playableNow: false, pulse: "none", hidden: false });
   });
 
+  it("Day done leaves Night first listen playable (ADR 0014)", () => {
+    const frag = fragment();
+    expect(
+      markerState({
+        ...base,
+        fragment: frag,
+        fragments: [frag],
+        completions: [completion("frag-a", 1, "day")],
+        timeWindow: "night",
+      }),
+    ).toMatchObject({ opacity: 1, playableNow: true, pulse: "tier" });
+    expect(completedEpochForWindow(frag, [completion("frag-a", 1, "day")], "night")).toBe(
+      false,
+    );
+  });
+
+  it("Night done leaves Day first listen playable (ADR 0014)", () => {
+    const frag = fragment();
+    expect(
+      markerState({
+        ...base,
+        fragment: frag,
+        fragments: [frag],
+        completions: [completion("frag-a", 1, "night")],
+        timeWindow: "day",
+      }),
+    ).toMatchObject({ playableNow: true, pulse: "tier" });
+  });
+
   it("pulses changed only while playable, and tier while unexplored", () => {
     const frag = fragment({ contingencyRevisionNo: 3 });
     expect(
@@ -335,5 +367,41 @@ describe("chronicleReplay", () => {
     expect(chronicleReplay(frag, rows, "day")).toBe(true);
     expect(chronicleReplay(frag, rows, "night")).toBe(false);
     expect(chronicleReplay(frag, [completion("frag-a", 2, "day")], "day")).toBe(false);
+  });
+});
+
+describe("effectiveRevealedIds sticky (ADR 0014)", () => {
+  const root = fragment({ id: "root", tier: "root", requires: [] });
+  const branch = fragment({ id: "branch", tier: "branch", requires: [["root"]] });
+
+  it("keeps a stored reveal after a parent Contingency hides live reveal", () => {
+    const resetRoot = fragment({
+      id: "root",
+      tier: "root",
+      contingencyRevisionNo: 3,
+    });
+    const child = fragment({ id: "branch", tier: "branch", requires: [["root"]] });
+    const stored = [{ fragmentId: "branch" }];
+    const done = [completion("root", 1)]; // old epoch — live isRevealed false
+    expect(isRevealed(child, [resetRoot, child], [], done)).toBe(false);
+    expect(
+      [...effectiveRevealedIds({
+        fragments: [resetRoot, child],
+        external: [],
+        completions: done,
+        unlocks: [{ fragmentId: "branch" }],
+        storedReveals: stored,
+      })].sort(),
+    ).toEqual(["branch", "root"]);
+  });
+
+  it("revealsToWrite includes unlocked and live-revealed ids not yet stored", () => {
+    const done = [completion("root", 1)];
+    expect(
+      revealsToWrite([root, branch], [], done, [], []),
+    ).toEqual(["root", "branch"]);
+    expect(
+      revealsToWrite([root, branch], [], done, [], [{ fragmentId: "root" }]),
+    ).toEqual(["branch"]);
   });
 });

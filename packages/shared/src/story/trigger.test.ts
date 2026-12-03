@@ -155,13 +155,19 @@ describe("chooseTrigger", () => {
     return { fragment: fragment({ id, tier }), distanceM, via: "proximity" };
   }
 
-  it("prefers Root, then the nearer fragment, then the lower id", () => {
+  it("prefers Root, then Branch, then Leaf, then nearer, then lower id", () => {
     expect(
       chooseTrigger([
         candidate("leaf", "leaf", 1),
         candidate("root", "root", 30),
       ])?.fragment.id,
     ).toBe("root");
+    expect(
+      chooseTrigger([
+        candidate("leaf", "leaf", 1),
+        candidate("branch", "branch", 30),
+      ])?.fragment.id,
+    ).toBe("branch");
     expect(
       chooseTrigger([
         candidate("far", "leaf", 8),

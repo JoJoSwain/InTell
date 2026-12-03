@@ -19,10 +19,13 @@ On the first home grove walk Jordan asked for the map to follow the story chain,
 ### Addendum (WALK-HOME-FIXES-2, 2026-12-02)
 9. **Music / session containment ≠ map outline.** The map still draws the union of **revealed** fragment circles only (decisions 1–2). Music cues and exploring containment use the **convex hull of all pack fragment buffer circles** (computed on device once per pack version; not stored in the pack). A 15 s grace outside that hull postpones the music fade-out (~6 s). Re-entering during grace cancels the fade with no audible change. Overlapping-grove hysteresis still applies against this hull.
 
+### Addendum (STORY-LOGIC-1 / ADR 0014, 2026-12-02)
+10. **Sticky reveal.** Once revealed on a device, a fragment stays revealed across Contingencies. Live derivation (decisions 1–3) still runs; the device also stores sticky `reveals` rows. Effective reveal = stored ∪ unlocked ∪ live. See ADR 0014.
+
 ## Consequences
-- Map code (Lane B): reveal state derived from completions + prerequisites (pure shared function, tested); markers and boundary drawn from revealed fragments; the locked-cue trigger checks revealed.
-- No pack or schema change; no admin change. Reveal state is derived, not stored. Music hull is derived on device from fragment points already in the pack.
-- Docs: PRODUCT_SPEC map section, AUDIO_SPEC §5 locked cue, CHRONICLES_SPEC highlights, ADR README row.
+- Map code (Lane B): reveal via shared `effectiveRevealedIds` (stored + live); markers and boundary drawn from revealed fragments; the locked-cue trigger checks revealed.
+- Device schema: sticky `reveals` table (ADR 0014). Music hull is derived on device from fragment points already in the pack.
+- Docs: PRODUCT_SPEC map section, AUDIO_SPEC §5 locked cue, CHRONICLES_SPEC highlights, ADR 0014, ADR README row.
 
 ## Not chosen
 Showing the whole grove outline fogged; a locked line for hidden fragments; revealing on story start; hiding faded Day/Night fragments; Chronicles showing unrevealed highlights.
