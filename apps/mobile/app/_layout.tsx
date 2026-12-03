@@ -37,6 +37,7 @@ export default function RootLayout() {
           name="dev/chronicles"
           options={{ title: strings.devChronicles, headerShown: true }}
         />
+        <Stack.Screen name="dev/look" options={{ title: strings.devLook, headerShown: true }} />
         <Stack.Screen name="+not-found" />
       </Stack>
     </ExploringProvider>

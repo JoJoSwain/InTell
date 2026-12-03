@@ -19,6 +19,7 @@ import {
 import { APPEARANCE_KEY, parseAppearance, type AppearancePreference } from "../../src/theme/appearance";
 import { saveAppearance } from "../../src/theme/useMapTheme";
 import { brandFont } from "../../src/ui/fonts";
+import { lookLabEnabled } from "../../src/ui/lookLab";
 import { strings } from "../../src/ui/strings";
 import { tokens } from "../../src/ui/tokens";
 
@@ -185,12 +186,17 @@ export default function SettingsHome() {
         {strings.settingsLater}
       </Text>
       {__DEV__ ||
+      lookLabEnabled() ||
       process.env.EXPO_PUBLIC_ALLOW_LOCAL_CLEARTEXT === "1" ||
       process.env.EXPO_PUBLIC_ALLOW_LOCAL_CLEARTEXT === "true" ? (
         <View style={styles.dev}>
-          <Link href="/dev/data" accessibilityLabel={strings.devData}>
-            {strings.devData}
-          </Link>
+          {__DEV__ ||
+          process.env.EXPO_PUBLIC_ALLOW_LOCAL_CLEARTEXT === "1" ||
+          process.env.EXPO_PUBLIC_ALLOW_LOCAL_CLEARTEXT === "true" ? (
+            <Link href="/dev/data" accessibilityLabel={strings.devData}>
+              {strings.devData}
+            </Link>
+          ) : null}
           {__DEV__ ? (
             <>
               <Link href="/dev/audio-spike" accessibilityLabel={strings.devAudio}>
@@ -200,6 +206,11 @@ export default function SettingsHome() {
                 {strings.devChronicles}
               </Link>
             </>
+          ) : null}
+          {lookLabEnabled() ? (
+            <Link href="/dev/look" accessibilityLabel={strings.devLook}>
+              {strings.devLook}
+            </Link>
           ) : null}
         </View>
       ) : null}
