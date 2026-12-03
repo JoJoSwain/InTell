@@ -5,6 +5,11 @@ import { roundCoord } from "./from-shared/canonicalJson.ts";
 import { isL10nBlank } from "./from-shared/l10n.ts";
 import { groveShape } from "./from-shared/groveShape.ts";
 import { crossGroveLinks } from "./from-shared/web.ts";
+import {
+  collapseEarlierContingencyEpochs,
+  droppedHistoryContingencies,
+  earlierContingencyNosFromPackFragment,
+} from "./from-shared/history.ts";
 import { pagePublishedSnapshots } from "./pageSnapshots.ts";
 import { bboxFromMultiPolygon } from "./packBbox.ts";
 import { persistPackIfChanged, type PackPersistResult } from "./packPersist.ts";
@@ -48,6 +53,9 @@ export async function buildGrovePackObject(
   assetShas: string[];
   bytesTotal: number;
   opening: { lat: number; lng: number } | null;
+  historyBytesTotal?: number;
+  /** HISTORY_REVISION_DROPPED issues vs prior live pack (warnings only). */
+  historyDropWarnings?: Record<string, unknown>[];
 }> {
   const watermarks: string[] = [];
   const assetMap = new Map<string, { sha: string; ext: string; bytes: number; kind: string }>();
@@ -127,8 +135,98 @@ export async function buildGrovePackObject(
 
   const fragIds = fragSnaps.map((f) => f.data.id);
 
-  // Current playable revisions only (preview: release revision wins)
+  // Current playable revisions only in revisions[] (ADR 0015: history is earlierRevisions).
   const revisions: Record<string, unknown>[] = [];
+  /** fragmentId → earlierRevisions[] (newest earlier first). */
+  const earlierByFragment = new Map<string, Record<string, unknown>[]>();
+  const historyAssetMap = new Map<
+    string,
+    { sha: string; ext: string; bytes: number; kind: string }
+  >();
+
+  async function packRevisionVersions(
+    revisionId: string,
+    into: Map<string, { sha: string; ext: string; bytes: number; kind: string }>,
+    opts?: { title?: Record<string, string>; historyStyle?: boolean },
+  ): Promise<Record<string, unknown>[]> {
+    const { data: versions } = await supabase
+      .from("revision_versions")
+      .select("*")
+      .eq("revision_id", revisionId);
+    const packedVersions: Record<string, unknown>[] = [];
+    for (const v of (versions ?? []).sort(
+      (a, b) =>
+        String(a.language).localeCompare(String(b.language)) ||
+        String(a.time_window).localeCompare(String(b.time_window)),
+    )) {
+      const { data: asset } = await supabase
+        .from("audio_assets")
+        .select("*")
+        .eq("id", v.narration_asset_id)
+        .single();
+      if (!asset) continue;
+      into.set(asset.sha256, {
+        sha: asset.sha256,
+        ext: asset.ext,
+        bytes: asset.bytes,
+        kind: asset.kind,
+      });
+      if (opts?.historyStyle) {
+        packedVersions.push({
+          lang: v.language,
+          timeWindow: v.time_window,
+          title: opts.title ?? { en: "Earlier" },
+          assetSha: asset.sha256,
+          durationMs: asset.duration_ms,
+          bytes: asset.bytes,
+          transcript: v.transcript,
+          ...(v.vtt ? { vtt: v.vtt } : {}),
+        });
+        continue;
+      }
+      const breathPoints = Array.isArray(v.breath_points_ms)
+        ? (v.breath_points_ms as number[])
+        : [];
+      const swellCues = Array.isArray(v.swell_cues_ms)
+        ? (v.swell_cues_ms as number[])
+        : [];
+      const versionEntry: Record<string, unknown> = {
+        lang: v.language,
+        timeWindow: v.time_window,
+        assetSha: asset.sha256,
+        durationMs: asset.duration_ms,
+        bytes: asset.bytes,
+        transcript: v.transcript,
+        ...(v.vtt ? { vtt: v.vtt } : {}),
+        ...(breathPoints.length > 0 ? { breathPointsMs: breathPoints } : {}),
+        ...(swellCues.length > 0 ? { swellCuesMs: swellCues } : {}),
+      };
+      if (!isL10nBlank(v.other_time_hint)) {
+        versionEntry.otherTimeHint = v.other_time_hint;
+      }
+      const chordAssetId =
+        typeof v.chord_asset_id === "string" ? v.chord_asset_id : null;
+      if (chordAssetId) {
+        const { data: chordAsset } = await supabase
+          .from("audio_assets")
+          .select("sha256, ext, bytes, kind")
+          .eq("id", chordAssetId)
+          .maybeSingle();
+        if (chordAsset?.sha256) {
+          versionEntry.chordSha = chordAsset.sha256;
+          into.set(chordAsset.sha256, {
+            sha: chordAsset.sha256,
+            ext: chordAsset.ext,
+            bytes: chordAsset.bytes,
+            kind: chordAsset.kind,
+          });
+        }
+      }
+      packedVersions.push(versionEntry);
+    }
+    return packedVersions;
+  }
+
   for (const fid of fragIds) {
     let curId: string | null = overlay?.revisionByFragment.get(fid) ?? null;
     if (!curId) {
@@ -164,68 +262,7 @@ export async function buildGrovePackObject(
       });
       contingencyRevisionNo = (data as number) ?? Number(rev.revision_no);
     }
-    const { data: versions } = await supabase
-      .from("revision_versions")
-      .select("*")
-      .eq("revision_id", rev.id);
-    const packedVersions = [];
-    for (const v of (versions ?? []).sort(
-      (a, b) =>
-        String(a.language).localeCompare(String(b.language)) ||
-        String(a.time_window).localeCompare(String(b.time_window)),
-    )) {
-      const { data: asset } = await supabase
-        .from("audio_assets")
-        .select("*")
-        .eq("id", v.narration_asset_id)
-        .single();
-      if (!asset) continue;
-      assetMap.set(asset.sha256, {
-        sha: asset.sha256,
-        ext: asset.ext,
-        bytes: asset.bytes,
-        kind: asset.kind,
-      });
-      const breathPoints = Array.isArray(v.breath_points_ms)
-        ? (v.breath_points_ms as number[])
-        : [];
-      const swellCues = Array.isArray(v.swell_cues_ms)
-        ? (v.swell_cues_ms as number[])
-        : [];
-      const versionEntry: Record<string, unknown> = {
-        lang: v.language,
-        timeWindow: v.time_window,
-        assetSha: asset.sha256,
-        durationMs: asset.duration_ms,
-        bytes: asset.bytes,
-        transcript: v.transcript,
-        ...(v.vtt ? { vtt: v.vtt } : {}),
-        ...(breathPoints.length > 0 ? { breathPointsMs: breathPoints } : {}),
-        ...(swellCues.length > 0 ? { swellCuesMs: swellCues } : {}),
-      };
-      if (!isL10nBlank(v.other_time_hint)) {
-        versionEntry.otherTimeHint = v.other_time_hint;
-      }
-      const chordAssetId =
-        typeof v.chord_asset_id === "string" ? v.chord_asset_id : null;
-      if (chordAssetId) {
-        const { data: chordAsset } = await supabase
-          .from("audio_assets")
-          .select("sha256, ext, bytes, kind")
-          .eq("id", chordAssetId)
-          .maybeSingle();
-        if (chordAsset?.sha256) {
-          versionEntry.chordSha = chordAsset.sha256;
-          assetMap.set(chordAsset.sha256, {
-            sha: chordAsset.sha256,
-            ext: chordAsset.ext,
-            bytes: chordAsset.bytes,
-            kind: chordAsset.kind,
-          });
-        }
-      }
-      packedVersions.push(versionEntry);
-    }
+    const packedVersions = await packRevisionVersions(String(rev.id), assetMap);
     watermarks.push(String(rev.updated_at ?? ""));
     const contingencyNo = contingencyRevisionNo ?? Number(rev.revision_no);
     const revisionEntry: Record<string, unknown> = {
@@ -249,6 +286,42 @@ export async function buildGrovePackObject(
       }
     }
     revisions.push(revisionEntry);
+
+    // ADR 0015 — earlier Contingency epochs → earlierRevisions (not revisions[]).
+    const { data: allRevs } = await supabase
+      .from("fragment_revisions")
+      .select("id, revision_no, change_kind, status")
+      .eq("fragment_id", fid);
+    const refs = (allRevs ?? []).map((r) => ({
+      revisionNo: Number(r.revision_no),
+      contingencyRevisionNo: Number(r.revision_no),
+      changeKind: r.change_kind as "contingency" | "correction",
+      id: String(r.id),
+      status: String(r.status ?? "published"),
+    }));
+    const collapsed = collapseEarlierContingencyEpochs(refs, contingencyNo);
+    const fragTitle =
+      (fragById.get(fid)?.data.title as Record<string, string> | undefined) ??
+      { en: "Earlier" };
+    const earlierEntries: Record<string, unknown>[] = [];
+    for (const epoch of collapsed) {
+      const row = refs.find((r) => r.revisionNo === epoch.revisionNo);
+      if (!row) continue;
+      const versions = await packRevisionVersions(row.id, historyAssetMap, {
+        historyStyle: true,
+        title: fragTitle,
+      });
+      if (versions.length === 0) continue;
+      earlierEntries.push({
+        revisionNo: epoch.revisionNo,
+        contingencyRevisionNo: epoch.contingencyRevisionNo,
+        retired: row.status === "retired",
+        versions,
+      });
+    }
+    if (earlierEntries.length > 0) {
+      earlierByFragment.set(fid, earlierEntries);
+    }
   }
 
   // Characters linked to included fragments with published snapshots
@@ -403,12 +476,20 @@ export async function buildGrovePackObject(
         characters: f.data.characters
           .slice()
           .sort((a, b) => a.characterId.localeCompare(b.characterId))
-          .map((link) => ({
-            characterId: link.characterId,
-            prominence: link.prominence,
-            introduces: link.introduces,
-          })),
+          .map((link) => {
+            const entry: Record<string, unknown> = {
+              characterId: link.characterId,
+              prominence: link.prominence,
+              introduces: link.introduces,
+            };
+            if (link.isPrimary === true) entry.isPrimary = true;
+            return entry;
+          }),
       };
+      const earlier = earlierByFragment.get(f.data.id);
+      if (earlier && earlier.length > 0) {
+        entry.earlierRevisions = earlier;
+      }
       if (f.data.visibility === "physical") {
         if (f.data.markerHash) entry.markerHash = f.data.markerHash;
       } else if (f.data.triggerRadiusM != null) {
@@ -843,11 +924,80 @@ export async function buildGrovePackObject(
     })),
   };
 
+  const historyAssets = [...historyAssetMap.values()]
+    .filter((a) => !assetMap.has(a.sha))
+    .sort((a, b) => a.sha.localeCompare(b.sha))
+    .map((a) => ({
+      sha: a.sha,
+      ext: a.ext,
+      bytes: a.bytes,
+      kind: a.kind,
+    }));
+  if (historyAssets.length > 0) {
+    pack.historyAssets = historyAssets;
+  }
+
+  // HISTORY_REVISION_DROPPED vs prior live grove pack (ADR 0015 §6).
+  const historyDropWarnings: Record<string, unknown>[] = [];
+  const { data: liveBuild } = await supabase
+    .from("pack_builds")
+    .select("manifest_path")
+    .eq("scope", "grove")
+    .eq("scope_id", groveId)
+    .eq("live", true)
+    .order("version", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (liveBuild?.manifest_path) {
+    const { data: blob, error: dlErr } = await supabase.storage
+      .from("public-media")
+      .download(String(liveBuild.manifest_path));
+    if (!dlErr && blob) {
+      try {
+        const prior = JSON.parse(await blob.text()) as {
+          fragments?: {
+            id: string;
+            earlierRevisions?: { contingencyRevisionNo: number }[];
+          }[];
+        };
+        for (const priorFrag of prior.fragments ?? []) {
+          const previous = earlierContingencyNosFromPackFragment(priorFrag);
+          if (previous.length === 0) continue;
+          const proposed = (earlierByFragment.get(priorFrag.id) ?? []).map(
+            (e) => Number(e.contingencyRevisionNo),
+          );
+          const dropped = droppedHistoryContingencies(previous, proposed);
+          if (dropped.length === 0) continue;
+          const { data: issues } = await supabase.rpc(
+            "fn_check_history_revision_dropped",
+            {
+              p_fragment_id: priorFrag.id,
+              p_previous_contingency_nos: previous,
+              p_proposed_contingency_nos: proposed,
+            },
+          );
+          if (Array.isArray(issues)) {
+            for (const issue of issues) {
+              if (issue && typeof issue === "object") {
+                historyDropWarnings.push(issue as Record<string, unknown>);
+              }
+            }
+          }
+        }
+      } catch {
+        // Prior pack unreadable — skip drop warnings for this build.
+      }
+    }
+  }
+
+  // bytesTotal / assetShas remain the installer set (assets[] only) — ADR 0012.
   return {
     pack,
     assetShas: assets.map((a) => a.sha.toLowerCase()),
     bytesTotal: assets.reduce((n, a) => n + a.bytes, 0),
     opening,
+    historyBytesTotal: historyAssets.reduce((n, a) => n + a.bytes, 0),
+    ...(historyDropWarnings.length > 0 ? { historyDropWarnings } : {}),
   };
 }
 
