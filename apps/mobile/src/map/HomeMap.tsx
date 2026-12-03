@@ -13,12 +13,20 @@ import {
   type BeaconKind,
 } from "./beaconArt";
 import { beaconImages } from "./beaconImages";
+import {
+  boldSphereFrameIndex,
+  boldSphereImageName,
+} from "./boldSphereArt";
+import { boldSphereImages } from "./boldSphereImages";
 import { isOnScreen } from "./markers";
 import { usePulseFrame } from "./usePulseFrame";
 import { zoomFromLatitudeDelta } from "./web";
 import dayStyle from "./styles/day.json";
+import dayBeigeStyle from "./styles/day-beige.json";
 import nightStyle from "./styles/night.json";
 import { tokens, type MapThemeName } from "../ui/tokens";
+import type { LookLabState } from "../ui/lookLab";
+import { DEFAULT_LOOK_LAB, isBoldSpheres, selectDayStyleKey } from "../ui/lookLab";
 
 type CameraTarget = { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number };
 
@@ -28,6 +36,8 @@ type Props = {
   markers: HomeMarker[];
   showUser: boolean;
   reduceMotion: boolean;
+  /** MAP-LOOK-LAB: day base + sphere set. Defaults = today's look. */
+  lookLab?: LookLabState;
   initialTarget: CameraTarget;
   routeCoordinates?: { latitude: number; longitude: number }[];
   onReady: (map: MapView) => void;
@@ -44,9 +54,16 @@ const WORLD: CameraTarget = { latitude: 20, longitude: 0, latitudeDelta: 80, lon
 /** Default listener zoom so a Root grove circle is ~100–140 pt (§3.1). */
 export const DEFAULT_MAP_ZOOM = 17;
 
+function dayMapStyle(lookLab: LookLabState | undefined) {
+  return selectDayStyleKey(lookLab ?? DEFAULT_LOOK_LAB) === "day-beige"
+    ? dayBeigeStyle
+    : dayStyle;
+}
+
 export function HomeMap(props: Props) {
   const {
     theme: themeName,
+    lookLab,
     groves,
     markers,
     showUser,
@@ -120,7 +137,7 @@ export function HomeMap(props: Props) {
       key="home-map"
       provider={PROVIDER_GOOGLE}
       style={StyleSheet.absoluteFill}
-      customMapStyle={themeName === "night" ? nightStyle : dayStyle}
+      customMapStyle={themeName === "night" ? nightStyle : dayMapStyle(lookLab)}
       initialRegion={initialTarget ?? WORLD}
       showsUserLocation={showUser}
       showsMyLocationButton={false}
@@ -207,6 +224,7 @@ export function HomeMap(props: Props) {
           region={region}
           reduceMotion={reduceMotion}
           pulsesCapped={pulsesCapped}
+          boldSpheres={isBoldSpheres(lookLab ?? DEFAULT_LOOK_LAB)}
           onSelect={selectMarker}
         />
       ))}
@@ -347,6 +365,7 @@ const BeaconPin = memo(function BeaconPin({
   region,
   reduceMotion,
   pulsesCapped,
+  boldSpheres,
   onSelect,
 }: {
   marker: HomeMarker;
@@ -354,6 +373,7 @@ const BeaconPin = memo(function BeaconPin({
   region: Region;
   reduceMotion: boolean;
   pulsesCapped: boolean;
+  boldSpheres: boolean;
   onSelect: (id: string) => void;
 }) {
   const onScreen = isOnScreen(marker.coordinate, region);
@@ -367,17 +387,25 @@ const BeaconPin = memo(function BeaconPin({
   const pulsing =
     onScreen && !reduceMotion && !pulsesCapped && (kind === "pulse" || kind === "changed");
   const pulseFrame = usePulseFrame(pulsing);
-  const frame = beaconFrameIndex(pulseFrame, PULSE_FRAMES);
-  const name = beaconImageName(marker.tier, theme, kind, frame, {
+  const freeze = {
     reduceMotion,
     pulsesCapped: pulsesCapped && (kind === "pulse" || kind === "changed"),
-  });
-  const image = beaconImages[name];
+  };
+  const name = boldSpheres
+    ? boldSphereImageName(
+        marker.tier,
+        theme,
+        kind,
+        boldSphereFrameIndex(pulseFrame, PULSE_FRAMES),
+        freeze,
+      )
+    : beaconImageName(marker.tier, theme, kind, beaconFrameIndex(pulseFrame, PULSE_FRAMES), freeze);
+  const image = boldSpheres ? boldSphereImages[name] : beaconImages[name];
   if (!image) return null;
   return (
     <Marker
       coordinate={marker.coordinate}
-      anchor={{ x: 0.5, y: 0.92 }}
+      anchor={boldSpheres ? { x: 0.5, y: 0.88 } : { x: 0.5, y: 0.92 }}
       image={image}
       opacity={1}
       tracksViewChanges={false}

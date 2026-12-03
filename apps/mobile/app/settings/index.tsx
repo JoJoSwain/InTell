@@ -199,6 +199,9 @@ export default function SettingsHome() {
               <Link href="/dev/chronicles" accessibilityLabel={strings.devChronicles}>
                 {strings.devChronicles}
               </Link>
+              <Link href="/dev/look" accessibilityLabel={strings.devLook}>
+                {strings.devLook}
+              </Link>
             </>
           ) : null}
         </View>

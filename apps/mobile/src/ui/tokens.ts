@@ -58,6 +58,34 @@ export const tokens = {
       changed: "#8FAE91",
     },
   },
+  /**
+   * MAP-LOOK-LAB only. Default map look still uses day/night/marker above.
+   * Comments name the Replaceplace brand-guide source (provisional pathway values).
+   */
+  lab: {
+    cream: "#F7F0E5", // theme cream
+    street: "#FFFDF9", // Beige day streets
+    building: "#EFE7D9", // soft warm grey footprints
+    park: "#D0DECD", // mix of park sage #A9CBB4 + cream
+    water: "#BFD6E2", // pale blue
+    label: "#55636B", // labels (textMuted family)
+    labelHalo: "#FFFFFF",
+    ink: "#1B2A33", // day sphere outline
+    root: "#A8493A", // InScape brick
+    branch: "#B06511", // InSite amber
+    leaf: "#D29531", // InGredient ochre
+    changed: "#4D654E", // InRoot forest
+    /** Night fills: +18% toward white from the day pathway colours. */
+    rootNight: "#B86A5D",
+    branchNight: "#BE813C",
+    leafNight: "#DAA856",
+    changedNight: "#6D816E",
+    outlineNight: "#FFFFFF",
+    lockedOpacity: 0.45,
+    /** Icon-circle Embark (night): cream fill, InTell-blue glyph. */
+    embarkNightFill: "#F7F0E5",
+    embarkNightGlyph: "#295E7C",
+  },
 } as const;
 
 export type MapThemeName = "day" | "night";

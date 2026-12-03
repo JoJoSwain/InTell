@@ -70,9 +70,17 @@ import { TeaserSheet } from "./TeaserSheet";
 import { AfterglowBanner } from "./AfterglowBanner";
 import { useMapTheme } from "../theme/useMapTheme";
 import { brandFont } from "../ui/fonts";
+import { useLookLab } from "../ui/useLookLab";
 import { useReduceMotion } from "../ui/reduceMotion";
 import { strings } from "../ui/strings";
 import { tokens, type MapThemeName } from "../ui/tokens";
+import {
+  BottomNav,
+  GroveChipGate,
+  LookLabLogo,
+  chromeStyle,
+  shouldRenderDevWordmark,
+} from "./LookLabChrome";
 
 const EMPTY: HomeModel = {
   groves: [],
@@ -105,6 +113,7 @@ export function HomeScreen() {
     sunReference: model.sunReference,
     timeZone: model.timeZone,
   });
+  const lookLab = useLookLab();
   const [permission, setPermission] = useState<"unknown" | "prompt" | "granted" | "denied">("unknown");
   const [user, setUser] = useState<{ latitude: number; longitude: number } | null>(null);
   const [away, setAway] = useState(false);
@@ -764,6 +773,7 @@ export function HomeScreen() {
       <StatusBar style={theme === "night" ? "light" : "dark"} />
       <HomeMap
         theme={theme}
+        lookLab={lookLab}
         groves={model.groves}
         markers={model.markers}
         showUser={permission === "granted"}
@@ -784,7 +794,8 @@ export function HomeScreen() {
         onUserGesture={handleUserGesture}
         onUserLocation={onUserLocation}
       />
-      {__DEV__ ? (
+      <LookLabLogo lab={lookLab} theme={theme} top={insets.top + TOP_CHROME_OFFSET + 4} />
+      {shouldRenderDevWordmark(lookLab) ? (
         <Text
           style={[
             styles.devMark,
@@ -794,17 +805,16 @@ export function HomeScreen() {
             },
           ]}
           accessibilityElementsHidden
+          testID="look-lab-logo-dev"
         >
           {strings.devWordmark}
         </Text>
-      ) : (
-        <View style={[styles.devMark, { top: insets.top + TOP_CHROME_OFFSET + 4 }]} />
-      )}
+      ) : null}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={strings.settingsButton}
         onPress={() => router.push("/settings")}
-        style={[styles.settings, { top: insets.top + TOP_CHROME_OFFSET }, chrome(theme)]}
+        style={[styles.settings, { top: insets.top + TOP_CHROME_OFFSET }, chromeStyle(theme)]}
       >
         <View style={[styles.settingsLine, { backgroundColor: "#1B2A33" }]} />
         <View style={[styles.settingsLine, { backgroundColor: "#1B2A33" }]} />
@@ -813,29 +823,32 @@ export function HomeScreen() {
       {compassUi.compassMode ? (
         <CompassNeedle
           top={insets.top + TOP_CHROME_OFFSET + 52}
-          chromeStyle={chrome(theme)}
+          chromeStyle={chromeStyle(theme)}
           rotation={needleRotation}
           onPress={() => exitCompassToNorthUp(false)}
         />
       ) : null}
-      {inside ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={inside.name}
-          onPress={() => {
-            setSheetGroveId(inside.id);
-            setSelectedId(null);
-          }}
-          style={[styles.chipWrap, { top: insets.top + TOP_CHROME_OFFSET + 58 }]}
-        >
-          <View style={[styles.chip, chrome(theme)]}>
-            <Text maxFontSizeMultiplier={2} numberOfLines={1} style={[styles.chipText, { color: "#1B2A33" }]}>
-              {inside.name}
-            </Text>
-            <Text style={{ color: "#1B2A33" }}>⌄</Text>
-          </View>
-        </Pressable>
-      ) : null}
+      <GroveChipGate lab={lookLab} inside={inside !== null}>
+        {inside ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={inside.name}
+            onPress={() => {
+              setSheetGroveId(inside.id);
+              setSelectedId(null);
+            }}
+            style={[styles.chipWrap, { top: insets.top + TOP_CHROME_OFFSET + 58 }]}
+            testID="look-lab-grove-chip"
+          >
+            <View style={[styles.chip, chromeStyle(theme)]}>
+              <Text maxFontSizeMultiplier={2} numberOfLines={1} style={[styles.chipText, { color: "#1B2A33" }]}>
+                {inside.name}
+              </Text>
+              <Text style={{ color: "#1B2A33" }}>⌄</Text>
+            </View>
+          </Pressable>
+        ) : null}
+      </GroveChipGate>
       {permission === "prompt" ? (
         <View style={[styles.embarkPanel, { bottom: insets.bottom + 150 }]}>
           <LocationExplainer
@@ -884,14 +897,14 @@ export function HomeScreen() {
         </View>
       ) : null}
       {selected ? (
-        <View style={[styles.card, chrome(theme), { bottom: insets.bottom + 150 }]}>
+        <View style={[styles.card, chromeStyle(theme), { bottom: insets.bottom + 150 }]}>
           <Text maxFontSizeMultiplier={2} style={[styles.body, { color: palette.text }]}>
             {selected.card}
           </Text>
         </View>
       ) : null}
       {sheet ? (
-        <View style={[styles.card, chrome(theme), { bottom: insets.bottom + 150 }]}>
+        <View style={[styles.card, chromeStyle(theme), { bottom: insets.bottom + 150 }]}>
           <Text maxFontSizeMultiplier={2} style={[styles.brand, { color: palette.text }]}>
             {sheet.name}
           </Text>
@@ -1025,7 +1038,7 @@ export function HomeScreen() {
                 : strings.recenter
           }
           onPress={handleRecenterPress}
-          style={[styles.recenter, chrome(theme), { bottom: insets.bottom + 112 }]}
+          style={[styles.recenter, chromeStyle(theme), { bottom: insets.bottom + 112 }]}
         >
           <Text style={{ color: "#1B2A33" }}>
             {compassUi.compassMode ? "✦" : "◎"}
@@ -1042,7 +1055,7 @@ export function HomeScreen() {
             if (!target || !mapRef.current) return;
             animateHomeCamera(mapRef.current, target, stress ? 15.5 : DEFAULT_MAP_ZOOM);
           }}
-          style={[styles.flyGrove, chrome(theme), { top: insets.top + TOP_CHROME_OFFSET + 58 }]}
+          style={[styles.flyGrove, chromeStyle(theme), { top: insets.top + TOP_CHROME_OFFSET + 58 }]}
         >
           <Text maxFontSizeMultiplier={2} style={[styles.pillText, { color: "#1B2A33", fontSize: 14 }]}>
             Grove
@@ -1050,14 +1063,23 @@ export function HomeScreen() {
         </Pressable>
       ) : null}
       <View style={[styles.row, { bottom: insets.bottom + 34 }]}>
-        <Pill href="/chronicle" label={strings.chronicle} theme={theme} />
-        <Pill
-          label={strings.embark}
+        <BottomNav
+          lab={lookLab}
           theme={theme}
-          embark
-          onPress={() => void openEmbarkNearest()}
+          onEmbark={() => void openEmbarkNearest()}
+          pills={
+            <>
+              <Pill href="/chronicle" label={strings.chronicle} theme={theme} />
+              <Pill
+                label={strings.embark}
+                theme={theme}
+                embark
+                onPress={() => void openEmbarkNearest()}
+              />
+              <Pill href="/journal" label={strings.journal} theme={theme} />
+            </>
+          }
         />
-        <Pill href="/journal" label={strings.journal} theme={theme} />
       </View>
     </View>
   );
@@ -1093,7 +1115,7 @@ function Pill({
       }}
       style={[
         embark ? styles.embark : styles.pill,
-        embark ? { backgroundColor: embarkBg } : chrome(theme),
+        embark ? { backgroundColor: embarkBg } : chromeStyle(theme),
       ]}
     >
       <Text
@@ -1108,19 +1130,6 @@ function Pill({
       </Text>
     </Pressable>
   );
-}
-
-/** §2.2: day and night chips/pills are white with soft shadow; night Embark is separate. */
-function chrome(theme: MapThemeName) {
-  return {
-    backgroundColor: "#FFFFFF",
-    borderWidth: 0,
-    shadowColor: "#163447",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.18,
-    shadowRadius: 6,
-    elevation: 3,
-  };
 }
 
 const styles = StyleSheet.create({
