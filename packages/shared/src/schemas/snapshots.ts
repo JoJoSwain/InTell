@@ -99,6 +99,8 @@ export const FragmentSnapshot = z
           introduces: z.boolean(),
           /** Retired in M8; optional so older published snapshots still parse. */
           cardLine: L10n.optional(),
+          /** ADR 0015 — optional so older snapshots still parse. */
+          isPrimary: z.boolean().optional(),
         })
         .strict(),
     ),

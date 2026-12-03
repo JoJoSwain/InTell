@@ -126,7 +126,7 @@ export default async function GroveDetailPage({ params, searchParams }: Props) {
   const { data: fragChars } = fragIds.length
     ? await supabase
         .from("fragment_characters")
-        .select("fragment_id, character_id, prominence, introduces")
+        .select("fragment_id, character_id, prominence, introduces, is_primary")
         .in("fragment_id", fragIds)
     : { data: [] };
 
@@ -212,6 +212,7 @@ export default async function GroveDetailPage({ params, searchParams }: Props) {
           character_id: string;
           prominence: string;
           introduces: boolean;
+          is_primary: boolean;
         }[]
       )
         .filter((c) => c.fragment_id === selected.id)
@@ -219,6 +220,7 @@ export default async function GroveDetailPage({ params, searchParams }: Props) {
           character_id: c.character_id,
           prominence: c.prominence,
           introduces: c.introduces,
+          is_primary: c.is_primary === true,
         }))
     : [];
 

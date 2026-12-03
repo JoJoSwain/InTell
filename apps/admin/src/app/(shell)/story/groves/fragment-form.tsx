@@ -49,6 +49,7 @@ type CharLink = {
   character_id: string;
   prominence: string;
   introduces: boolean;
+  is_primary?: boolean;
 };
 
 export function FragmentForm({
@@ -519,6 +520,23 @@ export function FragmentForm({
                 />
                 Introduces
               </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="radio"
+                  name={`primary-${initial.id}`}
+                  checked={l.is_primary === true}
+                  onChange={() =>
+                    setLinks((prev) =>
+                      prev.map((x, j) => ({
+                        ...x,
+                        is_primary: j === i,
+                      })),
+                    )
+                  }
+                  aria-label={`Primary ${i + 1}`}
+                />
+                Primary
+              </label>
               <Button
                 type="button"
                 variant="ghost"
@@ -541,6 +559,7 @@ export function FragmentForm({
                   character_id: characters[0]?.id ?? "",
                   prominence: "minor",
                   introduces: false,
+                  is_primary: false,
                 },
               ])
             }

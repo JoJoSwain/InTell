@@ -155,6 +155,14 @@ export {
 } from "./story/contingency";
 
 export {
+  collapseEarlierContingencyEpochs,
+  droppedHistoryContingencies,
+  earlierContingencyNosFromPackFragment,
+  historyPinShas,
+  type HistoryRevisionRef,
+} from "./story/history";
+
+export {
   chronicleReplay,
   completedEpoch,
   heardOlderEpoch,

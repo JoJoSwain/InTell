@@ -25,6 +25,7 @@ import {
   serverActionError,
 } from "@/lib/server-action-result";
 import { farPieceFailures } from "@/lib/grove-shape-preview";
+import { historyRevisionDroppedWarnings } from "@/lib/releases/history-drop-warnings";
 
 async function requireStaff() {
   const supabase = await createClient();
@@ -232,10 +233,10 @@ async function resetTowardDraft(
   }
 }
 
-async function farPieceWarningsForRelease(
+async function groveIdsForRelease(
   supabase: EditorContext["supabase"],
   releaseId: string,
-): Promise<ChecklistFailure[]> {
+): Promise<Set<string>> {
   const { data: items } = await supabase
     .from("release_items")
     .select("entity, entity_id")
@@ -267,6 +268,13 @@ async function farPieceWarningsForRelease(
       }
     }
   }
+  return groveIds;
+}
+
+async function farPieceWarningsForRelease(
+  supabase: EditorContext["supabase"],
+  groveIds: Iterable<string>,
+): Promise<ChecklistFailure[]> {
   const warnings: ChecklistFailure[] = [];
   for (const groveId of groveIds) {
     const { data: fragments } = await supabase
@@ -306,13 +314,15 @@ export async function runPublishCheck(
     failures?: ChecklistFailure[];
   } | null;
   const sqlFailures = Array.isArray(payload?.failures) ? payload!.failures! : [];
-  const farWarnings = await farPieceWarningsForRelease(supabase, releaseId);
+  const groveIds = await groveIdsForRelease(supabase, releaseId);
+  const farWarnings = await farPieceWarningsForRelease(supabase, groveIds);
+  const historyWarnings = await historyRevisionDroppedWarnings(supabase, groveIds);
   revalidateRelease(releaseId);
   return {
     ok: true,
-    // Go-live still blocks only on SQL errors; far pieces are warnings.
+    // Go-live still blocks only on SQL errors; far pieces / history drops are warnings.
     checkOk: Boolean(payload?.ok),
-    failures: [...sqlFailures, ...farWarnings],
+    failures: [...sqlFailures, ...farWarnings, ...historyWarnings],
   };
 }
 

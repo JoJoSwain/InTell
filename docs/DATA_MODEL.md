@@ -214,9 +214,11 @@ create table fragment_characters (
   character_id uuid references characters(id) on delete cascade,
   prominence character_prominence not null default 'minor',
   introduces boolean not null default false,       -- completing this fragment means the listener has "met" them
+  is_primary boolean not null default false,       -- ADR 0015: at most one true per fragment (partial unique index); Chronicles history home
   -- card_line: retired by CHRONICLES_SPEC (2026-11-30); the M8 migration drops it
   primary key (fragment_id, character_id)
 );
+-- unique partial index: (fragment_id) where is_primary
 
 create table character_highlights (               -- up to three highlights per Chronicles card (CHRONICLES_SPEC §7)
   character_id uuid not null references characters(id) on delete cascade,
@@ -612,6 +614,9 @@ Removed in v3: `fn_asset_is_playable` (rights), `fn_site_ok`, `fn_date_unexpired
 | `WILDLIFE_SPEAKER` | error | A layer with `wildlife_call=true` and `speaker_safe=true` is not allowed |
 | `CONDITION_SCHEMA` | error | Cue `conditions` and `state_gains` validate against zod |
 | `NO_START` | warning | No fragment in the grove is open from the start (every one has at least one prerequisite group, including groves whose only starts depend on other groves) |
+| `NO_PRIMARY_CHARACTER` | warning | Fragment has character links but none marked `is_primary` (ADR 0015 — history has no card home) |
+| `NO_FRAGMENT_CHARACTERS` | warning | Fragment has no character links (ADR 0015 — history has nowhere to live) |
+| `HISTORY_REVISION_DROPPED` | warning | A previously published earlier Contingency epoch would leave the grove pack's `earlierRevisions` (ADR 0015 §6 — phones drop that history row on sync) |
 | `PREREQ_ONE_WINDOW` | warning | A prerequisite exists only by day or only by night, so it blocks listeners at the other time |
 | `RADIUS_OVERLAP` | warning | Two standard fragments' circles overlap, unless one must precede the other (ADR 0003 §4) |
 | `GROVE_FAR_PIECE` | warning | A piece of a grove's derived outline is more than 1 km from the rest of the grove, which usually means a misplaced fragment (computed in the admin, not SQL; ADR 0006) |
@@ -645,12 +650,13 @@ Retired by ADR 0008 / SOUND-V2 Part 2: `RESOLVE_MISSING`, `RESOLVE_DURATION`, `G
                 lat, lng, radiusM?,                          // radiusM omitted for physical
                 markerHash?,                                 // sha256(marker_code) for physical; never the code
                 threadIds,                                   // ids only (for music conditions)
-                characters: [{ characterId, prominence, introduces }] }],   // cardLine dropped in M8 (CHRONICLES_SPEC)
+                characters: [{ characterId, prominence, introduces, isPrimary? }],   // isPrimary ADR 0015; cardLine dropped in M8
+                earlierRevisions? }],   // ADR 0015: earlier Contingency epochs (newest earlier first); NOT in revisions[]
   externalPrerequisites: [{ fragmentId, groveId, contingencyRevisionNo }],   // prerequisite members in OTHER groves,
                                                     // so devices can evaluate unlocks without that grove's pack installed
   crossGroveLinks: [{ fragmentId, otherFragmentId, otherGroveId, direction: 'requires'|'unlocks',
                      tip: { lat, lng } }],      // ADR 0006 §3: each grove draws its end of a cross-grove link as an arrow to tip
-  revisions: [{ id, fragmentId, revisionNo, changeKind, contingencyRevisionNo,   // current revision only (ADR 0004 §16)
+  revisions: [{ id, fragmentId, revisionNo, changeKind, contingencyRevisionNo,   // current revision only (on-site playable)
                 changeTeaser?,     // from the revision numbered contingencyRevisionNo (the latest contingency), even if
                                    // corrections followed it; omitted when contingencyRevisionNo = 1
                 versions: [{ lang, timeWindow: 'day'|'night', assetSha, durationMs, bytes, transcript, vtt?,
@@ -663,15 +669,18 @@ Retired by ADR 0008 / SOUND-V2 Part 2: `RESOLVE_MISSING`, `RESOLVE_DURATION`, `G
   soundCues?: [{ kind, assetSha }],   // A5 grove_sound_cues (omit key when empty — builder leaves absent keys out)
   ambienceZones: [{ id, boundary, profileSlug, priority, edgeFadeM }],   // zones intersecting grove bbox + 1 km
   gatherings: [{ title /* L10n */, startsAt, url }],
-  assets: [{ sha, ext, bytes, kind }]   // kind: asset_kind | 'image' (includes music_moment, beacon)
+  assets: [{ sha, ext, bytes, kind }],   // installer set (current story + grove media); never history narration
+  historyAssets?: [{ sha, ext, bytes, kind }]   // ADR 0015 / 0012: earlier Contingency narration; set planner fetches later
 }
 ```
+**`earlierRevisions` (ADR 0015):** on each fragment, optional `[{ revisionNo, contingencyRevisionNo, retired, versions: [{ lang, timeWindow, title /* fragment title at pack time — not changeTeaser */, assetSha, durationMs, bytes, transcript, vtt? }] }]` — one entry per earlier Contingency epoch (newest Correction of that epoch), newest earlier first. Retired fragments/revisions may remain. Device parsers strip unknown keys; story playback reads **only** `revisions[]`.
+
 Fragments also optionally carry `beaconAssetSha?`, `resolveAssetSha?`, `teaserLockedAssetSha?`. Grove may carry `depthBloomTextureM?` (default 15 when omitted on device).
 
 ### 12.2 Region pack
 `public-media/packs/region/{region_id}/{version}.json`, zod `RegionPack` (`schema: 3`, M8 + ADR 0011 additive fields): `timezone`, `sunReference: {lat, lng}`, `ambienceProfiles` with their layers (each with `timeWindow`) and asset shas — A5 optionally carries layer `months`, nesting months, gain/pan/pitch ranges, intervals, `noRepeatLast`, `crossfadeMs`, asset weights, and profile `density`; SOUND-V2 adds optional layer `panMode` (`range`|`sides`) and `panAmount` (0–1) — `landcover: {gridSha, h3Resolution, classes} | null`, region-wide `ambienceZones` and `musicZones`/cues not tied to a grove, `uiCues` (`hush_listen`, `locked_cue`), `chronicles`, `assets`. Profile and layer names are plain strings (staff-facing), as in SQL. Device parsers still accept legacy schema `2` (no `chronicles`) and **strip** unknown keys, so ADR 0011 chronicles fields stay optional on schema 3 (no bump to 4).
 
-**`chronicles` (CHRONICLES_SPEC / ADR 0011):** `{ characters: [{ id, publicName, cardDescription, portraitSha, portraitAlt, homeGroveId, leitmotifSha?, leitmotifDescription, highlights: [{ slot, fragmentId, groveId, title, teaser, retired }], role?, fieldNote?, fieldNoteFragmentId?, homeGroveKey?, ties? }] }`, listing every carded character whose home grove is in the region, that is published and introduced by at least one published, non-retired fragment, in story order of its first introduction. `homeGroveKey` is `groves.music_key` for the writer-set `homeGroveId` (omitted when unset). `ties` are up to 3 other carded character ids who share the most published, non-retired featuring fragments (shared count desc, then English name, then id). Highlights whose fragment is **retired** stay with `retired: true`; draft and unpublished highlights are left out. Portrait and leitmotif assets join the pack's `assets`. A change to a character, a highlighted fragment (teaser / retire / unpublish), or an introducing fragment's link or status rebuilds the region pack. Grove packs drop `cardLine` from character links.
+**`chronicles` (CHRONICLES_SPEC / ADR 0011 / ADR 0015):** `{ characters: [{ id, publicName, cardDescription, portraitSha, portraitAlt, homeGroveId, leitmotifSha?, leitmotifDescription, highlights: [{ slot, fragmentId, groveId, title, teaser, retired }], role?, fieldNote?, fieldNoteFragmentId?, homeGroveKey?, ties?, historyFragmentIds? }] }`, listing every carded character whose home grove is in the region, that is published and introduced by at least one published, non-retired fragment, in story order of its first introduction. `homeGroveKey` is `groves.music_key` for the writer-set `homeGroveId` (omitted when unset). `ties` are up to 3 other carded character ids who share the most published, non-retired featuring fragments (shared count desc, then English name, then id). `historyFragmentIds` (ADR 0015) lists fragments where this character is `is_primary` (history card home). Highlights whose fragment is **retired** stay with `retired: true`; draft and unpublished highlights are left out. Portrait and leitmotif assets join the pack's `assets`. A change to a character, a highlighted fragment (teaser / retire / unpublish), or an introducing fragment's link or status rebuilds the region pack. Grove packs drop `cardLine` from character links.
 
 ### 12.3 Index
 `get_pack_index()` (granted to `anon`) returns `[{scope, id, version, manifestPath, manifestSha256, bytesTotal, name, bbox, opening?}]` from the latest **live** `pack_builds` row per scope. Groves appear only when their snapshot status is `published` (including groves with zero playable revisions, so devices can drop removed content). Regions appear when a live build exists. For grove rows, `opening: {lat, lng}` is the published opening root's point (M3e), so the phone can find the nearest grove for Embark without downloading every grove pack. **Storage:** `pack_builds` carries nullable `opening_lat` / `opening_lng` (both null or both set). `build-pack` writes them from the opening root after assembling a grove pack; the index reads them. Region rows and builds without an opening omit the field. **Grove bbox:** read from `pack_builds.bbox`, which `build-pack` writes from the derived boundary, so the index and the pack always agree. A grove build without a bbox isn't listed.

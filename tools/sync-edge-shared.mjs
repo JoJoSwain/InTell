@@ -28,6 +28,7 @@ const files = [
   ["src/schemas/packs.ts", "packs.ts"],
   ["src/schemas/snapshots.ts", "snapshots.ts"],
   ["src/story/web.ts", "web.ts"],
+  ["src/story/history.ts", "history.ts"],
 ];
 
 fs.mkdirSync(destRoot, { recursive: true });
