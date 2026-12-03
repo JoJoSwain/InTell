@@ -75,13 +75,20 @@ select ok(
     select array_agg(distinct f->>'code' order by f->>'code')
     from jsonb_array_elements(public.fn_draft_check('aaaaaaaa-bbbb-4ccc-8ddd-000000000010')->'failures') f
     where f->>'entity_id' = 'aaaaaaaa-bbbb-4ccc-8ddd-000000000038'
+      and f->>'code' in (
+        'NO_TEASER', 'PHYSICAL_NO_CODE', 'EMPTY_PREREQ_GROUP', 'OUTSIDE_GROVE',
+        'NO_FRAGMENT_CHARACTERS', 'NO_PRIMARY_CHARACTER', 'TOO_MANY_CARD_CHARACTERS'
+      )
   ) = (
     select array_agg(distinct f->>'code' order by f->>'code')
     from jsonb_array_elements(
       public.fn_publish_check('aaaaaaaa-bbbb-4ccc-8ddd-ffff000000c7')->'failures'
     ) f
     where f->>'entity_id' = 'aaaaaaaa-bbbb-4ccc-8ddd-000000000038'
-      and f->>'code' in ('NO_TEASER', 'PHYSICAL_NO_CODE', 'EMPTY_PREREQ_GROUP', 'OUTSIDE_GROVE')
+      and f->>'code' in (
+        'NO_TEASER', 'PHYSICAL_NO_CODE', 'EMPTY_PREREQ_GROUP', 'OUTSIDE_GROVE',
+        'NO_FRAGMENT_CHARACTERS', 'NO_PRIMARY_CHARACTER', 'TOO_MANY_CARD_CHARACTERS'
+      )
   ),
   'fn_draft_check and fn_publish_check share local codes for fixture fragment'
 );

@@ -80,7 +80,7 @@ No number, rarity mark, stats or artist credit (the data model has no credits).
 ### 7.1 Story history — "Earlier" (ADR 0015)
 - On site, a fragment always plays its **newest** Contingency revision; older Contingency revisions never auto-play there.
 - Completing the **current** version on site unlocks **every earlier Contingency revision** of that fragment (Day and Night where they exist), whether or not the listener heard them before.
-- History rows live on the card of the fragment's **primary character** (`fragment_characters.is_primary`), under moments, labelled **"Earlier: …"**, newest earlier first.
+- History rows live on the card of the fragment's **primary character** (`fragment_characters.is_primary`), under moments, labelled **"Earlier: …"**, newest earlier first. Grove packs carry earlier Contingency epochs in per-fragment `earlierRevisions` (not `revisions[]`) with `historyAssets` separate from the installer `assets[]` (ADR 0015 / ADR 0012); region chronicles may list `historyFragmentIds` on the primary's card entry.
 - Replay of Earlier rows follows the usual rules (narration only off site; live narration owns the voice). Pack/download rules for earlier audio: ADR 0015 + ADR 0012.
 
 ## 8. Replaying other fragments

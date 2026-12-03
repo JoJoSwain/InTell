@@ -76,7 +76,8 @@ Once a fragment’s **current** version is completed on site (Decision 2), the p
 - **Schema:** `fragment_characters.is_primary boolean not null default false` with a unique partial index / constraint ensuring at most one primary per fragment.
 - **Admin:** fragment character UI — mark primary (radio / single select among linked characters).
 - **Publish checklist:** warnings `NO_PRIMARY_CHARACTER`, `NO_FRAGMENT_CHARACTERS` (names may match shared constants).
-- **Packs:** grove (and/or region chronicles) payloads include, for each fragment that has prior Contingency revisions, **earlier-version metadata** (revision no / Contingency epoch, change teaser or history title, time windows, narration asset shas, transcripts as required for a11y) sufficient for Chronicles Earlier rows and downloads. Current revision remains the only on-site playable payload.
+- **Packs:** grove (and/or region chronicles) payloads include, for each fragment that has prior Contingency revisions, **earlier-version metadata** (revision no / Contingency epoch, per-version titles — not change teaser — time windows, narration asset shas, transcripts as required for a11y) sufficient for Chronicles Earlier rows and downloads. Current revision remains the only on-site playable payload.
+- **Pack shape (2026-12-03 engineering):** history lives in optional per-fragment `earlierRevisions[]` and pack-level `historyAssets[]`, **not** in `revisions[]` / installer `assets[]`, so existing story-playing code cannot select history by accident; old phones strip the new keys (no schema bump).
 - **Shared logic:** pure helpers for “history unlocked for fragment?”, ordered Earlier rows, and pin-set of asset shas for eviction—unit-tested; no coordinates in telemetry.
 - **Docs PR (later):** land this ADR in `docs/adr/`, amend CHRONICLES_SPEC and DATA_MODEL; coordinate with ADR 0014.
 

@@ -314,14 +314,14 @@ isOneToOne: false
                   ]
                 },"fragment_characters": {
                   Row: {
-                    "character_id": string,"fragment_id": string,"introduces": boolean,"prominence": Database["public"]['Enums']["character_prominence"]
+                    "character_id": string,"fragment_id": string,"introduces": boolean,"is_primary": boolean,"prominence": Database["public"]['Enums']["character_prominence"]
                   }
                   ComputedFields: never
                   Insert: {
-                    "character_id": string,"fragment_id": string,"introduces"?: boolean,"prominence"?: Database["public"]['Enums']["character_prominence"]
+                    "character_id": string,"fragment_id": string,"introduces"?: boolean,"is_primary"?: boolean,"prominence"?: Database["public"]['Enums']["character_prominence"]
                   }
                   Update: {
-                    "character_id"?: string,"fragment_id"?: string,"introduces"?: boolean,"prominence"?: Database["public"]['Enums']["character_prominence"]
+                    "character_id"?: string,"fragment_id"?: string,"introduces"?: boolean,"is_primary"?: boolean,"prominence"?: Database["public"]['Enums']["character_prominence"]
                   }
                   Relationships: [
                     {
@@ -1090,6 +1090,9 @@ isOneToOne: false
                            },
 "fn_check_fragment_local":
 { Args: { "p_frag": Omit<Database["public"]['Tables']["fragments"]['Row'], Database["public"]['Tables']["fragments"]['ComputedFields']> }; Returns: Json
+                           },
+"fn_check_history_revision_dropped":
+{ Args: { "p_fragment_id": string,"p_previous_contingency_nos": number[] | null,"p_proposed_contingency_nos": number[] | null }; Returns: Json
                            },
 "fn_check_issue":
 { Args: { "p_code": string,"p_context"?: Json,"p_entity": string,"p_entity_id": string,"p_message": string,"p_severity": string }; Returns: Json
