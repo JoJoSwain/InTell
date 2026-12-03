@@ -134,6 +134,10 @@ export const CharacterSnapshot = z
           .strict(),
       )
       .optional(),
+    /** ADR 0011 — absent on pre-card-design snapshots. */
+    cardRole: L10n.optional(),
+    cardQuote: L10n.optional(),
+    cardQuoteFragmentId: Uuid.nullable().optional(),
     status: PublishStatus,
   })
   .strict();

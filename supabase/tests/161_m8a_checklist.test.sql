@@ -67,9 +67,9 @@ select ok(
   'NO_CARD_DESCRIPTION fires'
 );
 
--- CARD_DESCRIPTION_LONG (241 code points)
+-- CARD_DESCRIPTION_LONG (141 code points; ADR 0011 limit 140)
 update public.characters
-   set public_intro = jsonb_build_object('en', repeat('x', 241))
+   set public_intro = jsonb_build_object('en', repeat('x', 141))
  where id = 'aaaaaaaa-bbbb-4ccc-8ddd-000000000020';
 
 select ok(
@@ -83,7 +83,7 @@ select ok(
     ) f
     where f->>'code' = 'CARD_DESCRIPTION_LONG'
   ),
-  'CARD_DESCRIPTION_LONG fires at 241 chars'
+  'CARD_DESCRIPTION_LONG fires at 141 chars'
 );
 
 update public.characters

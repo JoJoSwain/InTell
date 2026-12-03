@@ -55,6 +55,19 @@ export {
   RegionPackDevice,
   PackIndexEntry,
 } from "./schemas/packs";
+export { codePointLength } from "./text/codePointLength";
+export {
+  CARD_DESCRIPTION_MAX,
+  CARD_ROLE_MAX,
+  FIELD_NOTE_MAX,
+} from "./chronicles/limits";
+export { keyColor } from "./chronicles/keyColor";
+export {
+  TIES_MAX,
+  computeTies,
+  type TiesCharacter,
+  type TiesFeaturingLink,
+} from "./chronicles/ties";
 export { DeviceAudioSettings } from "./schemas/settings";
 export {
   audioProvenanceSchema,

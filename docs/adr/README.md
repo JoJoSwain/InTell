@@ -13,3 +13,4 @@
 | [0008](./0008-grove-sound-model.md) | The grove sound model: a key, a foundation, chords at each fragment (Accepted; amended by 0009) |
 | [0009](./0009-sound-production-system.md) | The sound production system: one framework, every grove (Accepted) |
 | [0010](./0010-progressive-reveal.md) | Progressive reveal of groves on the map (Accepted) |
+| [0011](./0011-chronicles-card-design.md) | The Chronicles card design (Accepted) |

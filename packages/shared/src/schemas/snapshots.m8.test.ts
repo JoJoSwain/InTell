@@ -83,6 +83,20 @@ describe("M8 snapshot schemas", () => {
     expect(parsed.highlights?.[0]?.slot).toBe(1);
   });
 
+  it("CharacterSnapshot accepts ADR 0011 card fields", () => {
+    const parsed = CharacterSnapshot.parse({
+      ...charBase,
+      hasCard: true,
+      cardRole: { en: "Guide" },
+      cardQuote: { en: "Come walk with me." },
+      cardQuoteFragmentId: "aaaaaaaa-bbbb-4ccc-8ddd-000000000030",
+    });
+    expect(parsed.cardRole).toEqual({ en: "Guide" });
+    expect(parsed.cardQuoteFragmentId).toBe(
+      "aaaaaaaa-bbbb-4ccc-8ddd-000000000030",
+    );
+  });
+
   it("CharacterSnapshot rejects highlight slot outside 1–3", () => {
     expect(() =>
       CharacterSnapshot.parse({

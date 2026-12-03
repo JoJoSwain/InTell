@@ -478,20 +478,27 @@ begin
 
   insert into public.characters (
     id, name, notes, public_name, public_intro, portrait_image_id, status,
-    has_card, leitmotif_asset_id, leitmotif_description
+    has_card, leitmotif_asset_id, leitmotif_description,
+    card_role, card_quote, card_quote_fragment_id
   ) values
     (c_char_a_id, 'River', 'Internal notes: demo character A',
      '{"en":"River"}'::jsonb,
      '{"en":"River welcomes you to the refuge."}'::jsonb,
      c_portrait_a_id, 'draft',
      true, c_asset_motif_day_id,
-     '{"en":"a rising three-note horn call, warm and hopeful"}'::jsonb),
+     '{"en":"a rising three-note horn call, warm and hopeful"}'::jsonb,
+     '{"en":"[placeholder] Guide"}'::jsonb,
+     '{}'::jsonb,
+     null),
     (c_char_b_id, 'Keeper', 'Internal notes: demo character B',
      '{"en":"Keeper"}'::jsonb,
      '{"en":"Keeper watches from the buildings."}'::jsonb,
      c_portrait_b_id, 'draft',
      true, c_asset_motif_night_id,
-     '{"en":"a low reed motif under evening light"}'::jsonb);
+     '{"en":"a low reed motif under evening light"}'::jsonb,
+     '{"en":"[placeholder] Watcher"}'::jsonb,
+     '{}'::jsonb,
+     null);
 
   ---------------------------------------------------------------------------
   -- Groves (working status draft until publish commit)
@@ -541,10 +548,14 @@ begin
     0
   );
 
-  -- Home grove set after groves exist (FK)
+  -- Home grove set after groves exist (FK); demo key for ADR 0011 homeGroveKey
   update public.characters
      set home_grove_id = c_grove_id
    where id in (c_char_a_id, c_char_b_id);
+
+  update public.groves
+     set music_key = 'E minor', tempo_bpm = 72
+   where id = c_grove_id;
 
   insert into public.grove_journeys (grove_id, mode, passage) values
     (c_grove_id, 'walk', '{"en":"TEST walk journey — on foot to the opening root."}'::jsonb),
@@ -620,6 +631,16 @@ begin
     (c_char_b_id, 1, c_frag2_id, '{"en":"From the buildings"}'::jsonb),
     (c_char_b_id, 2, c_frag5_id, '{"en":"Keeper waits"}'::jsonb),
     (c_char_b_id, 3, c_frag6_id, '{"en":"At the ending"}'::jsonb);
+
+  -- ADR 0011 field-note placeholders (quote + featuring fragment together)
+  update public.characters
+     set card_quote = '{"en":"[placeholder] Come walk with me."}'::jsonb,
+         card_quote_fragment_id = c_frag1_id
+   where id = c_char_a_id;
+  update public.characters
+     set card_quote = '{"en":"[placeholder] I keep the threshold."}'::jsonb,
+         card_quote_fragment_id = c_frag2_id
+   where id = c_char_b_id;
 
   ---------------------------------------------------------------------------
   -- Prerequisites
