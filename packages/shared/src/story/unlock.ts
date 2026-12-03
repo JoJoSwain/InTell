@@ -2,7 +2,7 @@ import { completionSatisfiesContingency } from "./contingency";
 import type { TimeWindow } from "../time/timeWindow";
 
 /**
- * Story unlock, marker state, and Chronicle replay (DATA_MODEL §14, ADR 0004).
+ * Story unlock, marker state, and Chronicle replay (DATA_MODEL §14, ADR 0004 / 0014).
  * Device rows are plain objects. This module does not read storage.
  */
 
@@ -14,6 +14,9 @@ export type CompletionRow = {
 };
 
 export type UnlockRow = { fragmentId: string };
+
+/** Sticky map reveal (ADR 0014); mirror of unlocks — once written, never deleted. */
+export type RevealRow = { fragmentId: string };
 
 export type VersionRef = {
   lang: string;
@@ -81,7 +84,11 @@ function epochFor(
   return external.find((row) => row.fragmentId === memberId)?.contingencyRevisionNo;
 }
 
-/** Any time version counts. An unknown member is never satisfied. */
+/**
+ * Prerequisite satisfaction for unlock / reveal chains.
+ * Either Day or Night counts; on-site only (ADR 0014).
+ * An unknown member is never satisfied.
+ */
 export function memberSatisfied(
   memberId: string,
   fragments: readonly FragmentInput[],
@@ -93,6 +100,7 @@ export function memberSatisfied(
   return completions.some(
     (row) =>
       row.fragmentId === memberId &&
+      row.onSite &&
       completionSatisfiesContingency(row.revisionNo, epoch),
   );
 }
@@ -145,9 +153,9 @@ export function unlockedFragmentIds(
 }
 
 /**
- * Progressive reveal (ADR 0010): roots always; others when any prerequisite
- * story has been completed (heard to the end). Unlock still requires all
- * prerequisite groups.
+ * Live progressive reveal (ADR 0010): roots always; others when any prerequisite
+ * story has been completed on site. Unlock still requires all prerequisite groups.
+ * Prefer {@link effectiveRevealedIds} for map / session / Chronicles (sticky).
  */
 export function isRevealed(
   fragment: FragmentInput,
@@ -163,7 +171,7 @@ export function isRevealed(
   );
 }
 
-/** Map / locked-cue reveal set (ADR 0010). */
+/** Live-only reveal set (tests / derivation). Map callers use effectiveRevealedIds. */
 export function revealedFragmentIds(
   fragments: readonly FragmentInput[],
   external: readonly ExternalPrerequisite[],
@@ -176,6 +184,61 @@ export function revealedFragmentIds(
     }
   }
   return set;
+}
+
+/**
+ * Sticky reveal union (ADR 0014): stored ∪ unlocked ∪ live isRevealed.
+ * Pure — callers load SQLite rows and pass them in.
+ */
+export function effectiveRevealedIds(input: {
+  fragments: readonly FragmentInput[];
+  external: readonly ExternalPrerequisite[];
+  completions: readonly CompletionRow[];
+  unlocks: readonly UnlockRow[];
+  storedReveals: readonly RevealRow[];
+}): Set<string> {
+  const set = new Set<string>();
+  for (const row of input.storedReveals) {
+    set.add(row.fragmentId);
+  }
+  for (const fragment of input.fragments) {
+    if (set.has(fragment.id)) continue;
+    const unlocked = isUnlocked(
+      fragment,
+      input.fragments,
+      input.external,
+      input.completions,
+      input.unlocks,
+    ).unlocked;
+    if (
+      unlocked ||
+      isRevealed(fragment, input.fragments, input.external, input.completions)
+    ) {
+      set.add(fragment.id);
+    }
+  }
+  return set;
+}
+
+/** Fragment ids whose reveal row should be written, in input order. */
+export function revealsToWrite(
+  fragments: readonly FragmentInput[],
+  external: readonly ExternalPrerequisite[],
+  completions: readonly CompletionRow[],
+  unlocks: readonly UnlockRow[],
+  storedReveals: readonly RevealRow[],
+): string[] {
+  const stored = new Set(storedReveals.map((row) => row.fragmentId));
+  const effective = effectiveRevealedIds({
+    fragments,
+    external,
+    completions,
+    unlocks,
+    storedReveals,
+  });
+  return fragments
+    .filter((fragment) => effective.has(fragment.id) && !stored.has(fragment.id))
+    .map((fragment) => fragment.id);
 }
 
 /** Fragment ids whose unlock row should be written, in input order. */
@@ -194,6 +257,7 @@ export function unlocksToWrite(
     .map((fragment) => fragment.id);
 }
 
+/** Any-window Contingency completion (chord “heard”, unlock epoch). */
 export function completedEpoch(
   fragment: FragmentInput,
   completions: readonly CompletionRow[],
@@ -201,6 +265,23 @@ export function completedEpoch(
   return completions.some(
     (row) =>
       row.fragmentId === fragment.id &&
+      completionSatisfiesContingency(row.revisionNo, fragment.contingencyRevisionNo),
+  );
+}
+
+/**
+ * On-site Contingency completion for one Day/Night window (ADR 0014 first listen).
+ */
+export function completedEpochForWindow(
+  fragment: FragmentInput,
+  completions: readonly CompletionRow[],
+  timeWindow: TimeWindow,
+): boolean {
+  return completions.some(
+    (row) =>
+      row.fragmentId === fragment.id &&
+      row.onSite &&
+      row.timeWindow === timeWindow &&
       completionSatisfiesContingency(row.revisionNo, fragment.contingencyRevisionNo),
   );
 }
@@ -239,7 +320,11 @@ export function markerState(input: {
     input.completions,
     input.unlocks,
   ).unlocked;
-  const done = completedEpoch(fragment, input.completions);
+  const done = completedEpochForWindow(
+    fragment,
+    input.completions,
+    input.timeWindow,
+  );
   const changed = heardOlderEpoch(fragment, input.completions) && !done;
   const playableNow = unlocked && hasVersion && !done;
   const opacity: 1 | 0.35 = unlocked && hasVersion ? 1 : 0.35;
@@ -249,8 +334,8 @@ export function markerState(input: {
 }
 
 /**
- * Unlocked, has a version for the window, and not completed for the current
- * contingency epoch. Used by the session queue and play paths.
+ * Unlocked, has a version for the window, and not completed on site for that
+ * window's Contingency epoch. Used by the session queue and play paths.
  */
 export function isPlayableNow(
   fragment: FragmentInput,

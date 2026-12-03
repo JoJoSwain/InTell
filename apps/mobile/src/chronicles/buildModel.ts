@@ -4,7 +4,7 @@
 import {
   GrovePackDevice,
   RegionPackDevice,
-  isRevealed,
+  effectiveRevealedIds,
   pickL10n,
   type FragmentInput,
   type GrovePack,
@@ -149,6 +149,8 @@ export function buildChroniclesData(input: {
   packs: readonly PackRow[];
   met: readonly MetCharacterRow[];
   completions: readonly CompletionRow[];
+  unlocks?: readonly { fragment_id: string }[];
+  reveals?: readonly { fragment_id: string }[];
   assetUriBySha: ReadonlyMap<string, string>;
   lang?: string;
   /** Dev overrides: force met / ending / new for a character. */
@@ -170,11 +172,19 @@ export function buildChroniclesData(input: {
     timeWindow: c.time_window as "day" | "night",
     onSite: c.on_site === 1,
   }));
-  const revealed = new Set(
-    fragments
-      .filter((f) => isRevealed(f, fragments, external, completionsForReveal))
-      .map((f) => f.id),
-  );
+  const unlockRows = (input.unlocks ?? []).map((u) => ({
+    fragmentId: u.fragment_id,
+  }));
+  const storedReveals = (input.reveals ?? []).map((r) => ({
+    fragmentId: r.fragment_id,
+  }));
+  const revealed = effectiveRevealedIds({
+    fragments,
+    external,
+    completions: completionsForReveal,
+    unlocks: unlockRows,
+    storedReveals,
+  });
 
   const groveNameById = new Map<string, string>();
   for (const g of groves) {

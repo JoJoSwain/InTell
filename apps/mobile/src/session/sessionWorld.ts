@@ -11,6 +11,7 @@ import {
   type CompletionRow,
   type ExternalPrerequisite,
   type FragmentInput,
+  type RevealRow,
   type SessionWorld,
   type TimeWindow,
   type UnlockRow,
@@ -95,6 +96,7 @@ export function buildPackedSession(args: {
   packs: PackRow[];
   completions: CompletionRow[];
   unlocks: UnlockRow[];
+  reveals: RevealRow[];
   settings: ExploringSettings;
   lang?: string;
   at?: Date;
@@ -210,6 +212,7 @@ export function buildPackedSession(args: {
       markers,
       completions: args.completions,
       unlocks: args.unlocks,
+      reveals: args.reveals,
       timeWindow,
       lang,
       settings: {

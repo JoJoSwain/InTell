@@ -154,6 +154,7 @@ function buildWorld(): {
       markers,
       completions: [],
       unlocks: [],
+      reveals: [],
       timeWindow: "day",
       lang: "en",
       settings: {
@@ -173,6 +174,7 @@ function applyWorldEffects(
 ): SessionWorld {
   let completions: CompletionRow[] = [...world.completions];
   let unlocks: UnlockRow[] = [...world.unlocks];
+  let reveals = [...world.reveals];
   for (const e of effects) {
     if (e.type === "recordCompletion") {
       completions = [
@@ -192,8 +194,15 @@ function applyWorldEffects(
         }
       }
     }
+    if (e.type === "writeReveals") {
+      for (const id of e.fragmentIds) {
+        if (!reveals.some((r) => r.fragmentId === id)) {
+          reveals = [...reveals, { fragmentId: id }];
+        }
+      }
+    }
   }
-  return { ...world, completions, unlocks };
+  return { ...world, completions, unlocks, reveals };
 }
 
 type Pending =

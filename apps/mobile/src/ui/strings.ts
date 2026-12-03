@@ -84,6 +84,7 @@ export const strings = {
   installDemo: "Install demo grove",
   installStress: "Install 300-marker grove",
   lookUp: "Look up. We'll keep playing.",
+  leavingEarlyHint: "Leaving early won't open what comes next",
   pauseNarration: "Pause",
   resumeNarration: "Resume",
   back10: "Back 10 seconds",

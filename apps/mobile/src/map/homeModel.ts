@@ -2,12 +2,12 @@ import {
   GrovePackDevice,
   RegionPackDevice,
   currentTimeWindow,
+  effectiveRevealedIds,
   groveShape,
   isUnlocked,
   markerState,
   pickL10n,
   pickVersion,
-  revealedFragmentIds,
   type CompletionRow,
   type ExternalPrerequisite,
   type FragmentInput,
@@ -71,6 +71,7 @@ export function modelsFromPacks(
     on_site: number;
   }[],
   unlocks: readonly { fragment_id: string }[],
+  reveals: readonly { fragment_id: string }[],
   timeWindow: TimeWindow,
 ): HomeModel {
   const done: CompletionRow[] = completions
@@ -82,6 +83,7 @@ export function modelsFromPacks(
       onSite: row.on_site === 1,
     }));
   const unlocked = unlocks.map((row) => ({ fragmentId: row.fragment_id }));
+  const storedReveals = reveals.map((row) => ({ fragmentId: row.fragment_id }));
 
   const groves: HomeGrove[] = [];
   const markers: HomeMarker[] = [];
@@ -116,7 +118,13 @@ export function modelsFromPacks(
     parsedGroves.push({ pack, inputs });
   }
 
-  const revealed = revealedFragmentIds(allInputs, allExternal, done);
+  const revealed = effectiveRevealedIds({
+    fragments: allInputs,
+    external: allExternal,
+    completions: done,
+    unlocks: unlocked,
+    storedReveals,
+  });
 
   for (const { pack, inputs } of parsedGroves) {
     const revealedShape = pack.fragments

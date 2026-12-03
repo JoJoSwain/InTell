@@ -208,6 +208,7 @@ function packedFrom(g: GrovePack, r: RegionPack): PackedSession {
       markers: {},
       completions: [],
       unlocks: [],
+      reveals: [],
       timeWindow: "day",
       lang: "en",
       settings: {
