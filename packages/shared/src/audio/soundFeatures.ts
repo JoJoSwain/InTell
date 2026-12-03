@@ -65,6 +65,11 @@ export const MUSIC_EDGE_GRACE_S = 15;
  * decoded, so apply's load wait cannot skew the bar grid.
  */
 export const MUSIC_LOOP_START_LOOKAHEAD_S = 0.3;
+/**
+ * Max wait for stem decode before arming the bar clock anyway (AUDIO-ANCHOR-1).
+ * Still schedules chords on the next bar — never off-grid.
+ */
+export const CHORD_HOLD_TIMEOUT_S = 2;
 /** Only pad/trim music loops within this delta of an exact bar length. */
 export const MUSIC_PAD_MAX_DELTA_MS = 50;
 /** Reschedule chord starts that land within this of "now" to the next bar. */

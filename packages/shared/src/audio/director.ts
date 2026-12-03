@@ -61,6 +61,7 @@ import {
   DAYNIGHT_FADE_IN_MS,
   DAYNIGHT_FADE_OUT_MS,
   DAYNIGHT_REST_MS,
+  CHORD_HOLD_TIMEOUT_S,
   MUSIC_EDGE_GRACE_S,
   MUSIC_LOOP_START_LOOKAHEAD_S,
   STEM_DEPTH_RAMP_MS,
@@ -117,9 +118,18 @@ function usableSha(state: DirectorState, sha: string | null | undefined): boolea
   return !state.failedShas.includes(sha);
 }
 
-function chordBarWhenSec(state: DirectorState, world: DirectorWorld): number {
+/**
+ * Next bar line on the grove music clock. Null until musicLoopAnchorSec is
+ * armed (stems decoded + lookahead) so chords never schedule against a fake
+ * clock — walk HG4 Root hit `anchor=none` before startLoopGroup (AUDIO-ANCHOR-1).
+ */
+function chordBarWhenSec(
+  state: DirectorState,
+  world: DirectorWorld,
+): number | null {
+  if (state.musicLoopAnchorSec == null) return null;
   return nextBarBoundarySec({
-    anchorSec: state.musicLoopAnchorSec ?? state.audioClockSec,
+    anchorSec: state.musicLoopAnchorSec,
     nowSec: state.audioClockSec,
     tempoBpm: world.tempoBpm,
     meterBeats: world.meterBeats,
@@ -456,9 +466,15 @@ function buildTargetMix(state: DirectorState, world: DirectorWorld): TargetMix {
       }));
   }
 
-  // Chord (SOUND-V2) — shed only; no hush / narration gates
+  // Chord (SOUND-V2) — shed only; no hush / narration gates.
+  // Hold until the music-loop bar clock is armed (AUDIO-ANCHOR-1).
   let chord: TargetMix["chord"] = null;
-  if (!shed.has("chord") && state.currentChordId) {
+  const chordWhenSec = chordBarWhenSec(state, world);
+  if (
+    !shed.has("chord") &&
+    state.currentChordId &&
+    chordWhenSec != null
+  ) {
     const frag = world.fragments.find((f) => f.id === state.currentChordId);
     if (frag) {
       const sha = resolveChordSha({
@@ -487,7 +503,7 @@ function buildTargetMix(state: DirectorState, world: DirectorWorld): TargetMix {
             p: mix.p,
             tier: frag.tier,
             distanceM: mix.distanceM,
-            whenSec: chordBarWhenSec(state, world),
+            whenSec: chordWhenSec,
             fadeMs: chordFadeMs(world),
           };
         }
@@ -930,8 +946,17 @@ function evaluateContinuous(
       stemShas.length > 0 &&
       stemShas.every((sha) => next.loadedShas.includes(sha))
     ) {
+      const holdSince = next.chordHoldSinceSec;
+      const waitedMs =
+        holdSince != null
+          ? Math.round((next.audioClockSec - holdSince) * 1000)
+          : 0;
       next.musicLoopAnchorSec =
         next.audioClockSec + MUSIC_LOOP_START_LOOKAHEAD_S;
+      next.lastAnchorArmedAtSec = next.musicLoopAnchorSec;
+      next.lastAnchorStemsReadyMs = waitedMs;
+      next.lastChordHoldWaitedMs = waitedMs > 0 ? waitedMs : null;
+      next.chordHoldSinceSec = null;
     }
   }
 
@@ -1112,6 +1137,31 @@ function evaluateContinuous(
         }
       }
     }
+  }
+
+  // AUDIO-ANCHOR-1: hold chords until the bar clock arms; after ~2 s arm from
+  // the music start formula anyway (simulator / stalled decode). Still on-grid.
+  if (
+    next.currentChordId &&
+    next.currentCueId &&
+    next.musicLoopAnchorSec == null &&
+    next.breath.phase === "idle"
+  ) {
+    if (next.chordHoldSinceSec == null) {
+      next.chordHoldSinceSec = next.audioClockSec;
+    }
+    const waited = next.audioClockSec - next.chordHoldSinceSec;
+    if (waited >= CHORD_HOLD_TIMEOUT_S) {
+      const waitedMs = Math.round(waited * 1000);
+      next.musicLoopAnchorSec =
+        next.audioClockSec + MUSIC_LOOP_START_LOOKAHEAD_S;
+      next.lastAnchorArmedAtSec = next.musicLoopAnchorSec;
+      next.lastAnchorStemsReadyMs = waitedMs;
+      next.lastChordHoldWaitedMs = waitedMs;
+      next.chordHoldSinceSec = null;
+    }
+  } else if (!next.currentChordId || next.musicLoopAnchorSec != null) {
+    next.chordHoldSinceSec = null;
   }
 
   // Motif tick

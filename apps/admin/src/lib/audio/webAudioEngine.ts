@@ -379,9 +379,11 @@ export class WebAudioEngine implements AudioEngine {
       loopStartMs: number;
       loopEndMs: number;
     }[],
+    opts?: { whenSec?: number; fadeInMs?: number; id?: string },
   ): LoopGroupHandle {
     const ctx = this.requireContext();
-    const id = makeId("loop");
+    const id = opts?.id ?? makeId("loop");
+    const when = opts?.whenSec ?? ctx.currentTime;
     const busGain = this.buses[bus];
     if (!busGain) throw new Error(`unknown bus ${bus}`);
     const stemNodes = stems.map((s) => {
@@ -398,7 +400,7 @@ export class WebAudioEngine implements AudioEngine {
       gain.gain.value = dbToGain(s.gainDb);
       source.connect(gain);
       gain.connect(busGain);
-      source.start(ctx.currentTime);
+      source.start(when);
       return {
         source,
         gain,
@@ -412,7 +414,7 @@ export class WebAudioEngine implements AudioEngine {
       bus,
       stemCount: stemNodes.length,
       stems: stemNodes,
-      startedAtContextTime: ctx.currentTime,
+      startedAtContextTime: when,
     });
     return { id, stemCount: stemNodes.length };
   }
@@ -722,7 +724,7 @@ export class WebAudioEngine implements AudioEngine {
    */
   startChord(
     h: BufferHandle,
-    p: { gainDb: number; fadeMs?: number; id?: string },
+    p: { gainDb: number; fadeMs?: number; id?: string; whenSec?: number },
   ): VoiceHandle {
     const ctx = this.requireContext();
     const busGain = this.buses.music;
@@ -730,6 +732,7 @@ export class WebAudioEngine implements AudioEngine {
     const buf = this.requireBuffer(h.sha);
     const id = p.id ?? makeId("chord");
     const fadeMs = p.fadeMs ?? CHORD_FADE_MS;
+    const when = p.whenSec ?? ctx.currentTime;
     const source = ctx.createBufferSource();
     source.buffer = buf.buffer;
     source.loop = true;
@@ -737,7 +740,7 @@ export class WebAudioEngine implements AudioEngine {
     gain.gain.value = 0.0001;
     source.connect(gain);
     gain.connect(busGain);
-    source.start(ctx.currentTime);
+    source.start(when);
     rampGain(gain.gain, ctx, dbToGain(p.gainDb), fadeMs);
     const voice: VoiceState = {
       id,
@@ -745,7 +748,7 @@ export class WebAudioEngine implements AudioEngine {
       bus: "music",
       source,
       gain,
-      startedAtContextTime: ctx.currentTime,
+      startedAtContextTime: when,
       offsetSec: 0,
       durationMs: buf.durationMs,
       paused: false,
