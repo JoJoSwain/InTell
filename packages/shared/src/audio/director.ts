@@ -61,6 +61,7 @@ import {
   DAYNIGHT_FADE_IN_MS,
   DAYNIGHT_FADE_OUT_MS,
   DAYNIGHT_REST_MS,
+  CHORD_HOLD_TIMEOUT_S,
   MUSIC_EDGE_GRACE_S,
   MUSIC_LOOP_START_LOOKAHEAD_S,
   STEM_DEPTH_RAMP_MS,
@@ -945,8 +946,17 @@ function evaluateContinuous(
       stemShas.length > 0 &&
       stemShas.every((sha) => next.loadedShas.includes(sha))
     ) {
+      const holdSince = next.chordHoldSinceSec;
+      const waitedMs =
+        holdSince != null
+          ? Math.round((next.audioClockSec - holdSince) * 1000)
+          : 0;
       next.musicLoopAnchorSec =
         next.audioClockSec + MUSIC_LOOP_START_LOOKAHEAD_S;
+      next.lastAnchorArmedAtSec = next.musicLoopAnchorSec;
+      next.lastAnchorStemsReadyMs = waitedMs;
+      next.lastChordHoldWaitedMs = waitedMs > 0 ? waitedMs : null;
+      next.chordHoldSinceSec = null;
     }
   }
 
@@ -1127,6 +1137,31 @@ function evaluateContinuous(
         }
       }
     }
+  }
+
+  // AUDIO-ANCHOR-1: hold chords until the bar clock arms; after ~2 s arm from
+  // the music start formula anyway (simulator / stalled decode). Still on-grid.
+  if (
+    next.currentChordId &&
+    next.currentCueId &&
+    next.musicLoopAnchorSec == null &&
+    next.breath.phase === "idle"
+  ) {
+    if (next.chordHoldSinceSec == null) {
+      next.chordHoldSinceSec = next.audioClockSec;
+    }
+    const waited = next.audioClockSec - next.chordHoldSinceSec;
+    if (waited >= CHORD_HOLD_TIMEOUT_S) {
+      const waitedMs = Math.round(waited * 1000);
+      next.musicLoopAnchorSec =
+        next.audioClockSec + MUSIC_LOOP_START_LOOKAHEAD_S;
+      next.lastAnchorArmedAtSec = next.musicLoopAnchorSec;
+      next.lastAnchorStemsReadyMs = waitedMs;
+      next.lastChordHoldWaitedMs = waitedMs;
+      next.chordHoldSinceSec = null;
+    }
+  } else if (!next.currentChordId || next.musicLoopAnchorSec != null) {
+    next.chordHoldSinceSec = null;
   }
 
   // Motif tick

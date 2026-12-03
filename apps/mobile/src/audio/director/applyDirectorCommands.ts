@@ -185,6 +185,33 @@ function breadcrumbApplied(command: DirectorCommand): void {
   }
 }
 
+/** AUDIO-ANCHOR-1 layer-start crumb for toolkit checks.mjs. */
+function layerStartBreadcrumb(
+  layer: "music" | "chord",
+  id: string,
+  whenSec: number | undefined,
+  deps: CommandApplyDeps,
+): void {
+  const engineClock = deps.engine as unknown as {
+    getContextCurrentTime?: () => number;
+  };
+  const ctxNow = engineClock.getContextCurrentTime?.() ?? 0;
+  const when = whenSec ?? ctxNow;
+  const anchor = deps.musicLoopAnchorSec;
+  const phase =
+    anchor != null && deps.tempoBpm != null && deps.tempoBpm > 0
+      ? barPhase({
+          anchorSec: anchor,
+          whenSec: when,
+          tempoBpm: deps.tempoBpm,
+          meterBeats: deps.meterBeats ?? 4,
+        })
+      : null;
+  pushAudioBreadcrumb(
+    `layer start ${layer} id=${id8(id)} whenSec=${when.toFixed(3)} ctxNow=${ctxNow.toFixed(3)} anchor=${anchor != null ? anchor.toFixed(3) : "none"} barPhase=${phase == null ? "n/a" : phase.toFixed(2)}`,
+  );
+}
+
 function maybeChordGainBreadcrumb(p: {
   gainDb: number;
   p: number;
@@ -528,6 +555,14 @@ export async function applyDirectorCommands(
           if (startedAt != null) {
             deps.onMusicLoopStarted?.(startedAt);
           }
+          if (command.bus === "music") {
+            layerStartBreadcrumb(
+              "music",
+              command.id,
+              command.whenSec ?? startedAt,
+              deps,
+            );
+          }
           breadcrumbApplied(command);
           break;
         }
@@ -640,6 +675,7 @@ export async function applyDirectorCommands(
             pushAudioBreadcrumb(
               `chord start ${id8(command.id)} phase=${phaseStr} anchor=${anchor != null ? anchor.toFixed(2) : "none"}`,
             );
+            layerStartBreadcrumb("chord", command.id, command.whenSec, deps);
           }
           next.set(command.id, voice);
           breadcrumbApplied(command);
