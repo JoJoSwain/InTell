@@ -117,9 +117,18 @@ function usableSha(state: DirectorState, sha: string | null | undefined): boolea
   return !state.failedShas.includes(sha);
 }
 
-function chordBarWhenSec(state: DirectorState, world: DirectorWorld): number {
+/**
+ * Next bar line on the grove music clock. Null until musicLoopAnchorSec is
+ * armed (stems decoded + lookahead) so chords never schedule against a fake
+ * clock — walk HG4 Root hit `anchor=none` before startLoopGroup (AUDIO-ANCHOR-1).
+ */
+function chordBarWhenSec(
+  state: DirectorState,
+  world: DirectorWorld,
+): number | null {
+  if (state.musicLoopAnchorSec == null) return null;
   return nextBarBoundarySec({
-    anchorSec: state.musicLoopAnchorSec ?? state.audioClockSec,
+    anchorSec: state.musicLoopAnchorSec,
     nowSec: state.audioClockSec,
     tempoBpm: world.tempoBpm,
     meterBeats: world.meterBeats,
@@ -456,9 +465,15 @@ function buildTargetMix(state: DirectorState, world: DirectorWorld): TargetMix {
       }));
   }
 
-  // Chord (SOUND-V2) — shed only; no hush / narration gates
+  // Chord (SOUND-V2) — shed only; no hush / narration gates.
+  // Hold until the music-loop bar clock is armed (AUDIO-ANCHOR-1).
   let chord: TargetMix["chord"] = null;
-  if (!shed.has("chord") && state.currentChordId) {
+  const chordWhenSec = chordBarWhenSec(state, world);
+  if (
+    !shed.has("chord") &&
+    state.currentChordId &&
+    chordWhenSec != null
+  ) {
     const frag = world.fragments.find((f) => f.id === state.currentChordId);
     if (frag) {
       const sha = resolveChordSha({
@@ -487,7 +502,7 @@ function buildTargetMix(state: DirectorState, world: DirectorWorld): TargetMix {
             p: mix.p,
             tier: frag.tier,
             distanceM: mix.distanceM,
-            whenSec: chordBarWhenSec(state, world),
+            whenSec: chordWhenSec,
             fadeMs: chordFadeMs(world),
           };
         }

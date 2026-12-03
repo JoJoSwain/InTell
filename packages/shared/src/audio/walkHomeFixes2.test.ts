@@ -159,6 +159,9 @@ describe("WALK-HOME-FIXES-2 clock + grace + dwell", () => {
     expect(r.commands.some((c) => c.type === "load" && c.sha === "stem-f")).toBe(
       true,
     );
+    // No startChord until the bar clock is armed (AUDIO-ANCHOR-1 / HG4).
+    expect(r.commands.some((c) => c.type === "startChord")).toBe(false);
+    expect(r.state.lastEmitted.chord).toBeNull();
 
     const ready = directorStep(
       r.state,
@@ -178,6 +181,13 @@ describe("WALK-HOME-FIXES-2 clock + grace + dwell", () => {
     expect(start?.type).toBe("startLoopGroup");
     if (start?.type === "startLoopGroup") {
       expect(start.whenSec).toBe(12.5 + MUSIC_LOOP_START_LOOKAHEAD_S);
+    }
+    const chord = ready.commands.find((c) => c.type === "startChord");
+    expect(chord?.type).toBe("startChord");
+    if (chord?.type === "startChord") {
+      expect(chord.whenSec).toBeGreaterThanOrEqual(
+        12.5 + MUSIC_LOOP_START_LOOKAHEAD_S,
+      );
     }
   });
 
