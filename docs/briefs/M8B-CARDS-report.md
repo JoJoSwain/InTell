@@ -4,8 +4,7 @@
 ADR 0011 simple/full cards, grove-grouped Chronicles screen, `seen_at` device migration, gated dev gallery, and type-line options A/B/C for Jordan.
 
 ## PR
-- Branch: `a/m8b-cards`
-- (filled after open)
+- [#83](https://github.com/JoJoSwain/InTell/pull/83) · branch `a/m8b-cards` · head `b7a1be0`
 
 ## Bold type line (default = A until Jordan picks)
 Screenshots (gitignored under `local/m8b-cards/`):
