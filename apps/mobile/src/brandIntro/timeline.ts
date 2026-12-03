@@ -72,3 +72,44 @@ export function logoBoxLayout(screenW: number, screenH: number) {
     dotDiameter: DOT_DIAMETER * k,
   };
 }
+
+/** Seconds when the start-dot reach animation finishes (at + duration). */
+export function startDotEndsAtS(): number {
+  return TIMELINE.startDot.at + TIMELINE.startDot.duration;
+}
+
+/**
+ * Burst / ring diameter for progress in [0, 1].
+ * progress ≤ 0 → 0 (not drawn). Otherwise floor at startDiameter so Android
+ * never clips a sub-pixel square (SPLASH-DOT-FIX).
+ */
+export function burstDiameter(
+  progress: number,
+  startDiameter: number,
+  finalDiameter: number,
+): number {
+  "worklet";
+  if (progress <= 0) return 0;
+  const p = progress > 1 ? 1 : progress;
+  const start = startDiameter > 0 ? startDiameter : 0;
+  const finalD = finalDiameter > start ? finalDiameter : start;
+  return start + p * (finalD - start);
+}
+
+/** Linear start-dot size for timeline-invariant tests (easing ignored). */
+export function startDotDiameterAt(tS: number, fullDiameter: number): number {
+  const { at, duration } = TIMELINE.startDot;
+  if (tS < at) return 0;
+  if (tS >= at + duration) return fullDiameter;
+  return ((tS - at) / duration) * fullDiameter;
+}
+
+/** Linear segment progress for a TIMELINE entry (0 before `at`, 1 after end). */
+export function timelineProgressAt(
+  tS: number,
+  segment: { readonly at: number; readonly duration: number },
+): number {
+  if (tS < segment.at) return 0;
+  if (tS >= segment.at + segment.duration) return 1;
+  return (tS - segment.at) / segment.duration;
+}

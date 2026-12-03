@@ -35,7 +35,9 @@ import {
   RING_FINAL_DIAMETER,
   SKIP_FADE_S,
   TIMELINE,
+  burstDiameter,
   logoBoxLayout,
+  startDotEndsAtS,
 } from "./timeline";
 
 const blueShape = require("../../assets/brand-intro/blue-shape.png") as ImageSourcePropType;
@@ -54,12 +56,14 @@ function bezier(c: readonly [number, number, number, number]) {
 /**
  * Growing circular window. Child is full-screen content offset so it stays
  * fixed on screen while the window expands from (originX, originY).
+ * startDiameter: floor size once progress > 0 (full start-dot); never grow from ~0.
  */
 function CircleReveal({
   originX,
   originY,
   screenW,
   screenH,
+  startDiameter,
   progress,
   children,
 }: {
@@ -67,12 +71,27 @@ function CircleReveal({
   originY: number;
   screenW: number;
   screenH: number;
+  startDiameter: number;
   progress: SharedValue<number>;
   children: ReactNode;
 }) {
+  const finalDiameter = REVEAL_FINAL_RADIUS * 2;
   // Grow via width/height + matching corner radii — never transform:scale.
   const windowStyle = useAnimatedStyle(() => {
-    const diameter = Math.max(0.01, progress.value * REVEAL_FINAL_RADIUS * 2);
+    const diameter = burstDiameter(
+      progress.value,
+      startDiameter,
+      finalDiameter,
+    );
+    if (diameter <= 0) {
+      return {
+        position: "absolute" as const,
+        width: 0,
+        height: 0,
+        opacity: 0,
+        overflow: "hidden" as const,
+      };
+    }
     const r = diameter / 2;
     return {
       position: "absolute" as const,
@@ -86,10 +105,18 @@ function CircleReveal({
       borderBottomLeftRadius: r,
       borderBottomRightRadius: r,
       overflow: "hidden" as const,
+      opacity: 1,
     };
   });
   const innerStyle = useAnimatedStyle(() => {
-    const diameter = Math.max(0.01, progress.value * REVEAL_FINAL_RADIUS * 2);
+    const diameter = burstDiameter(
+      progress.value,
+      startDiameter,
+      finalDiameter,
+    );
+    if (diameter <= 0) {
+      return { position: "absolute" as const, width: 0, height: 0 };
+    }
     const r = diameter / 2;
     return {
       position: "absolute" as const,
@@ -112,16 +139,30 @@ function EchoRing({
   originX,
   originY,
   color,
+  startDiameter,
   progress,
 }: {
   originX: number;
   originY: number;
   color: string;
+  startDiameter: number;
   progress: SharedValue<number>;
 }) {
   // Size via width/height (same as CircleReveal) — no transform:scale.
   const style = useAnimatedStyle(() => {
-    const d = Math.max(0.01, progress.value * RING_FINAL_DIAMETER);
+    const d = burstDiameter(
+      progress.value,
+      startDiameter,
+      RING_FINAL_DIAMETER,
+    );
+    if (d <= 0) {
+      return {
+        position: "absolute" as const,
+        width: 0,
+        height: 0,
+        opacity: 0,
+      };
+    }
     const r = d / 2;
     return {
       position: "absolute" as const,
@@ -251,6 +292,8 @@ export function BrandIntro({ reduceMotion, onDone }: BrandIntroProps) {
   const { width: screenW, height: screenH } = useWindowDimensions();
   const box = logoBoxLayout(screenW, screenH);
   const [skipped, setSkipped] = useState(false);
+  /** Guard (a): mount bursts only after the start-dot finishes growing. */
+  const [burstsReady, setBurstsReady] = useState(false);
   const finishedRef = useRef(false);
 
   const stageOpacity = useSharedValue(1);
@@ -272,6 +315,15 @@ export function BrandIntro({ reduceMotion, onDone }: BrandIntroProps) {
   useEffect(() => {
     markBrandIntroPlayedThisProcess();
   }, []);
+
+  useEffect(() => {
+    // Guard (a): do not mount CircleReveal/EchoRing while the start-dot grows.
+    // Timeline: startDot ends at 0.50s; ring1 0.57s; negativeReveal 0.65s.
+    if (reduceMotion || skipped) return;
+    const delayMs = Math.round(startDotEndsAtS() * 1000);
+    const id = setTimeout(() => setBurstsReady(true), delayMs);
+    return () => clearTimeout(id);
+  }, [reduceMotion, skipped]);
 
   useEffect(() => {
     if (skipped) {
@@ -433,59 +485,73 @@ export function BrandIntro({ reduceMotion, onDone }: BrandIntroProps) {
         <>
           <Animated.View pointerEvents="none" style={startDotStyle} />
 
-          <CircleReveal
-            originX={box.dot1.x}
-            originY={box.dot1.y}
-            screenW={screenW}
-            screenH={screenH}
-            progress={negReveal}
-          >
-            <View
-              style={[StyleSheet.absoluteFill, { backgroundColor: DEEP_BLUE }]}
-            >
-              <LogoStack
-                box={box}
-                shapeTint="#FFFFFF"
-                lettersSource={lettersNodot}
-                lettersTint={DEEP_BLUE}
-                pop={negPop}
+          {burstsReady ? (
+            <>
+              <CircleReveal
+                originX={box.dot1.x}
+                originY={box.dot1.y}
+                screenW={screenW}
+                screenH={screenH}
+                startDiameter={box.dotDiameter}
+                progress={negReveal}
+              >
+                <View
+                  style={[
+                    StyleSheet.absoluteFill,
+                    { backgroundColor: DEEP_BLUE },
+                  ]}
+                >
+                  <LogoStack
+                    box={box}
+                    shapeTint="#FFFFFF"
+                    lettersSource={lettersNodot}
+                    lettersTint={DEEP_BLUE}
+                    pop={negPop}
+                  />
+                </View>
+              </CircleReveal>
+
+              <EchoRing
+                originX={box.dot1.x}
+                originY={box.dot1.y}
+                color={DEEP_BLUE}
+                startDiameter={box.dotDiameter}
+                progress={ring1}
               />
-            </View>
-          </CircleReveal>
 
-          <EchoRing
-            originX={box.dot1.x}
-            originY={box.dot1.y}
-            color={DEEP_BLUE}
-            progress={ring1}
-          />
+              <CircleReveal
+                originX={box.dot2.x}
+                originY={box.dot2.y}
+                screenW={screenW}
+                screenH={screenH}
+                startDiameter={box.dotDiameter}
+                progress={posReveal}
+              >
+                <View
+                  style={[
+                    StyleSheet.absoluteFill,
+                    { backgroundColor: "#FFFFFF" },
+                  ]}
+                >
+                  <LogoStack
+                    box={box}
+                    shapeTint={DEEP_BLUE}
+                    lettersSource={letters}
+                    lettersTint="#FFFFFF"
+                    pop={posPop}
+                  />
+                </View>
+              </CircleReveal>
 
-          <CircleReveal
-            originX={box.dot2.x}
-            originY={box.dot2.y}
-            screenW={screenW}
-            screenH={screenH}
-            progress={posReveal}
-          >
-            <View
-              style={[StyleSheet.absoluteFill, { backgroundColor: "#FFFFFF" }]}
-            >
-              <LogoStack
-                box={box}
-                shapeTint={DEEP_BLUE}
-                lettersSource={letters}
-                lettersTint="#FFFFFF"
-                pop={posPop}
+              <EchoRing
+                originX={box.dot2.x}
+                originY={box.dot2.y}
+                color="#FFFFFF"
+                startDiameter={box.dotDiameter}
+                progress={ring2}
               />
-            </View>
-          </CircleReveal>
-
-          <EchoRing
-            originX={box.dot2.x}
-            originY={box.dot2.y}
-            color="#FFFFFF"
-            progress={ring2}
-          />
+            </>
+          ) : null}
         </>
       )}
 
