@@ -290,7 +290,7 @@ export async function buildGrovePackObject(
     // ADR 0015 — earlier Contingency epochs → earlierRevisions (not revisions[]).
     const { data: allRevs } = await supabase
       .from("fragment_revisions")
-      .select("id, revision_no, change_kind, status")
+      .select("id, revision_no, change_kind, status, telling_title, release_id")
       .eq("fragment_id", fid);
     const refs = (allRevs ?? []).map((r) => ({
       revisionNo: Number(r.revision_no),
@@ -298,24 +298,63 @@ export async function buildGrovePackObject(
       changeKind: r.change_kind as "contingency" | "correction",
       id: String(r.id),
       status: String(r.status ?? "published"),
+      tellingTitle:
+        typeof r.telling_title === "string" && r.telling_title.trim()
+          ? r.telling_title.trim()
+          : null,
+      releaseId: r.release_id ? String(r.release_id) : null,
     }));
     const collapsed = collapseEarlierContingencyEpochs(refs, contingencyNo);
     const fragTitle =
       (fragById.get(fid)?.data.title as Record<string, string> | undefined) ??
       { en: "Earlier" };
+    const releaseIds = [
+      ...new Set(
+        collapsed
+          .map((e) => refs.find((r) => r.revisionNo === e.contingencyRevisionNo))
+          .map((r) => r?.releaseId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    const publishedAtByRelease = new Map<string, string>();
+    if (releaseIds.length > 0) {
+      const { data: releases } = await supabase
+        .from("releases")
+        .select("id, published_at")
+        .in("id", releaseIds);
+      for (const rel of releases ?? []) {
+        if (rel.published_at) {
+          publishedAtByRelease.set(String(rel.id), String(rel.published_at));
+        }
+      }
+    }
     const earlierEntries: Record<string, unknown>[] = [];
     for (const epoch of collapsed) {
-      const row = refs.find((r) => r.revisionNo === epoch.revisionNo);
-      if (!row) continue;
-      const versions = await packRevisionVersions(row.id, historyAssetMap, {
+      const tip = refs.find((r) => r.revisionNo === epoch.revisionNo);
+      if (!tip) continue;
+      // Title + go-live come from the Contingency that started the epoch (not Corrections).
+      const start = refs.find(
+        (r) => r.revisionNo === epoch.contingencyRevisionNo,
+      );
+      const tellingTitle = start?.tellingTitle ?? null;
+      const versionTitle = tellingTitle
+        ? ({ en: tellingTitle } as Record<string, string>)
+        : fragTitle;
+      const versions = await packRevisionVersions(tip.id, historyAssetMap, {
         historyStyle: true,
-        title: fragTitle,
+        title: versionTitle,
       });
       if (versions.length === 0) continue;
+      const publishedAt =
+        start?.releaseId
+          ? publishedAtByRelease.get(start.releaseId)
+          : undefined;
       earlierEntries.push({
         revisionNo: epoch.revisionNo,
         contingencyRevisionNo: epoch.contingencyRevisionNo,
-        retired: row.status === "retired",
+        retired: tip.status === "retired",
+        ...(tellingTitle ? { tellingTitle } : {}),
+        ...(publishedAt ? { publishedAt } : {}),
         versions,
       });
     }

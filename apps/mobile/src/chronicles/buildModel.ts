@@ -27,6 +27,7 @@ import {
 import type { FullCardModel } from "./FullCard";
 import {
   buildPriorTellings,
+  groupPriorTellings,
   type HistoryFetchState,
 } from "./priorTellings";
 
@@ -295,15 +296,18 @@ export function buildChroniclesData(input: {
       });
     });
 
-    const priorTellings = buildPriorTellings({
-      characterId: id,
-      groves,
-      regionHistoryFragmentIds: c.historyFragmentIds,
-      completions: input.completions,
-      assetUriBySha: input.assetUriBySha,
-      fetchStateBySha: input.historyFetchStateBySha,
-      lang,
-    });
+    const priorTellings = groupPriorTellings(
+      buildPriorTellings({
+        characterId: id,
+        groves,
+        regionHistoryFragmentIds: c.historyFragmentIds,
+        completions: input.completions,
+        assetUriBySha: input.assetUriBySha,
+        fetchStateBySha: input.historyFetchStateBySha,
+        lang,
+      }),
+      lang === "es" ? "es" : "en-US",
+    );
 
     byId.set(id, {
       id,

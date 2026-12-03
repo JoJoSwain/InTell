@@ -32,6 +32,8 @@ export { resolveKeyColor } from "./keyColorResolve";
 export { MUTED } from "./geometry";
 export {
   buildPriorTellings,
+  groupPriorTellings,
   type PriorTellingRow,
+  type PriorTellingGroup,
   type HistoryFetchState,
 } from "./priorTellings";

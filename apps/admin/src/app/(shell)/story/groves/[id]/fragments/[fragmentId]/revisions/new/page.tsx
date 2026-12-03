@@ -31,17 +31,31 @@ export default async function NewRevisionPage({ params }: Props) {
     .maybeSingle();
   if (!fragment || fragment.grove_id !== groveId) notFound();
 
-  const { count } = await supabase
+  const { data: revisions } = await supabase
     .from("fragment_revisions")
-    .select("id", { count: "exact", head: true })
-    .eq("fragment_id", fragmentId);
+    .select("id, revision_no, change_kind, telling_title")
+    .eq("fragment_id", fragmentId)
+    .order("revision_no", { ascending: true });
 
   const { data: assets } = await supabase
     .from("audio_assets")
     .select("id, title, kind, staging_path")
     .order("title");
 
-  const isFirst = (count ?? 0) === 0;
+  const list = revisions ?? [];
+  const isFirst = list.length === 0;
+  const contingencies = list.filter((r) => r.change_kind === "contingency");
+  const original = contingencies.find((r) => Number(r.revision_no) === 1);
+  const laterContingencies = contingencies.filter(
+    (r) => Number(r.revision_no) > 1,
+  );
+  const originalTitle =
+    typeof original?.telling_title === "string"
+      ? original.telling_title.trim()
+      : "";
+  const needsEarlierTitle =
+    !isFirst && laterContingencies.length === 0 && !originalTitle;
+
   const title = l10nEn(fragment.title as Record<string, string>);
 
   return (
@@ -54,6 +68,7 @@ export default async function NewRevisionPage({ params }: Props) {
         fragmentId={fragmentId}
         isFirst={isFirst}
         canWrite
+        needsEarlierTitle={needsEarlierTitle}
         audioAssets={(assets ?? []).map((a) => ({
           id: a.id as string,
           title: String(a.title ?? a.id),
