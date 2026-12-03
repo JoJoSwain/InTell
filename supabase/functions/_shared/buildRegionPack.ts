@@ -278,12 +278,17 @@ export async function assembleRegionPackObject(
     }
   }
 
-  // M8 Chronicles: meetable carded characters whose home grove is in this region.
+  // M8 / ADR 0011 Chronicles: meetable carded characters whose home grove is in this region.
   const { data: regionGroves } = await client
     .from("groves")
-    .select("id")
+    .select("id, music_key")
     .eq("region_id", regionId);
   const groveIdsInRegion = new Set((regionGroves ?? []).map((g) => String(g.id)));
+  const musicKeyByGrove = new Map<string, string>();
+  for (const g of regionGroves ?? []) {
+    const key = g.music_key != null ? String(g.music_key).trim() : "";
+    if (key) musicKeyByGrove.set(String(g.id), key);
+  }
 
   const { data: fragSnapRows } = await client
     .from("published_snapshots")
@@ -325,6 +330,79 @@ export async function assembleRegionPackObject(
     entry: Record<string, unknown>;
   };
   const chronicleCandidates: ChronicleCandidate[] = [];
+
+  // Featuring incidence for ties (published fragments only).
+  type FeatLink = {
+    fragmentId: string;
+    characterId: string;
+    fragmentStatus: string;
+  };
+  const featuringLinks: FeatLink[] = [];
+  for (const f of fragById.values()) {
+    for (const link of f.characters) {
+      featuringLinks.push({
+        fragmentId: f.id,
+        characterId: link.characterId,
+        fragmentStatus: f.status,
+      });
+    }
+  }
+
+  type CharMeta = {
+    id: string;
+    englishName: string;
+    hasCard: boolean;
+  };
+  const allCharMeta: CharMeta[] = [];
+  for (const row of charSnapRows ?? []) {
+    const c = parseSnapshot("character", row.data);
+    const en =
+      c.publicName && typeof c.publicName === "object" && "en" in c.publicName
+        ? String((c.publicName as { en?: string }).en ?? "")
+        : "";
+    allCharMeta.push({
+      id: c.id,
+      englishName: en,
+      hasCard: Boolean(c.hasCard),
+    });
+  }
+
+  function l10nBlank(value: unknown): boolean {
+    if (value == null || typeof value !== "object") return true;
+    const en = (value as { en?: unknown }).en;
+    return typeof en !== "string" || en.trim() === "";
+  }
+
+  /** Shared ties helper (mirrors packages/shared computeTies). */
+  function computeTiesLocal(
+    characterId: string,
+    characters: CharMeta[],
+    links: FeatLink[],
+  ): string[] {
+    const published = links.filter((l) => l.fragmentStatus === "published");
+    const myFrags = new Set(
+      published.filter((l) => l.characterId === characterId).map((l) => l.fragmentId),
+    );
+    if (myFrags.size === 0) return [];
+    const scored = characters
+      .filter((c) => c.hasCard && c.id !== characterId)
+      .map((c) => {
+        const theirs = new Set(
+          published.filter((l) => l.characterId === c.id).map((l) => l.fragmentId),
+        );
+        let shared = 0;
+        for (const fid of myFrags) if (theirs.has(fid)) shared += 1;
+        return { id: c.id, englishName: c.englishName, shared };
+      })
+      .filter((s) => s.shared > 0)
+      .sort(
+        (a, b) =>
+          b.shared - a.shared ||
+          a.englishName.localeCompare(b.englishName) ||
+          a.id.localeCompare(b.id),
+      );
+    return scored.slice(0, 3).map((s) => s.id);
+  }
 
   for (const row of charSnapRows ?? []) {
     const c = parseSnapshot("character", row.data);
@@ -409,6 +487,18 @@ export async function assembleRegionPackObject(
       highlights,
     };
     if (leitmotifSha) entry.leitmotifSha = leitmotifSha;
+
+    // ADR 0011 optional chronicles fields (schema 3 additive).
+    if (c.cardRole && !l10nBlank(c.cardRole)) entry.role = c.cardRole;
+    if (c.cardQuote && !l10nBlank(c.cardQuote)) {
+      entry.fieldNote = c.cardQuote;
+      if (c.cardQuoteFragmentId) entry.fieldNoteFragmentId = c.cardQuoteFragmentId;
+    }
+    const homeKey = musicKeyByGrove.get(c.homeGroveId);
+    if (homeKey) entry.homeGroveKey = homeKey;
+
+    const ties = computeTiesLocal(c.id, allCharMeta, featuringLinks);
+    if (ties.length > 0) entry.ties = ties;
 
     chronicleCandidates.push({
       sortStoryOrder: firstIntro.storyOrder,

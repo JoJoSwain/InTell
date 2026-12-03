@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { codePointLength } from "@/lib/code-point-length";
+import { CARD_DESCRIPTION_MAX, codePointLength } from "@intell/shared";
 
 type Props = {
   name: string;
@@ -14,7 +14,7 @@ type Props = {
 export function CardDescriptionCounter({
   name,
   defaultValue,
-  max = 240,
+  max = CARD_DESCRIPTION_MAX,
   rows = 4,
   "aria-label": ariaLabel,
 }: Props) {

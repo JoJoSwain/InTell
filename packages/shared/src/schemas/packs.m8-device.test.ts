@@ -105,6 +105,88 @@ describe("M8 device pack widen (compatibility)", () => {
     expect(device.chronicles?.characters[0]?.highlights[0]?.retired).toBe(true);
   });
 
+  it("RegionPack schema 3 accepts ADR 0011 optional chronicles fields", () => {
+    const pack = {
+      schema: 3 as const,
+      regionId,
+      packVersion: 2,
+      builtAt: "2026-12-02T00:00:00.000Z",
+      timezone: "America/Denver",
+      sunReference: { lat: 40.9, lng: -111.9 },
+      ambienceProfiles: [],
+      landcover: null,
+      ambienceZones: [],
+      musicZones: [],
+      musicCues: [],
+      uiCues: [],
+      assets: [{ sha, ext: "jpg", bytes: 10, kind: "image" as const }],
+      chronicles: {
+        characters: [
+          {
+            id: charId,
+            publicName: { en: "River" },
+            cardDescription: { en: "A guide." },
+            portraitSha: sha,
+            portraitAlt: { en: "River portrait" },
+            homeGroveId: groveId,
+            leitmotifDescription: { en: "horn" },
+            highlights: [],
+            role: { en: "Guide" },
+            fieldNote: { en: "Come walk with me." },
+            fieldNoteFragmentId: fragId,
+            homeGroveKey: "E minor",
+            ties: ["aaaaaaaa-bbbb-4ccc-8ddd-000000000021"],
+          },
+        ],
+      },
+    };
+    const strict = RegionPack.parse(pack);
+    const river = strict.chronicles!.characters[0];
+    expect(river?.role).toEqual({ en: "Guide" });
+    expect(river?.homeGroveKey).toBe("E minor");
+    expect(river?.ties).toHaveLength(1);
+    const device = RegionPackDevice.parse(pack);
+    expect(device.chronicles?.characters[0]?.fieldNoteFragmentId).toBe(fragId);
+  });
+
+  it("RegionPackDevice strips unknown chronicles keys on legacy shape", () => {
+    const pack = {
+      schema: 3 as const,
+      regionId,
+      packVersion: 1,
+      builtAt: "2026-12-02T00:00:00.000Z",
+      timezone: "America/Denver",
+      sunReference: { lat: 40.9, lng: -111.9 },
+      ambienceProfiles: [],
+      landcover: null,
+      ambienceZones: [],
+      musicZones: [],
+      musicCues: [],
+      uiCues: [],
+      assets: [{ sha, ext: "jpg", bytes: 10, kind: "image" as const }],
+      chronicles: {
+        characters: [
+          {
+            id: charId,
+            publicName: { en: "River" },
+            cardDescription: { en: "A guide." },
+            portraitSha: sha,
+            portraitAlt: { en: "River portrait" },
+            homeGroveId: groveId,
+            leitmotifDescription: {},
+            highlights: [],
+            futureOnlyField: "strip-me",
+          },
+        ],
+      },
+    };
+    const device = RegionPackDevice.parse(pack);
+    expect(
+      (device.chronicles?.characters[0] as { futureOnlyField?: string })
+        ?.futureOnlyField,
+    ).toBeUndefined();
+  });
+
   it("GrovePack and GrovePackDevice accept fragment character links without cardLine", () => {
     const grove = {
       schema: 4 as const,

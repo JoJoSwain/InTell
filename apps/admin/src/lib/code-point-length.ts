@@ -1,4 +1,2 @@
-/** Count Unicode code points — same rule as Postgres `char_length` / M8 checklist. */
-export function codePointLength(text: string): number {
-  return [...text].length;
-}
+/** Re-export shared helper so admin matches publish SQL `char_length`. */
+export { codePointLength } from "@intell/shared";

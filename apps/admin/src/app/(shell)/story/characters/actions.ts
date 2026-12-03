@@ -3,6 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import {
+  CARD_DESCRIPTION_MAX,
+  CARD_ROLE_MAX,
+  FIELD_NOTE_MAX,
+  codePointLength,
+} from "@intell/shared";
 import { createClient } from "@/lib/supabase/server";
 import { canManageCharacters, isActiveStaff, loadStaff } from "@/lib/staff";
 import { asL10n } from "@/lib/geo";
@@ -11,7 +17,6 @@ import {
   saveHref,
   serverActionError,
 } from "@/lib/server-action-result";
-import { codePointLength } from "@/lib/code-point-length";
 
 async function requireCharacterWriter(): Promise<
   ActionAuthResult<{ supabase: Awaited<ReturnType<typeof createClient>> }>
@@ -52,10 +57,51 @@ export async function saveCharacter(formData: FormData) {
   const leitmotifDescription = String(
     formData.get("leitmotif_description_en") ?? "",
   ).trim();
+  const cardRole = String(formData.get("card_role_en") ?? "").trim();
+  const cardQuote = String(formData.get("card_quote_en") ?? "").trim();
+  const cardQuoteFragment =
+    String(formData.get("card_quote_fragment_id") ?? "").trim() || null;
 
   if (!name) return serverActionError("name required");
-  if (hasCard && codePointLength(publicIntro) > 240) {
-    return serverActionError("card description must be at most 240 characters");
+  if (hasCard && codePointLength(publicIntro) > CARD_DESCRIPTION_MAX) {
+    return serverActionError(
+      `card description must be at most ${CARD_DESCRIPTION_MAX} characters`,
+    );
+  }
+  if (hasCard && codePointLength(cardRole) > CARD_ROLE_MAX) {
+    return serverActionError(
+      `card role must be at most ${CARD_ROLE_MAX} characters`,
+    );
+  }
+  if (hasCard && codePointLength(cardQuote) > FIELD_NOTE_MAX) {
+    return serverActionError(
+      `field note must be at most ${FIELD_NOTE_MAX} characters`,
+    );
+  }
+  const quoteBlank = cardQuote.length === 0;
+  const fragSet = cardQuoteFragment != null;
+  if ((quoteBlank && fragSet) || (!quoteBlank && !fragSet)) {
+    return serverActionError(
+      "field note quote and fragment must both be set or both empty",
+    );
+  }
+
+  if (cardQuoteFragment && id) {
+    const { data: feat } = await supabase
+      .from("fragment_characters")
+      .select("fragment_id, fragments!inner(id, status)")
+      .eq("character_id", id)
+      .eq("fragment_id", cardQuoteFragment)
+      .maybeSingle();
+    const frag = feat?.fragments as unknown as { status: string } | null;
+    if (!feat) {
+      return serverActionError(
+        "field note fragment must feature this character",
+      );
+    }
+    if (frag?.status === "retired") {
+      return serverActionError("field note fragment must not be retired");
+    }
   }
 
   if (leitmotif) {
@@ -79,6 +125,9 @@ export async function saveCharacter(formData: FormData) {
     has_card: hasCard,
     leitmotif_asset_id: leitmotif,
     leitmotif_description: asL10n(leitmotifDescription),
+    card_role: asL10n(cardRole),
+    card_quote: asL10n(cardQuote),
+    card_quote_fragment_id: cardQuoteFragment,
   };
 
   let characterId = id;

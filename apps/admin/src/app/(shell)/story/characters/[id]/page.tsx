@@ -1,4 +1,10 @@
 import { notFound, redirect } from "next/navigation";
+import {
+  CARD_ROLE_MAX,
+  FIELD_NOTE_MAX,
+  computeTies,
+  keyColor,
+} from "@intell/shared";
 import { createClient } from "@/lib/supabase/server";
 import {
   canManageCharacters,
@@ -13,6 +19,7 @@ import {
 } from "@/components/server-action-form";
 import { UnpublishButton } from "@/components/unpublish-button";
 import { CardDescriptionCounter } from "@/components/card-description-counter";
+import { CodePointCounter } from "@/components/code-point-counter";
 import { saveCharacter } from "../actions";
 
 type Props = { params: Promise<{ id: string }> };
@@ -30,7 +37,7 @@ export default async function CharacterDetailPage({ params }: Props) {
   const { data: character } = await supabase
     .from("characters")
     .select(
-      "id, name, public_name, public_intro, notes, portrait_image_id, home_grove_id, status, has_card, leitmotif_asset_id, leitmotif_description",
+      "id, name, public_name, public_intro, notes, portrait_image_id, home_grove_id, status, has_card, leitmotif_asset_id, leitmotif_description, card_role, card_quote, card_quote_fragment_id",
     )
     .eq("id", id)
     .maybeSingle();
@@ -49,13 +56,15 @@ export default async function CharacterDetailPage({ params }: Props) {
 
   const { data: groves } = await supabase
     .from("groves")
-    .select("id, name, status, slug")
+    .select("id, name, status, slug, music_key")
     .neq("status", "unpublished")
     .order("slug");
 
   const { data: featuredLinks } = await supabase
     .from("fragment_characters")
-    .select("fragment_id, fragments(id, title, grove_id, groves(slug, name))")
+    .select(
+      "fragment_id, fragments(id, title, status, grove_id, groves(slug, name))",
+    )
     .eq("character_id", id);
 
   const { data: highlights } = await supabase
@@ -71,24 +80,61 @@ export default async function CharacterDetailPage({ params }: Props) {
   type FeaturedOption = {
     fragmentId: string;
     label: string;
+    status: string;
   };
   const featuredOptions: FeaturedOption[] = [];
   for (const row of featuredLinks ?? []) {
     const frag = row.fragments as unknown as {
       id: string;
       title: unknown;
+      status: string;
       grove_id: string;
       groves: { slug: string; name: unknown } | null;
     } | null;
-    if (!frag) continue;
+    if (!frag || frag.status === "retired") continue;
     const groveSlug = frag.groves?.slug ?? frag.grove_id.slice(0, 8);
     const title = l10nEn(frag.title) || frag.id.slice(0, 8);
     featuredOptions.push({
       fragmentId: frag.id,
-      label: `${groveSlug} · ${title}`,
+      label: `${groveSlug} · ${title} (${frag.status})`,
+      status: frag.status,
     });
   }
   featuredOptions.sort((a, b) => a.label.localeCompare(b.label));
+
+  // Ties preview (published featuring only; same rules as pack build).
+  const { data: allCarded } = await supabase
+    .from("characters")
+    .select("id, public_name, has_card")
+    .eq("has_card", true);
+
+  const { data: allFeaturing } = await supabase
+    .from("fragment_characters")
+    .select("fragment_id, character_id, fragments!inner(id, status)");
+
+  const tieChars = (allCarded ?? []).map((c) => ({
+    id: c.id as string,
+    englishName: l10nEn(c.public_name) || (c.id as string).slice(0, 8),
+    hasCard: Boolean(c.has_card),
+  }));
+  const tieLinks = (allFeaturing ?? []).map((row) => {
+    const frag = row.fragments as unknown as { status: string } | null;
+    return {
+      fragmentId: String(row.fragment_id),
+      characterId: String(row.character_id),
+      fragmentStatus: frag?.status ?? "draft",
+    };
+  });
+  const ties = computeTies(id, tieChars, tieLinks);
+  const tieNames = ties.map((tid) => {
+    const c = tieChars.find((x) => x.id === tid);
+    return c?.englishName ?? tid.slice(0, 8);
+  });
+
+  const homeGrove = (groves ?? []).find((g) => g.id === character.home_grove_id);
+  const homeKey =
+    homeGrove?.music_key != null ? String(homeGrove.music_key).trim() : "";
+  const swatch = homeKey ? keyColor(homeKey) : null;
 
   const editable = canManageCharacters(staff.role);
   const canUnpublish =
@@ -155,6 +201,44 @@ export default async function CharacterDetailPage({ params }: Props) {
             />
           </div>
 
+          <div className="block text-sm">
+            <span className="text-textMuted">Card role (en)</span>
+            <CodePointCounter
+              name="card_role_en"
+              defaultValue={l10nEn(character.card_role)}
+              max={CARD_ROLE_MAX}
+              aria-label="Card role"
+            />
+          </div>
+
+          <div className="block text-sm">
+            <span className="text-textMuted">Field note (en)</span>
+            <CodePointCounter
+              name="card_quote_en"
+              defaultValue={l10nEn(character.card_quote)}
+              max={FIELD_NOTE_MAX}
+              aria-label="Field note"
+            />
+          </div>
+          <label className="block text-sm">
+            <span className="text-textMuted">
+              Field note fragment (must feature this character)
+            </span>
+            <select
+              name="card_quote_fragment_id"
+              defaultValue={character.card_quote_fragment_id ?? ""}
+              aria-label="Field note fragment"
+              className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
+            >
+              <option value="">(none)</option>
+              {featuredOptions.map((opt) => (
+                <option key={opt.fragmentId} value={opt.fragmentId}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
           <label className="block text-sm">
             <span className="text-textMuted">
               Portrait (required to release)
@@ -189,14 +273,43 @@ export default async function CharacterDetailPage({ params }: Props) {
                   id: string;
                   name: unknown;
                   status: string;
+                  music_key: string | null;
                 }[]
               ).map((g) => (
                 <option key={g.id} value={g.id}>
-                  {l10nEn(g.name) || g.id.slice(0, 8)} ({g.status})
+                  {l10nEn(g.name) || g.id.slice(0, 8)} ({g.status}
+                  {g.music_key ? ` · ${g.music_key}` : ""})
                 </option>
               ))}
             </select>
           </label>
+
+          {homeKey || ties.length > 0 ? (
+            <div className="rounded-md border border-border p-3 text-sm">
+              <p className="text-textMuted">Pack preview</p>
+              {homeKey ? (
+                <p className="mt-2 flex items-center gap-2">
+                  <span
+                    aria-hidden
+                    className="inline-block size-4 rounded-full border border-border"
+                    style={{ backgroundColor: swatch ?? "#ccc" }}
+                  />
+                  <span>
+                    homeGroveKey: {homeKey}
+                    {swatch ? ` · ${swatch}` : " · (unparsed key)"}
+                  </span>
+                </p>
+              ) : (
+                <p className="mt-2 text-textMuted">
+                  homeGroveKey omitted (home grove has no music_key)
+                </p>
+              )}
+              <p className="mt-2">
+                ties:{" "}
+                {tieNames.length > 0 ? tieNames.join(", ") : "(none yet)"}
+              </p>
+            </div>
+          ) : null}
 
           <label className="block text-sm">
             <span className="text-textMuted">Leitmotif (music moment)</span>
