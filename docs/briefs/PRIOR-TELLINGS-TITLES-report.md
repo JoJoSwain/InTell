@@ -1,7 +1,7 @@
 # Lane A - Back End · PRIOR-TELLINGS-TITLES — report
 
 **Branch:** `a/prior-tellings-titles` from `origin/master` @ `a3a6d24`  
-**PR:** [#92](https://github.com/JoJoSwain/InTell/pull/92) · head `24d8436` · CI pending
+**PR:** [#92](https://github.com/JoJoSwain/InTell/pull/92) · head `2069a17` · CI green (`check` + `db`)
 
 ## What changed
 
