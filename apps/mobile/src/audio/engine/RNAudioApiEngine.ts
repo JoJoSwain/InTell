@@ -747,6 +747,11 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
 
   /**
    * Stem playhead vs bar-clock offset in ms (0 = in phase). Null if no group.
+   *
+   * After ExploringRuntime rebinds musicLoopAnchorSec to the loop's
+   * startedAtSec, anchorSec === startedAtContextTime and this delta is ~0 by
+   * construction (consistency check / log-only — not a drift meter; RNAA has
+   * no BufferSource playback-position API beyond context time).
    */
   stemClockOffsetMs(
     groupId: string,

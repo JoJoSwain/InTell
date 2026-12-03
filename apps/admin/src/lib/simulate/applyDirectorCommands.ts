@@ -74,7 +74,13 @@ export async function applyDirectorCommands(
             loopEndMs: s.loopEndMs,
           });
         }
-        if (stems.length > 0) engine.startLoopGroup(cmd.bus, stems);
+        if (stems.length > 0) {
+          engine.startLoopGroup(cmd.bus, stems, {
+            whenSec: cmd.whenSec,
+            fadeInMs: cmd.fadeInMs,
+            id: cmd.id,
+          });
+        }
         break;
       }
       case "crossfadeBed": {
@@ -101,6 +107,7 @@ export async function applyDirectorCommands(
           id: cmd.id,
           gainDb: cmd.gainDb,
           fadeMs: cmd.fadeMs ?? CHORD_FADE_MS,
+          whenSec: cmd.whenSec,
         });
         break;
       }

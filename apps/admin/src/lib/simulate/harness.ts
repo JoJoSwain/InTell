@@ -164,6 +164,8 @@ export type SimulatorTickPatch = Partial<{
   crossfading: boolean;
   lockedTeaserTap: { fragmentId: string };
   gpx: { tMs: number; speed: 1 | 4 };
+  /** Skip simulated stem decode (AUDIO-ANCHOR-1 timeout-arm tests). */
+  skipBuffersReady: boolean;
 }>;
 
 function toDirectorWorld(world: SimulatorWorld): DirectorWorld {
@@ -208,6 +210,9 @@ function toDirectorWorld(world: SimulatorWorld): DirectorWorld {
     motifNightSha: world.motifNightSha,
     groveBeaconByTier: world.groveBeaconByTier ?? {},
     hushListenSha: world.hushListenSha ?? null,
+    // Demo / pack-less harness: Home Grove-like meter for bar-quantized chords.
+    tempoBpm: 66,
+    meterBeats: 4,
     engineCaps: {
       canStreamBeds: false,
       narrationDecodeHz: 24_000,
@@ -430,6 +435,26 @@ export function simulatorTick(
     );
     director = r.state;
     allCommands = allCommands.concat(r.commands);
+  }
+
+  // AUDIO-ANCHOR-1: instant "stems ready" so the bar clock arms like the device
+  // after decode (harness has no real decode path).
+  if (
+    patch.skipBuffersReady !== true &&
+    director.musicLoopAnchorSec == null &&
+    director.currentCueId
+  ) {
+    const cue = world.cues.find((c) => c.id === director.currentCueId);
+    const stemShas = cue?.stems.map((s) => s.assetSha) ?? [];
+    if (stemShas.length > 0) {
+      const r = directorStep(
+        director,
+        { type: "buffersReady", shas: stemShas, ...clocks },
+        dWorld,
+      );
+      director = r.state;
+      allCommands = allCommands.concat(r.commands);
+    }
   }
 
   // Session effects from patches

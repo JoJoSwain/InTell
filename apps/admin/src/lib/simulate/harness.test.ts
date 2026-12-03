@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import {
   AFTERGLOW_MS,
+  barPhase,
   DAYNIGHT_FADE_OUT_MS,
   DAYNIGHT_REST_MS,
   MIX_SHED_AFTER_WINDOWS,
@@ -235,6 +236,34 @@ describe("A5 features — Simulator", () => {
       lng: DEMO_ORIGIN.lng + 0.05,
     });
     expect(lastEvent(state, "chord")!.fragmentId).toBeNull();
+  });
+
+  it("arms bar clock and schedules chords on the bar (AUDIO-ANCHOR-1)", () => {
+    // Fresh harness (start() already ticks once and would absorb startChord).
+    const world = buildDemoWorld();
+    let state = createHarnessState(DEMO_ORIGIN, T0);
+    state = simulatorTick(state, world, {
+      lat: DEMO_ORIGIN.lat,
+      lng: DEMO_ORIGIN.lng,
+      route: "headphones",
+    });
+    expect(state.director.musicLoopAnchorSec).not.toBeNull();
+    const startChord = [...state.lastCommands]
+      .reverse()
+      .find((c) => c.type === "startChord");
+    expect(startChord?.type).toBe("startChord");
+    if (startChord?.type === "startChord") {
+      const anchor = state.director.musicLoopAnchorSec!;
+      expect(startChord.whenSec).toBeGreaterThanOrEqual(anchor);
+      const phase = barPhase({
+        anchorSec: anchor,
+        whenSec: startChord.whenSec!,
+        tempoBpm: 66,
+        meterBeats: 4,
+      });
+      expect(phase).not.toBeNull();
+      expect(Math.abs(phase! - Math.round(phase!))).toBeLessThanOrEqual(0.01);
+    }
   });
 
   it("accents only in breath gaps", () => {

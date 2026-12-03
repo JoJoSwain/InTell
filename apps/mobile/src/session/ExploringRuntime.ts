@@ -1576,9 +1576,33 @@ export class ExploringRuntime {
     }
   }
 
+  /** AUDIO-ANCHOR-1: one-shot crumbs when the bar clock arms / chord was held. */
+  private emitAnchorArmCrumbs(): void {
+    const armedAt = this.director.lastAnchorArmedAtSec;
+    const stemsReadyMs = this.director.lastAnchorStemsReadyMs;
+    if (armedAt != null && stemsReadyMs != null) {
+      pushAudioBreadcrumb(
+        `anchor armed at=${armedAt.toFixed(3)} stemsReadyMs=${stemsReadyMs}`,
+      );
+    }
+    const held = this.director.lastChordHoldWaitedMs;
+    if (held != null && held > 0) {
+      pushAudioBreadcrumb(`chord held until anchor waitedMs=${held}`);
+    }
+    if (armedAt != null || held != null) {
+      this.director = {
+        ...this.director,
+        lastAnchorArmedAtSec: null,
+        lastAnchorStemsReadyMs: null,
+        lastChordHoldWaitedMs: null,
+      };
+    }
+  }
+
   private async applyCommands(
     commands: Parameters<typeof applyDirectorCommands>[0],
   ): Promise<void> {
+    this.emitAnchorArmCrumbs();
     try {
       this.voices = await applyDirectorCommands(
         commands,
