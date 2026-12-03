@@ -21,6 +21,25 @@ export type OverlayModel = {
   leavingEarlyHint?: string;
 } | null;
 
+/** Why progressVersion last advanced (WALK-HOME-FIXES-3). */
+export type ProgressReason =
+  | "completion"
+  | "resume"
+  | "window"
+  | "pack"
+  | "reset";
+
+const REASON_PRIORITY: Record<ProgressReason, number> = {
+  completion: 5,
+  reset: 4,
+  pack: 3,
+  window: 2,
+  resume: 1,
+};
+
+let pendingProgressReason: ProgressReason | null = null;
+let progressBumpScheduled = false;
+
 type SessionStoreState = {
   session: SessionState;
   story: StoryState | null;
@@ -31,6 +50,9 @@ type SessionStoreState = {
   playRequest: PlayRequest | null;
   locationMode: "idle" | "foreground" | "balanced" | "high";
   analyticsCount: number;
+  /** Bumps when map/Chronicles should re-read SQLite progress or packs. */
+  progressVersion: number;
+  progressReason: ProgressReason | null;
   setSession: (session: SessionState, story: StoryState | null) => void;
   setOverlay: (overlay: OverlayModel) => void;
   setTeaser: (teaser: TeaserUi | null) => void;
@@ -39,6 +61,11 @@ type SessionStoreState = {
   setPlayRequest: (play: PlayRequest | null) => void;
   setLocationMode: (mode: SessionStoreState["locationMode"]) => void;
   bumpAnalytics: () => void;
+  /**
+   * Coalesce to one increment per microtask. Priority:
+   * completion > reset > pack > window > resume.
+   */
+  bumpProgressVersion: (reason: ProgressReason) => void;
   resetUi: () => void;
 };
 
@@ -52,6 +79,8 @@ export const useSessionStore = create<SessionStoreState>((set) => ({
   playRequest: null,
   locationMode: "idle",
   analyticsCount: 0,
+  progressVersion: 0,
+  progressReason: null,
   setSession: (session, story) => set({ session, story }),
   setOverlay: (overlay) => set({ overlay }),
   setTeaser: (teaser) => set({ teaser }),
@@ -60,6 +89,26 @@ export const useSessionStore = create<SessionStoreState>((set) => ({
   setPlayRequest: (playRequest) => set({ playRequest }),
   setLocationMode: (locationMode) => set({ locationMode }),
   bumpAnalytics: () => set((s) => ({ analyticsCount: s.analyticsCount + 1 })),
+  bumpProgressVersion: (reason) => {
+    if (
+      pendingProgressReason == null ||
+      REASON_PRIORITY[reason] > REASON_PRIORITY[pendingProgressReason]
+    ) {
+      pendingProgressReason = reason;
+    }
+    if (progressBumpScheduled) return;
+    progressBumpScheduled = true;
+    queueMicrotask(() => {
+      progressBumpScheduled = false;
+      const merged = pendingProgressReason;
+      pendingProgressReason = null;
+      if (merged == null) return;
+      set((s) => ({
+        progressVersion: s.progressVersion + 1,
+        progressReason: merged,
+      }));
+    });
+  },
   resetUi: () =>
     set({
       overlay: null,
@@ -69,3 +118,10 @@ export const useSessionStore = create<SessionStoreState>((set) => ({
       playRequest: null,
     }),
 }));
+
+/** Tests: clear coalescing state between cases. */
+export function resetProgressBumpForTests(): void {
+  pendingProgressReason = null;
+  progressBumpScheduled = false;
+  useSessionStore.setState({ progressVersion: 0, progressReason: null });
+}

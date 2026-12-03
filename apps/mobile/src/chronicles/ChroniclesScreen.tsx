@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
   Pressable,
@@ -52,7 +52,9 @@ export function ChroniclesScreen(props: Props) {
   const reduceMotion = useReduceMotion();
   const runtime = useExploringRuntime();
   const overlay = useSessionStore((s) => s.overlay);
+  const progressVersion = useSessionStore((s) => s.progressVersion);
   const audioBlocked = overlay != null && !overlay.paused;
+  const skipFirstProgressRef = useRef(true);
 
   const cardWidth = (screenW - MARGIN * 2 - GAP * (COLS - 1)) / COLS;
 
@@ -115,6 +117,15 @@ export function ChroniclesScreen(props: Props) {
       return undefined;
     }, [reload]),
   );
+
+  // Same progressVersion signal as HomeScreen (WALK-HOME-FIXES-3).
+  useEffect(() => {
+    if (skipFirstProgressRef.current) {
+      skipFirstProgressRef.current = false;
+      return;
+    }
+    void reload();
+  }, [progressVersion, reload]);
 
   const resolveUri = useCallback(
     (sha: string) => data.portraitUriBySha.get(sha) ?? null,
