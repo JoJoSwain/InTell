@@ -6,6 +6,7 @@ import {
   GrovePackDevice,
   RegionPackDevice,
   currentTimeWindow,
+  musicBoundaryHull,
   pickL10n,
   type CompletionRow,
   type ExternalPrerequisite,
@@ -131,7 +132,20 @@ export function buildPackedSession(args: {
     if (!parsed.success) continue;
     const pack = parsed.data;
     grovePacks[pack.groveId] = pack;
-    groves.push({ id: pack.groveId, boundary: pack.grove.boundary });
+    // Session/music containment = convex hull of all fragment circles
+    // (WALK-HOME-FIXES-2). Map outline stays revealed-only (ADR 0010).
+    const hull = musicBoundaryHull(
+      pack.fragments.map((f) => ({
+        id: f.id,
+        tier: f.tier,
+        lat: f.lat,
+        lng: f.lng,
+      })),
+    );
+    groves.push({
+      id: pack.groveId,
+      boundary: hull ?? pack.grove.boundary,
+    });
     allowsSpeakerWildlife = pack.grove.allowsSpeakerWildlifeSounds;
     depthBloomTextureM =
       pack.grove.depthBloomTextureM ?? DEFAULT_DEPTH_BLOOM_TEXTURE_M;

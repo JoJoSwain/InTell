@@ -16,9 +16,12 @@ On the first home grove walk Jordan asked for the map to follow the story chain,
 7. **Audio is unchanged, with one rule.** Foundation, texture, environment and the grove's depth and edge behaviour cover the whole grove, revealed or not ("you hear more of the world than you can see"). Locked fragments' music and stories stay silent (unchanged). **The locked line plays only for revealed-but-locked fragments;** unrevealed fragments are completely silent.
 8. **Chronicles.** Cards show highlights only for revealed fragments; the rest appear as "?" placeholders. Applies when Chronicles is built.
 
+### Addendum (WALK-HOME-FIXES-2, 2026-12-02)
+9. **Music / session containment ≠ map outline.** The map still draws the union of **revealed** fragment circles only (decisions 1–2). Music cues and exploring containment use the **convex hull of all pack fragment buffer circles** (computed on device once per pack version; not stored in the pack). A 15 s grace outside that hull postpones the music fade-out (~6 s). Re-entering during grace cancels the fade with no audible change. Overlapping-grove hysteresis still applies against this hull.
+
 ## Consequences
 - Map code (Lane B): reveal state derived from completions + prerequisites (pure shared function, tested); markers and boundary drawn from revealed fragments; the locked-cue trigger checks revealed.
-- No pack or schema change; no admin change. Reveal state is derived, not stored.
+- No pack or schema change; no admin change. Reveal state is derived, not stored. Music hull is derived on device from fragment points already in the pack.
 - Docs: PRODUCT_SPEC map section, AUDIO_SPEC §5 locked cue, CHRONICLES_SPEC highlights, ADR README row.
 
 ## Not chosen

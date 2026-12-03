@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -41,6 +42,7 @@ function DataDevBody() {
     install?: string | string[];
     sync?: string | string[];
     reset?: string | string[];
+    resetGrove?: string | string[];
   }>();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -105,18 +107,27 @@ function DataDevBody() {
       : params.install;
     const syncRaw = Array.isArray(params.sync) ? params.sync[0] : params.sync;
     const resetRaw = Array.isArray(params.reset) ? params.reset[0] : params.reset;
+    const resetGroveRaw = Array.isArray(params.resetGrove)
+      ? params.resetGrove[0]
+      : params.resetGrove;
     const wantReset = resetRaw === "1" || resetRaw === "true";
+    const resetGroveId = (resetGroveRaw ?? "").trim();
     const groveIds = (installRaw ?? "")
       .split(",")
       .map((id) => id.trim())
       .filter(Boolean);
     const wantSync = syncRaw === "1" || syncRaw === "true";
-    if (!wantReset && groveIds.length === 0) return;
-    if (wantReset && !runtime) return;
+    if (!wantReset && !resetGroveId && groveIds.length === 0) return;
+    if ((wantReset || resetGroveId) && !runtime) return;
     deepLinkRan.current = true;
     // Defer so setState is not synchronous inside the effect body (lint).
     const handle = setTimeout(() => {
       void run("Deep link", async () => {
+        if (resetGroveId) {
+          if (!runtime) throw new Error("runtime not ready");
+          await runtime.resetGrove(resetGroveId);
+          Alert.alert("Grove reset", `Cleared progress for …${resetGroveId.slice(-8)}`);
+        }
         if (wantReset) {
           if (!runtime) throw new Error("runtime not ready");
           await runtime.resetSessionKeepPacks();
@@ -132,7 +143,7 @@ function DataDevBody() {
       });
     }, 0);
     return () => clearTimeout(handle);
-  }, [params.install, params.sync, params.reset, runtime]);
+  }, [params.install, params.sync, params.reset, params.resetGrove, runtime]);
 
   return (
     <ScrollView contentContainerStyle={styles.root}>
@@ -185,6 +196,18 @@ function DataDevBody() {
           run("Installing grove", async () => {
             await installGrove(groveId.trim());
             if (runtime) await runtime.reloadPacks();
+          })
+        }
+      />
+      <DevButton
+        label={strings.resetGrove}
+        onPress={() =>
+          run("Resetting grove", async () => {
+            if (!runtime) throw new Error("runtime not ready");
+            const id = groveId.trim();
+            if (!id) throw new Error("Grove id required");
+            await runtime.resetGrove(id);
+            Alert.alert("Grove reset", `Cleared progress for …${id.slice(-8)}`);
           })
         }
       />

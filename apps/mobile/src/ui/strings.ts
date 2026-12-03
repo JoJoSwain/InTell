@@ -101,6 +101,7 @@ export const strings = {
   teaserClose: "Close teaser",
   audioBusyTap: "Audio busy — tap to try again",
   resetSessionKeepPacks: "Reset session (keep packs)",
+  resetGrove: "Reset grove progress",
   audioDiagnostics: "Audio diagnostics",
   /** Map card / wrongTime teaser when unlocked but no version for this window. */
   playsByDay: "Plays by day",

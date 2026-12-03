@@ -32,6 +32,7 @@ import {
 import type { SqlDriver } from "../db/driver";
 import {
   deleteKv,
+  deleteProgressForFragments,
   getKv,
   listAssets,
   listCompletions,
@@ -186,6 +187,8 @@ export class ExploringRuntime {
   private directorMeterBeats: number | null | undefined;
   /** Last live context rate — used if a later ensure fails (never invent 48000). */
   private lastContextSampleRate: number | null = null;
+  /** Throttle stem↔clock offset crumbs to once per 30 s while music plays. */
+  private lastStemOffsetBreadcrumbAt = 0;
 
   constructor(private readonly deps: ExploringRuntimeDeps) {
     this.director = initialDirectorState({
@@ -566,6 +569,25 @@ export class ExploringRuntime {
     this.deferredInterruptionEnded = false;
     useSessionStore.getState().setSession(this.session, null);
     useSessionStore.getState().resetUi();
+  }
+
+  /**
+   * Dev: clear one grove's completions, unlocks and progress, then rebuild
+   * session/map state. Gated by the caller (dev data screen / walk deep link).
+   */
+  async resetGrove(groveId: string): Promise<void> {
+    await this.serial(() => this.resetGroveNow(groveId));
+  }
+
+  private async resetGroveNow(groveId: string): Promise<void> {
+    pushAudioBreadcrumb(`dev resetGrove ${tail8(groveId)}`);
+    if (!this.packed) await this.reloadPacks();
+    const fragmentIds = (this.packed?.world.fragments ?? [])
+      .filter((f) => f.groveId === groveId)
+      .map((f) => f.id);
+    await deleteProgressForFragments(this.deps.db, fragmentIds);
+    await this.resetSessionKeepPacksNow();
+    await this.reloadPacks();
   }
 
   /** Tests only — production Provider never disposes the process singleton. */
@@ -1456,9 +1478,22 @@ export class ExploringRuntime {
           onAssetFailed: (sha) => {
             void this.serial(() => this.reportAssetFailed(sha));
           },
+          onBuffersReady: (shas) => {
+            void this.serial(() => this.reportBuffersReady(shas));
+          },
+          onMusicLoopStarted: (startedAtSec) => {
+            // Real sample-0 time — keep the bar grid on the stems, not the arm time.
+            if (this.director.musicLoopAnchorSec !== startedAtSec) {
+              this.director = {
+                ...this.director,
+                musicLoopAnchorSec: startedAtSec,
+              };
+            }
+          },
           reduceMotion: getReduceMotionCached(),
           tempoBpm: this.directorTempoBpm,
           meterBeats: this.directorMeterBeats,
+          musicLoopAnchorSec: this.director.musicLoopAnchorSec,
         },
         this.voices,
       );
@@ -1479,6 +1514,28 @@ export class ExploringRuntime {
           ? String((e as { sha: string }).sha)
           : null;
       if (sha) await this.reportAssetFailed(sha);
+    }
+  }
+
+  private async reportBuffersReady(shas: readonly string[]): Promise<void> {
+    if (!this.packed || shas.length === 0) return;
+    const groveId =
+      this.session.currentGroveId ?? this.packed.world.groves[0]?.id ?? "unknown";
+    const world = await this.directorWorld(groveId);
+    const result = directorStep(
+      this.director,
+      {
+        type: "buffersReady",
+        shas,
+        audioSec: this.safeAudioSec(),
+        wallAtMs: Date.now(),
+      },
+      world,
+    );
+    this.director = result.state;
+    await this.applyCommands(result.commands);
+    if (this.session.phase === "exploring") {
+      await setKv(this.deps.db, DIRECTOR_KV_KEY, directorJsonForDisk(this.director));
     }
   }
 
@@ -1907,6 +1964,33 @@ export class ExploringRuntime {
     );
     this.director = result.state;
     await this.applyCommands(result.commands);
+    this.maybeStemClockOffsetBreadcrumb();
+  }
+
+  /** Log stem playhead vs bar-clock offset while music plays (≤ every 30 s). */
+  private maybeStemClockOffsetBreadcrumb(): void {
+    const anchor = this.director.musicLoopAnchorSec;
+    const groupId = this.director.musicGroupId;
+    if (anchor == null || !groupId) return;
+    const now = Date.now();
+    if (now - this.lastStemOffsetBreadcrumbAt < 30_000) return;
+    const engine = this.deps.engine as {
+      stemClockOffsetMs?: (
+        id: string,
+        anchorSec: number,
+        nowSec?: number,
+      ) => number | null;
+    };
+    const offset = engine.stemClockOffsetMs?.(
+      groupId,
+      anchor,
+      this.safeAudioSec(),
+    );
+    if (offset == null || !Number.isFinite(offset)) return;
+    this.lastStemOffsetBreadcrumbAt = now;
+    pushAudioBreadcrumb(
+      `stemClockOffsetMs=${offset.toFixed(1)} anchor=${tail8(groupId)}`,
+    );
   }
 
   /**

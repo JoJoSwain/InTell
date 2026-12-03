@@ -18,7 +18,8 @@ import {
   type AmbienceLayerInput,
 } from "./ambience";
 import { accentAllowed, resumePointMs } from "./breath";
-import { nextBarBoundarySec } from "./barClock";
+import { barDurationSec, nextBarBoundarySec } from "./barClock";
+// MUSIC_LOOP_START_LOOKAHEAD_S imported via soundFeatures below
 import { breathStep } from "./dayNightBreath";
 import { chooseChord, chordMix, chordVoiceId, resolveChordSha } from "./chord";
 import {
@@ -53,9 +54,15 @@ import { pickResolve } from "./resolve";
 import { createSeededRng, type SeededRng } from "./seededRng";
 import { scheduleSwells } from "./swellSchedule";
 import {
+  CHORD_FADE_MS,
+  CHORD_PRELOAD_RELEASE_M,
+  CHORD_PRELOAD_WITHIN_M,
+  CHORD_SWITCH_DWELL_BARS,
   DAYNIGHT_FADE_IN_MS,
   DAYNIGHT_FADE_OUT_MS,
   DAYNIGHT_REST_MS,
+  MUSIC_EDGE_GRACE_S,
+  MUSIC_LOOP_START_LOOKAHEAD_S,
   STEM_DEPTH_RAMP_MS,
   STEM_GAIN_RAMP_MS,
 } from "./soundFeatures";
@@ -117,6 +124,22 @@ function chordBarWhenSec(state: DirectorState, world: DirectorWorld): number {
     tempoBpm: world.tempoBpm,
     meterBeats: world.meterBeats,
   });
+}
+
+/** One-bar crossfade when tempo is known; else CHORD_FADE_MS. */
+function chordFadeMs(world: DirectorWorld): number {
+  const bar = world.tempoBpm != null
+    ? barDurationSec(world.tempoBpm, world.meterBeats ?? 4)
+    : null;
+  if (bar == null || !(bar > 0)) return CHORD_FADE_MS;
+  return Math.round(bar * 1000);
+}
+
+function storyOwnsChord(state: DirectorState): boolean {
+  if (state.narration.playing) return true;
+  return (
+    state.afterglowEndsAtMs != null && state.wallAtMs < state.afterglowEndsAtMs
+  );
 }
 
 function musicBreathGroupGain(state: DirectorState): number {
@@ -358,21 +381,36 @@ function buildTargetMix(state: DirectorState, world: DirectorWorld): TargetMix {
                 : STEM_GAIN_RAMP_MS,
           };
         });
-      const startWhenSec =
-        state.breath.phase === "fadingIn" && state.breath.newCueStartSec != null
-          ? state.breath.newCueStartSec
-          : undefined;
-      music = {
-        cueId: cue.id,
-        groupId: `music:${cue.id}`,
-        stems,
-        crossfadeMs: state.breath.phase === "idle" ? cue.crossfadeMs : 0,
-        edgeGain: state.musicEdgeGain,
-        groupGainDb: musicBreathGroupGain(state),
-        startWhenSec,
-        startFadeInMs:
-          startWhenSec != null ? DAYNIGHT_FADE_IN_MS : undefined,
-      };
+      const stemsReady =
+        stems.length > 0 &&
+        stems.every((s) => state.loadedShas.includes(s.sha));
+      const groupId = `music:${cue.id}`;
+      // lastEmitted tracks whether startLoopGroup already ran for this group.
+      const alreadyPlaying = state.lastEmitted.music?.groupId === groupId;
+      // Hold the mix until stems are decoded; once armed, keep music in the
+      // mix every tick so diffMix does not stop the group.
+      if (stemsReady || alreadyPlaying) {
+        const startWhenSec =
+          state.breath.phase === "fadingIn" &&
+          state.breath.newCueStartSec != null
+            ? state.breath.newCueStartSec
+            : !alreadyPlaying && state.musicLoopAnchorSec != null
+              ? state.musicLoopAnchorSec
+              : undefined;
+        music = {
+          cueId: cue.id,
+          groupId,
+          stems,
+          crossfadeMs: state.breath.phase === "idle" ? cue.crossfadeMs : 0,
+          edgeGain: state.musicEdgeGain,
+          groupGainDb: musicBreathGroupGain(state),
+          startWhenSec,
+          startFadeInMs:
+            startWhenSec != null && state.breath.phase === "fadingIn"
+              ? DAYNIGHT_FADE_IN_MS
+              : undefined,
+        };
+      }
     }
   }
 
@@ -450,6 +488,7 @@ function buildTargetMix(state: DirectorState, world: DirectorWorld): TargetMix {
             tier: frag.tier,
             distanceM: mix.distanceM,
             whenSec: chordBarWhenSec(state, world),
+            fadeMs: chordFadeMs(world),
           };
         }
       }
@@ -510,6 +549,15 @@ function buildTargetMix(state: DirectorState, world: DirectorWorld): TargetMix {
     desiredLoaded.add(narration.sha);
     decodeHzBySha[narration.sha] = narrHz;
   }
+  // Prefetch current cue stems even while waiting for decode before start.
+  if (state.currentCueId) {
+    const pendingCue = world.musicCues.find((c) => c.id === state.currentCueId);
+    if (pendingCue) {
+      for (const s of pendingCue.stems) {
+        if (usableSha(state, s.assetSha)) desiredLoaded.add(s.assetSha);
+      }
+    }
+  }
   if (music) for (const s of music.stems) desiredLoaded.add(s.sha);
   for (const b of beds) desiredLoaded.add(b.sha);
   for (const a of accentsPending) desiredLoaded.add(a.sha);
@@ -540,6 +588,31 @@ function buildTargetMix(state: DirectorState, world: DirectorWorld): TargetMix {
     if (usableSha(state, sha)) {
       desiredLoaded.add(sha);
       decodeHzBySha[sha] = narrHz;
+    }
+  }
+
+  // Warm fragment music within 60 m; release beyond 90 m (60–90 keeps warm).
+  for (const f of world.fragments) {
+    if (f.visibility === "locked") continue;
+    const sha = resolveChordSha({
+      versionChordSha: f.chordShaByWindow?.[state.musicWindow],
+      fragmentBeaconSha: f.beaconSha,
+      tierFallbackSha: world.groveBeaconByTier[f.tier],
+    });
+    if (!sha || !usableSha(state, sha)) continue;
+    const d = distanceMeters(state.point, f);
+    const isCurrent = chord?.fragmentId === f.id || chord?.sha === sha;
+    if (isCurrent) {
+      desiredLoaded.add(sha);
+      continue;
+    }
+    if (d <= CHORD_PRELOAD_WITHIN_M) {
+      desiredLoaded.add(sha);
+    } else if (
+      d <= CHORD_PRELOAD_RELEASE_M &&
+      state.loadedShas.includes(sha)
+    ) {
+      desiredLoaded.add(sha);
     }
   }
 
@@ -791,16 +864,25 @@ function evaluateContinuous(
   });
   next.musicEdgeGain = cueResult.edgeGain;
   if (cueResult.cue) {
+    next.musicOutsideSinceSec = null;
     const allowCueChange =
       !breathBlocksCueChange || breathResult.scheduleFadeIn;
     if (allowCueChange && cueResult.cue.id !== next.currentCueId) {
       // First start is not a crossfade — accents/chord may play.
       // During breath fade-in, currentCueId was already set from pendingBreathStartId.
       if (!breathResult.scheduleFadeIn) {
+        const remount =
+          next.currentCueId == null ||
+          next.musicGroupId !== `music:${cueResult.cue.id}`;
         next.crossfading =
           next.currentCueId != null && cueResult.crossfadeMs > 0;
         next.currentCueId = cueResult.cue.id;
         next.cueStartedAtMs = next.wallAtMs;
+        // Do not anchor yet — wait until stems are in loadedShas (below).
+        if (remount) {
+          next.musicLoopAnchorSec = null;
+          next.musicGroupId = null;
+        }
       }
     } else if (!allowCueChange && next.currentCueId) {
       next.crossfading = false;
@@ -808,9 +890,49 @@ function evaluateContinuous(
       next.crossfading = false;
     }
   } else if (!breathBlocksCueChange) {
-    next.currentCueId = null;
-    next.cueStartedAtMs = null;
-    next.crossfading = false;
+    // 15 s grace outside the music hull before clearing the cue.
+    if (next.currentCueId) {
+      if (next.musicOutsideSinceSec == null) {
+        next.musicOutsideSinceSec = next.audioClockSec;
+      }
+      const outsideFor =
+        next.audioClockSec - (next.musicOutsideSinceSec ?? next.audioClockSec);
+      if (outsideFor >= MUSIC_EDGE_GRACE_S) {
+        next.currentCueId = null;
+        next.cueStartedAtMs = null;
+        next.crossfading = false;
+        next.musicOutsideSinceSec = null;
+        next.musicLoopAnchorSec = null;
+      } else {
+        // Keep cue; edge gain already 0 from selectMusicCue silence path —
+        // restore a soft edge so foundation does not hard-cut during grace.
+        next.musicEdgeGain = 1;
+        next.crossfading = false;
+      }
+    } else {
+      next.musicOutsideSinceSec = null;
+      next.crossfading = false;
+    }
+  }
+
+  // Arm the bar clock only once current-cue stems are actually decoded.
+  if (
+    next.currentCueId &&
+    next.musicLoopAnchorSec == null &&
+    next.breath.phase === "idle"
+  ) {
+    const armCue = world.musicCues.find((c) => c.id === next.currentCueId);
+    const stemShas =
+      armCue?.stems
+        .map((s) => s.assetSha)
+        .filter((sha) => usableSha(next, sha)) ?? [];
+    if (
+      stemShas.length > 0 &&
+      stemShas.every((sha) => next.loadedShas.includes(sha))
+    ) {
+      next.musicLoopAnchorSec =
+        next.audioClockSec + MUSIC_LOOP_START_LOOKAHEAD_S;
+    }
   }
 
   // Profiles + beds + accents
@@ -914,7 +1036,7 @@ function evaluateContinuous(
   }
 
   // Chord: unlocked + narratable in window + resolvable sha + location (heard ok).
-  // No headphones / beaconsEnabled / narration gates.
+  // No headphones / beaconsEnabled gates. Story/afterglow owns the voice.
   const eligibleChords = world.fragments
     .filter((f) => {
       if (f.visibility === "locked") return false;
@@ -935,11 +1057,62 @@ function evaluateContinuous(
       lng: f.lng,
       radiusM: f.radiusM,
     }));
-  next.currentChordId = chooseChord({
-    listener: next.point,
-    eligible: eligibleChords,
-    currentId: next.currentChordId,
-  });
+  if (storyOwnsChord(next)) {
+    next.chordCandidateId = null;
+    next.chordCandidateSinceSec = null;
+  } else {
+    const picked = chooseChord({
+      listener: next.point,
+      eligible: eligibleChords,
+      currentId: next.currentChordId,
+    });
+    if (picked == null) {
+      next.currentChordId = null;
+      next.chordCandidateId = null;
+      next.chordCandidateSinceSec = null;
+    } else if (picked === next.currentChordId) {
+      next.chordCandidateId = null;
+      next.chordCandidateSinceSec = null;
+    } else if (next.currentChordId == null) {
+      // First chord: no dwell.
+      next.currentChordId = picked;
+      next.chordCandidateId = null;
+      next.chordCandidateSinceSec = null;
+    } else {
+      // Δp already satisfied by chooseChord; require ≥1 bar dwell before switch.
+      const bar = world.tempoBpm != null
+        ? barDurationSec(world.tempoBpm, world.meterBeats ?? 4)
+        : null;
+      const dwellSec =
+        bar != null && bar > 0
+          ? bar * CHORD_SWITCH_DWELL_BARS
+          : CHORD_FADE_MS / 1000;
+      if (next.chordCandidateId !== picked) {
+        next.chordCandidateId = picked;
+        next.chordCandidateSinceSec = next.audioClockSec;
+      } else if (
+        next.chordCandidateSinceSec != null &&
+        next.audioClockSec - next.chordCandidateSinceSec >= dwellSec
+      ) {
+        // Defer if the incoming sha is not warm yet — keep current, stay candidate.
+        const frag = world.fragments.find((f) => f.id === picked);
+        const sha = frag
+          ? resolveChordSha({
+              versionChordSha: frag.chordShaByWindow?.[next.musicWindow],
+              fragmentBeaconSha: frag.beaconSha,
+              tierFallbackSha: world.groveBeaconByTier[frag.tier],
+            })
+          : null;
+        // Warm = decoded into the engine cache, not merely requested.
+        const warm = sha == null || next.loadedShas.includes(sha);
+        if (warm) {
+          next.currentChordId = picked;
+          next.chordCandidateId = null;
+          next.chordCandidateSinceSec = null;
+        }
+      }
+    }
+  }
 
   // Motif tick
   const motif = thresholdMotifStep(next.motif, {
@@ -1129,13 +1302,17 @@ function emit(
     }
   }
 
+  // Keep only decoded shas that are still desired (drop released buffers).
+  const desired = new Set(mix.desiredLoaded);
+  const loadedShas = state.loadedShas.filter((sha) => desired.has(sha));
+
   return {
     state: {
       ...state,
       teaserPlay,
       lastEmitted: mix,
       activeVoiceIds: budgeted.granted,
-      loadedShas: mix.desiredLoaded,
+      loadedShas,
     },
     commands,
   };
@@ -1418,6 +1595,12 @@ export function directorStep(
       if (next.motifPlay?.sha === input.sha) next.motifPlay = null;
       if (next.teaserPlay?.sha === input.sha) next.teaserPlay = null;
       break;
+    case "buffersReady": {
+      const merged = new Set(next.loadedShas);
+      for (const sha of input.shas) merged.add(sha);
+      next.loadedShas = [...merged];
+      break;
+    }
     default:
       break;
   }

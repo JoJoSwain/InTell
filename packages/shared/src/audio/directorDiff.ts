@@ -62,6 +62,7 @@ export type TargetMix = {
     tier: "root" | "branch" | "leaf";
     distanceM: number;
     whenSec?: number;
+    fadeMs?: number;
   };
   narration: null | {
     id: string;
@@ -145,15 +146,8 @@ export function diffMix(
   if (prev.moment && (!next.moment || prev.moment.id !== next.moment.id)) {
     commands.push({ type: "stop", id: prev.moment.id, fadeMs: 100 });
   }
-  if (prev.chord && (!next.chord || prev.chord.id !== next.chord.id)) {
-    const whenSec = next.chord?.whenSec ?? prev.chord.whenSec;
-    commands.push({
-      type: "stopChord",
-      id: prev.chord.id,
-      fadeMs: CHORD_FADE_MS,
-      whenSec,
-    });
-  }
+  // Chord stop is emitted after startChord below so load+start can arm before
+  // the outgoing fade (equal-power overlap on the same whenSec).
   if (prev.music && (!next.music || prev.music.groupId !== next.music.groupId)) {
     commands.push({ type: "stop", id: prev.music.groupId, fadeMs: prev.music.crossfadeMs || 500 });
   }
@@ -281,6 +275,8 @@ export function diffMix(
 
   if (next.chord) {
     if (!prev.chord || prev.chord.id !== next.chord.id) {
+      const fadeMs = next.chord.fadeMs ?? CHORD_FADE_MS;
+      const whenSec = next.chord.whenSec;
       commands.push({
         type: "startChord",
         id: next.chord.id,
@@ -289,9 +285,17 @@ export function diffMix(
         p: next.chord.p,
         tier: next.chord.tier,
         distanceM: next.chord.distanceM,
-        fadeMs: CHORD_FADE_MS,
-        whenSec: next.chord.whenSec,
+        fadeMs,
+        whenSec,
       });
+      if (prev.chord) {
+        commands.push({
+          type: "stopChord",
+          id: prev.chord.id,
+          fadeMs,
+          whenSec,
+        });
+      }
     } else if (
       gainChanged(prev.chord.gainDb, next.chord.gainDb) ||
       Math.abs(prev.chord.p - next.chord.p) > 0.01 ||
@@ -306,6 +310,13 @@ export function diffMix(
         rampMs: CHORD_GAIN_RAMP_MS,
       });
     }
+  } else if (prev.chord) {
+    commands.push({
+      type: "stopChord",
+      id: prev.chord.id,
+      fadeMs: prev.chord.fadeMs ?? CHORD_FADE_MS,
+      whenSec: prev.chord.whenSec,
+    });
   }
 
   if (next.narration) {

@@ -6,10 +6,13 @@ import {
   ACCENT_SIDE_BREADCRUMB_MS,
   BACK_SKIP_MS,
   BED_DURATION_WARN_MS,
+  barPhase,
   CHORD_FADE_MS,
   CHORD_GAIN_RAMP_MS,
+  CHORD_WHEN_PAST_SLACK_S,
   foundationWobbleAllowed,
   isWholeBarsDurationMs,
+  nextBarBoundarySec,
   type AudioEngine,
   type BufferHandle,
   type DirectorCommand,
@@ -18,6 +21,9 @@ import {
   type VoiceHandle,
 } from "@intell/shared";
 import { pushAudioBreadcrumb } from "../session/audioBreadcrumbs";
+
+/** Only music-loop buffers (stems + fragment music/chords) may be bar-padded. */
+export type LoadAudioRole = "musicLoop" | "other";
 
 export type ChordEngine = {
   startChord: (
@@ -110,6 +116,15 @@ export type CommandApplyDeps = {
   reduceMotion?: boolean;
   tempoBpm?: number | null;
   meterBeats?: number | null;
+  /** Grove bar-clock anchor (audio-clock sec of stem sample 0). */
+  musicLoopAnchorSec?: number | null;
+  /** Host reports shas that finished decoding (updates director.loadedShas). */
+  onBuffersReady?: (shas: readonly string[]) => void;
+  /**
+   * Host learns the real sample-0 time after startLoopGroup (may differ from
+   * the requested whenSec if the schedule slipped past).
+   */
+  onMusicLoopStarted?: (startedAtSec: number) => void;
 };
 
 type VoiceMap = Map<string, VoiceHandle | LoopGroupHandle>;
@@ -204,11 +219,14 @@ function commandSha(command: DirectorCommand): string | undefined {
  * Decode at the AudioContext's own rate (pass context.sampleRate explicitly).
  * Never fall back to a hard-coded 48000 (C1). AAC at 44.1 kHz decoded without
  * a rate kept 44.1 and played ~9% fast on a 48 kHz context.
+ *
+ * Bar-padding runs only when `role === "musicLoop"` (stems + fragment music).
  */
 export async function loadAtContextRate(
   deps: CommandApplyDeps,
   sha: string,
   uri: string,
+  opts?: { role?: LoadAudioRole },
 ): Promise<BufferHandle> {
   const ctxRate = deps.engine.getContextSampleRate?.();
   if (ctxRate == null || !(ctxRate > 0)) {
@@ -238,7 +256,84 @@ export async function loadAtContextRate(
       handle = await deps.engine.load(sha, uri, ctxRate);
     }
   }
+
+  if (
+    opts?.role === "musicLoop" &&
+    deps.tempoBpm != null &&
+    deps.tempoBpm > 0
+  ) {
+    const padder = deps.engine as unknown as {
+      padBufferToExactBars?: (
+        s: string,
+        o: { tempoBpm: number; meterBeats?: number },
+      ) => BufferHandle | null;
+    };
+    if (padder.padBufferToExactBars) {
+      const padded = padder.padBufferToExactBars(sha, {
+        tempoBpm: deps.tempoBpm,
+        meterBeats: deps.meterBeats ?? 4,
+      });
+      if (padded) handle = padded;
+    }
+  }
   return handle;
+}
+
+/**
+ * If a chord start/stop whenSec is already past (or within slack) at apply
+ * time, move every command that shares that whenSec to the next bar line.
+ */
+function rescheduleLateChordWhens(
+  commands: readonly DirectorCommand[],
+  deps: CommandApplyDeps,
+): DirectorCommand[] {
+  const engineClock = deps.engine as unknown as {
+    getContextCurrentTime?: () => number;
+  };
+  const nowSec = engineClock.getContextCurrentTime?.();
+  if (nowSec == null || !(nowSec >= 0)) return [...commands];
+  const anchor = deps.musicLoopAnchorSec;
+  if (anchor == null || deps.tempoBpm == null || !(deps.tempoBpm > 0)) {
+    return [...commands];
+  }
+
+  const lateWhens = new Map<number, number>();
+  for (const command of commands) {
+    if (
+      (command.type !== "startChord" && command.type !== "stopChord") ||
+      command.whenSec == null
+    ) {
+      continue;
+    }
+    const when = command.whenSec;
+    if (lateWhens.has(when)) continue;
+    if (when > nowSec + CHORD_WHEN_PAST_SLACK_S) continue;
+    lateWhens.set(
+      when,
+      nextBarBoundarySec({
+        anchorSec: anchor,
+        nowSec: nowSec + CHORD_WHEN_PAST_SLACK_S + 1e-9,
+        tempoBpm: deps.tempoBpm,
+        meterBeats: deps.meterBeats ?? 4,
+      }),
+    );
+  }
+  if (lateWhens.size === 0) return [...commands];
+
+  return commands.map((command) => {
+    if (
+      (command.type !== "startChord" && command.type !== "stopChord") ||
+      command.whenSec == null
+    ) {
+      return command;
+    }
+    const bumped = lateWhens.get(command.whenSec);
+    if (bumped == null || bumped === command.whenSec) return command;
+    pushAudioBreadcrumb(
+      `chord whenSec bump ${command.whenSec.toFixed(2)}→${bumped.toFixed(2)}`,
+    );
+    return { ...command, whenSec: bumped };
+  });
 }
 
 export async function applyDirectorCommands(
@@ -247,8 +342,9 @@ export async function applyDirectorCommands(
   voices: VoiceMap = new Map(),
 ): Promise<VoiceMap> {
   const next = new Map(voices);
+  const scheduled = rescheduleLateChordWhens(commands, deps);
 
-  for (const command of commands) {
+  for (const command of scheduled) {
     try {
       switch (command.type) {
         case "load": {
@@ -259,13 +355,17 @@ export async function applyDirectorCommands(
           }
           const sha = command.sha;
           breadcrumbApplied(command);
-          void loadAtContextRate(deps, sha, uri).catch((cause) => {
-            const message = cause instanceof Error ? cause.message : "failed";
-            pushAudioBreadcrumb(
-              `cmd-fail load ${sha8(sha)} ${message}`.trim(),
-            );
-            void deps.onAssetFailed?.(sha);
-          });
+          void loadAtContextRate(deps, sha, uri)
+            .then(() => {
+              deps.onBuffersReady?.([sha]);
+            })
+            .catch((cause) => {
+              const message = cause instanceof Error ? cause.message : "failed";
+              pushAudioBreadcrumb(
+                `cmd-fail load ${sha8(sha)} ${message}`.trim(),
+              );
+              void deps.onAssetFailed?.(sha);
+            });
           break;
         }
         case "unload":
@@ -281,7 +381,10 @@ export async function applyDirectorCommands(
             pushAudioBreadcrumb(`no-uri playNarration ${sha8(command.sha)}`);
             break;
           }
-          const handle = await loadAtContextRate(deps, command.sha, uri);
+          const handle = await loadAtContextRate(deps, command.sha, uri, {
+            role: "other",
+          });
+          deps.onBuffersReady?.([command.sha]);
           const voice = deps.engine.playNarration(
             handle,
             command.meta,
@@ -299,7 +402,10 @@ export async function applyDirectorCommands(
             pushAudioBreadcrumb(`no-uri playMoment ${sha8(command.sha)}`);
             break;
           }
-          const handle = await loadAtContextRate(deps, command.sha, uri);
+          const handle = await loadAtContextRate(deps, command.sha, uri, {
+            role: "other",
+          });
+          deps.onBuffersReady?.([command.sha]);
           const voice = deps.engine.playOneShot(handle, {
             bus: "moment",
             gainDb: command.gainDb,
@@ -315,7 +421,10 @@ export async function applyDirectorCommands(
             pushAudioBreadcrumb(`no-uri playOneShot ${sha8(command.sha)}`);
             break;
           }
-          const handle = await loadAtContextRate(deps, command.sha, uri);
+          const handle = await loadAtContextRate(deps, command.sha, uri, {
+            role: "other",
+          });
+          deps.onBuffersReady?.([command.sha]);
           const voice = deps.engine.playOneShot(handle, {
             bus: command.bus,
             gainDb: command.gainDb,
@@ -344,7 +453,10 @@ export async function applyDirectorCommands(
             pushAudioBreadcrumb(`no-uri crossfadeBed ${sha8(command.toSha)}`);
             break;
           }
-          const handle = await loadAtContextRate(deps, command.toSha, uri);
+          const handle = await loadAtContextRate(deps, command.toSha, uri, {
+            role: "other",
+          });
+          deps.onBuffersReady?.([command.toSha]);
           if (handle.durationMs > BED_DURATION_WARN_MS) {
             pushAudioBreadcrumb(
               `long-bed ${sha8(command.toSha)} durationMs=${Math.round(handle.durationMs)}`,
@@ -383,13 +495,17 @@ export async function applyDirectorCommands(
             loopStartMs: number;
             loopEndMs: number;
           }[] = [];
+          const readyShas: string[] = [];
           for (const stem of command.stems) {
             const uri = deps.resolveUri(stem.sha);
             if (!uri) {
               pushAudioBreadcrumb(`no-uri stem ${sha8(stem.sha)}`);
               continue;
             }
-            const h = await loadAtContextRate(deps, stem.sha, uri);
+            const h = await loadAtContextRate(deps, stem.sha, uri, {
+              role: "musicLoop",
+            });
+            readyShas.push(stem.sha);
             stems.push({
               h,
               gainDb: stem.gainDb,
@@ -398,12 +514,20 @@ export async function applyDirectorCommands(
             });
           }
           if (stems.length === 0) break;
+          if (readyShas.length > 0) deps.onBuffersReady?.(readyShas);
           const group = deps.engine.startLoopGroup(command.bus, stems, {
             whenSec: command.whenSec,
             fadeInMs: command.fadeInMs,
             id: command.id,
           });
           next.set(command.id, group);
+          const startedAt =
+            group.startedAtSec ??
+            command.whenSec ??
+            undefined;
+          if (startedAt != null) {
+            deps.onMusicLoopStarted?.(startedAt);
+          }
           breadcrumbApplied(command);
           break;
         }
@@ -475,7 +599,10 @@ export async function applyDirectorCommands(
             pushAudioBreadcrumb(`no-uri startChord ${sha8(command.sha)}`);
             break;
           }
-          const handle = await loadAtContextRate(deps, command.sha, uri);
+          const handle = await loadAtContextRate(deps, command.sha, uri, {
+            role: "musicLoop",
+          });
+          deps.onBuffersReady?.([command.sha]);
           const duration = handle.durationMs;
           if (
             deps.tempoBpm != null &&
@@ -498,8 +625,20 @@ export async function applyDirectorCommands(
             barAtSec: command.whenSec,
           });
           if (command.whenSec != null) {
+            const anchor = deps.musicLoopAnchorSec;
+            const phase =
+              anchor != null && deps.tempoBpm != null
+                ? barPhase({
+                    anchorSec: anchor,
+                    whenSec: command.whenSec,
+                    tempoBpm: deps.tempoBpm,
+                    meterBeats: deps.meterBeats ?? 4,
+                  })
+                : null;
+            const phaseStr =
+              phase == null ? "n/a" : phase.toFixed(2);
             pushAudioBreadcrumb(
-              `chord start ${id8(command.id)} bar=${command.whenSec.toFixed(2)}`,
+              `chord start ${id8(command.id)} phase=${phaseStr} anchor=${anchor != null ? anchor.toFixed(2) : "none"}`,
             );
           }
           next.set(command.id, voice);

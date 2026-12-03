@@ -184,6 +184,28 @@ export async function upsertUnlock(
   );
 }
 
+/** Dev resetGrove: clear completions / unlocks / progress for these fragments. */
+export async function deleteProgressForFragments(
+  db: SqlDriver,
+  fragmentIds: readonly string[],
+): Promise<void> {
+  if (fragmentIds.length === 0) return;
+  const placeholders = fragmentIds.map(() => "?").join(", ");
+  const args = [...fragmentIds] as SqlValue[];
+  await db.run(
+    `DELETE FROM completions WHERE fragment_id IN (${placeholders})`,
+    args,
+  );
+  await db.run(
+    `DELETE FROM unlocks WHERE fragment_id IN (${placeholders})`,
+    args,
+  );
+  await db.run(
+    `DELETE FROM progress WHERE fragment_id IN (${placeholders})`,
+    args,
+  );
+}
+
 export async function upsertProgress(
   db: SqlDriver,
   row: {

@@ -490,3 +490,165 @@ describe("applyDirectorCommands (M7 layers)", () => {
     ).toBe(true);
   });
 });
+
+describe("applyDirectorCommands (WALK-HOME-FIXES-2 review)", () => {
+  beforeEach(() => {
+    clearAudioBreadcrumbs();
+  });
+
+  it("pads only music-loop loads — narration stays untouched", async () => {
+    const engine = new FakeExploringEngine();
+    engine.contextSampleRate = 48_000;
+    const narrSha = "a".repeat(64);
+    const stemSha = "b".repeat(64);
+    const bedSha = "c".repeat(64);
+
+    await applyDirectorCommands(
+      [
+        {
+          type: "playNarration",
+          id: "n",
+          sha: narrSha,
+          meta: META,
+        },
+        {
+          type: "crossfadeBed",
+          id: "bed",
+          bus: "surroundings",
+          fromId: null,
+          toSha: bedSha,
+          gainDb: 0,
+          fadeMs: 100,
+          loopStartMs: 0,
+          loopEndMs: 4000,
+        },
+        {
+          type: "startLoopGroup",
+          id: "music1",
+          bus: "music",
+          stems: [
+            {
+              sha: stemSha,
+              gainDb: 0,
+              loopStartMs: 0,
+              loopEndMs: 8000,
+            },
+          ],
+          whenSec: 1,
+        },
+      ],
+      {
+        engine: engine as never,
+        resolveUri: () => "file:///tmp/x.m4a",
+        tempoBpm: 66,
+        meterBeats: 4,
+      },
+    );
+
+    expect(engine.padCalls.map((c) => c.sha)).toEqual([stemSha]);
+  });
+
+  it("reports actual start when load delay slips past whenSec", async () => {
+    const engine = new FakeExploringEngine();
+    engine.contextSampleRate = 48_000;
+    engine.audioSec = 10;
+    let release!: () => void;
+    engine.loadBarrier = new Promise<void>((r) => {
+      release = r;
+    });
+    const stemSha = "d".repeat(64);
+    const started: number[] = [];
+
+    const applyP = applyDirectorCommands(
+      [
+        {
+          type: "startLoopGroup",
+          id: "music-delay",
+          bus: "music",
+          stems: [
+            {
+              sha: stemSha,
+              gainDb: 0,
+              loopStartMs: 0,
+              loopEndMs: 8000,
+            },
+          ],
+          whenSec: 10.3,
+        },
+      ],
+      {
+        engine: engine as never,
+        resolveUri: () => "file:///tmp/stem.m4a",
+        tempoBpm: 66,
+        meterBeats: 4,
+        musicLoopAnchorSec: 10.3,
+        onMusicLoopStarted: (sec) => {
+          started.push(sec);
+        },
+      },
+    );
+
+    // Simulate ~500 ms decode: clock advances past the scheduled whenSec.
+    await Promise.resolve();
+    expect(engine.loadWaiting).toBe(true);
+    engine.audioSec = 10.8;
+    release();
+    await applyP;
+
+    expect(started).toEqual([10.8]);
+  });
+
+  it("bumps a late startChord/stopChord pair to the next bar", async () => {
+    const engine = new FakeExploringEngine();
+    engine.contextSampleRate = 48_000;
+    // 60 BPM 4/4 → 4 s/bar. Anchor at 0; scheduled bar at 4.0; now 4.02.
+    engine.audioSec = 4.02;
+    const chordSha = "e".repeat(64);
+    const whenSecs: number[] = [];
+    const origStart = engine.startChord.bind(engine);
+    engine.startChord = ((h, p) => {
+      if (p.whenSec != null) whenSecs.push(p.whenSec);
+      return origStart(h, p);
+    }) as typeof engine.startChord;
+    const stopWhens: number[] = [];
+    const origStop = engine.stopChord.bind(engine);
+    engine.stopChord = ((id, fadeMs, whenSec) => {
+      if (whenSec != null) stopWhens.push(whenSec);
+      return origStop(id, fadeMs, whenSec);
+    }) as typeof engine.stopChord;
+
+    await applyDirectorCommands(
+      [
+        {
+          type: "startChord",
+          id: "chord-new",
+          sha: chordSha,
+          gainDb: -12,
+          p: 0.5,
+          tier: "root",
+          distanceM: 10,
+          fadeMs: 4000,
+          whenSec: 4.0,
+        },
+        {
+          type: "stopChord",
+          id: "chord-old",
+          fadeMs: 4000,
+          whenSec: 4.0,
+        },
+      ],
+      {
+        engine: engine as never,
+        resolveUri: () => "file:///tmp/chord.m4a",
+        tempoBpm: 60,
+        meterBeats: 4,
+        musicLoopAnchorSec: 0,
+      },
+    );
+
+    expect(whenSecs).toEqual([8]);
+    expect(stopWhens).toEqual([8]);
+    const crumbs = getAudioBreadcrumbs().map((c) => c.message);
+    expect(crumbs.some((m) => m.includes("phase=0.00"))).toBe(true);
+  });
+});

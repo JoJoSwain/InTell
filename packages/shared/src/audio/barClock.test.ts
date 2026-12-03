@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   barDurationSec,
   isWholeBarsDurationMs,
+  musicLoopPadTargetSamples,
   nextBarBoundarySec,
 } from "./barClock";
+import { MUSIC_PAD_MAX_DELTA_MS } from "./soundFeatures";
 
 describe("barClock", () => {
   it("computes bar length from tempo and meter", () => {
@@ -53,5 +55,29 @@ describe("barClock", () => {
     expect(isWholeBarsDurationMs(32_000, 60, 4)).toBe(true);
     expect(isWholeBarsDurationMs(32_015, 60, 4)).toBe(true);
     expect(isWholeBarsDurationMs(32_025, 60, 4)).toBe(false);
+  });
+
+  it("musicLoopPadTargetSamples pads the 22-sample Home Grove kit gap only", () => {
+    // 66 BPM 4/4 → bar = 3.636… s; 4 bars ≈ 698182 samples at 48 kHz.
+    expect(
+      musicLoopPadTargetSamples({
+        lengthSamples: 698_160,
+        sampleRate: 48_000,
+        tempoBpm: 66,
+        meterBeats: 4,
+        maxDeltaMs: MUSIC_PAD_MAX_DELTA_MS,
+      }),
+    ).toBe(698_182);
+
+    // ~37 s narration (~10 bars at 66 BPM) is far past 50 ms — leave alone.
+    expect(
+      musicLoopPadTargetSamples({
+        lengthSamples: Math.round(37 * 48_000),
+        sampleRate: 48_000,
+        tempoBpm: 66,
+        meterBeats: 4,
+        maxDeltaMs: MUSIC_PAD_MAX_DELTA_MS,
+      }),
+    ).toBeNull();
   });
 });

@@ -19,6 +19,8 @@ import {
   foundationWobblePanCurve,
   logicalVoiceId,
   mintVoiceIncarnation,
+  musicLoopPadTargetSamples,
+  MUSIC_PAD_MAX_DELTA_MS,
   nextIncarnationSeq,
 } from "@intell/shared";
 import {
@@ -699,6 +701,81 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     return { sha, durationMs: handle.durationMs };
   }
 
+  /**
+   * Pad (or trim) a decoded music-loop buffer to an exact whole-bar sample
+   * count. Only touches buffers within MUSIC_PAD_MAX_DELTA_MS of a bar length
+   * (never narration / beds / accents / cues — callers gate by role).
+   */
+  padBufferToExactBars(
+    sha: string,
+    opts: { tempoBpm: number; meterBeats?: number; maxBars?: number },
+  ): BufferHandle | null {
+    const ctx = this.context;
+    const internal = this.buffers.get(sha);
+    const cache = this.cache;
+    if (!ctx || !internal || !cache) return null;
+    const src = internal.buffer;
+    const targetSamples = musicLoopPadTargetSamples({
+      lengthSamples: src.length,
+      sampleRate: src.sampleRate,
+      tempoBpm: opts.tempoBpm,
+      meterBeats: opts.meterBeats ?? 4,
+      maxDeltaMs: MUSIC_PAD_MAX_DELTA_MS,
+      maxBars: opts.maxBars ?? 16,
+    });
+    if (targetSamples == null || targetSamples === src.length) return null;
+    const padded = ctx.createBuffer(
+      src.numberOfChannels,
+      targetSamples,
+      src.sampleRate,
+    );
+    const copy = Math.min(src.length, targetSamples);
+    for (let ch = 0; ch < src.numberOfChannels; ch += 1) {
+      const from = src.getChannelData(ch);
+      const to = padded.getChannelData(ch);
+      to.set(from.subarray(0, copy));
+    }
+    cache.set(sha, padded);
+    const handle: InternalBuffer = {
+      sha,
+      durationMs: padded.duration * 1000,
+      buffer: padded,
+    };
+    this.buffers.set(sha, handle);
+    return { sha, durationMs: handle.durationMs };
+  }
+
+  /**
+   * Stem playhead vs bar-clock offset in ms (0 = in phase). Null if no group.
+   */
+  stemClockOffsetMs(
+    groupId: string,
+    anchorSec: number,
+    nowSec?: number,
+  ): number | null {
+    const ctx = this.context;
+    const group = this.resolveLoopGroup(groupId);
+    if (!ctx || !group) return null;
+    const stemId = group.stemVoiceIds[0];
+    if (!stemId) return null;
+    const voice = this.voices.get(stemId);
+    if (!voice || !voice.looping) return null;
+    const now = nowSec ?? ctx.currentTime;
+    const loopLen = Math.max(
+      1e-6,
+      (voice.loopEndSec ?? voice.buffer.duration) -
+        (voice.loopStartSec ?? 0),
+    );
+    const playhead =
+      ((now - voice.startedAtContextTime) % loopLen + loopLen) % loopLen;
+    const clockPhase =
+      ((now - anchorSec) % loopLen + loopLen) % loopLen;
+    let delta = playhead - clockPhase;
+    if (delta > loopLen / 2) delta -= loopLen;
+    if (delta < -loopLen / 2) delta += loopLen;
+    return delta * 1000;
+  }
+
   /** Native AudioContext for spike helpers (MediaElement bed). */
   getNativeContext(): AudioContext {
     return this.requireContext();
@@ -985,7 +1062,12 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     this.logicalCurrent.set(logicalId, groupId);
     this.tick();
     // Return incarnation id so apply/stop address this instance specifically.
-    return { id: groupId, stemCount: stemVoiceIds.length };
+    // startedAtSec is the real sample-0 time (may be later than requested whenSec).
+    return {
+      id: groupId,
+      stemCount: stemVoiceIds.length,
+      startedAtSec: when,
+    };
   }
 
   crossfadeBed(
@@ -1148,12 +1230,18 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
         ? Math.max(p.whenSec, ctx.currentTime)
         : ctx.currentTime;
     source.start(when);
-    rampGainHeld(
-      gain.gain,
-      when,
-      Math.max(0.0001, dbToGain(p.gainDb)),
-      enforceMinFade(fadeMs),
-    );
+    const target = Math.max(0.0001, dbToGain(p.gainDb));
+    const fadeSec = enforceMinFade(fadeMs) / 1000;
+    if (fadeSec > 0 && typeof gain.gain.setValueCurveAtTime === "function") {
+      gain.gain.setValueAtTime(0.0001, when);
+      gain.gain.setValueCurveAtTime(
+        equalPowerCurve(0.0001, target),
+        when,
+        fadeSec,
+      );
+    } else {
+      rampGainHeld(gain.gain, when, target, enforceMinFade(fadeMs));
+    }
 
     const logicalId = p.id ?? id("chord");
     const incarnation = mintVoiceIncarnation(
@@ -1228,12 +1316,21 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     const when = whenSec != null ? Math.max(whenSec, now) : now;
     const fadeSec = enforceMinFade(fadeMs) / 1000;
     const g = voice.gain.gain;
-    g.cancelScheduledValues(now);
-    g.setValueAtTime(g.value, now);
-    if (when > now) {
-      g.setValueAtTime(g.value, when);
+    if (typeof g.cancelAndHoldAtTime === "function") {
+      g.cancelAndHoldAtTime(now);
+    } else {
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(Math.max(g.value, 0.0001), now);
     }
-    g.linearRampToValueAtTime(0.0001, when + fadeSec);
+    const from = Math.max(g.value, 0.0001);
+    if (when > now) {
+      g.setValueAtTime(from, when);
+    }
+    if (fadeSec > 0 && typeof g.setValueCurveAtTime === "function") {
+      g.setValueCurveAtTime(equalPowerCurve(from, 0.0001), when, fadeSec);
+    } else {
+      g.linearRampToValueAtTime(0.0001, when + fadeSec);
+    }
     voice.pendingReleaseReason = "cancelled";
     const stopAt = when + fadeSec + 0.05;
     this.ledger.setExpectedEnd(instanceId, stopAt);

@@ -37,12 +37,38 @@ export const ONESHOT_CONCURRENT_GLOBAL_MAX = 2;
 export const BED_DURATION_WARN_MS = 120_000;
 export const REGION_AMBIENCE_BUDGET_BYTES = 40 * 1024 * 1024;
 
-/** Fragment-chord start/stop crossfade (SOUND-V2 / ADR 0008). */
+/**
+ * Fallback fragment-music crossfade when the grove has no tempo (SOUND-V2).
+ * With a tempo, switches use one bar (equal-power) instead.
+ */
 export const CHORD_FADE_MS = 4_000;
 /** Gain updates while walking (~one fix interval). */
 export const CHORD_GAIN_RAMP_MS = 1_000;
 /** Switch only when another chord’s p is this much higher. */
 export const CHORD_SWITCH_HYSTERESIS_P = 0.1;
+/**
+ * New chord choice must hold this many bars (at grove tempo) before the
+ * switch is scheduled (WALK-HOME-FIXES-2). Still requires Δp ≥ hysteresis.
+ */
+export const CHORD_SWITCH_DWELL_BARS = 1;
+/** Warm fragment-music decode within this distance (m). */
+export const CHORD_PRELOAD_WITHIN_M = 60;
+/** Release warm fragment-music buffers beyond this distance (m). */
+export const CHORD_PRELOAD_RELEASE_M = 90;
+/**
+ * Stay on the music cue this many seconds after leaving the music hull
+ * before fading out (WALK-HOME-FIXES-2).
+ */
+export const MUSIC_EDGE_GRACE_S = 15;
+/**
+ * Schedule stem sample 0 this far ahead of the audio clock once buffers are
+ * decoded, so apply's load wait cannot skew the bar grid.
+ */
+export const MUSIC_LOOP_START_LOOKAHEAD_S = 0.3;
+/** Only pad/trim music loops within this delta of an exact bar length. */
+export const MUSIC_PAD_MAX_DELTA_MS = 50;
+/** Reschedule chord starts that land within this of "now" to the next bar. */
+export const CHORD_WHEN_PAST_SLACK_S = 0.05;
 
 /** Day/Night breath (ADR 0009) — fades loop-group / chord voices, not the music bus. */
 export const DAYNIGHT_FADE_OUT_MS = 6_000;
