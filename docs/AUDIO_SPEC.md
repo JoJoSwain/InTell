@@ -260,3 +260,6 @@ A browser tool (`/simulate/[groveId]`) that runs **the same pure functions** wit
 - **Fragment music:** bar-aligned start and crossfade, swell points, gain curve, eligibility (heard stays, locked silent, wrong window silent), version → fragment → tier resolution, deepest-in choice with hysteresis, 4 s crossfades, continues under narration, music bus.
 - **Locked cue / Hush interval (5–10 min) / breath / mix ladder / voice budget.**
 - **Engine (device tests):** 60-minute locked-screen run; route switch; interruption; memory under 150 MB.
+
+## 10. Open items
+- **Afterglow clock (audit S4, 2 Dec 2026):** move afterglow timing onto the audio timeline (not wall clock) in a later PR, so grove-hold matches heard audio under load.

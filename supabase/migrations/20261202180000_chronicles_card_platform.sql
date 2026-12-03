@@ -1,5 +1,7 @@
 -- ADR 0011: Chronicles card fields, publish checks, snapshot projection.
--- Text limits (code points / char_length) match packages/shared chronicles/limits.ts:
+-- Length rule (ADR 0011 Consequences / DATA_MODEL): limits count Unicode code
+-- points; Postgres char_length and JS [...s].length agree. Literals match
+-- packages/shared chronicles/limits.ts:
 --   CARD_DESCRIPTION_MAX = 140, CARD_ROLE_MAX = 28, FIELD_NOTE_MAX = 50.
 
 alter table public.characters
@@ -9,9 +11,9 @@ alter table public.characters
     references public.fragments(id) on delete set null;
 
 comment on column public.characters.card_role is
-  'ADR 0011 type-line role (L10n); <= 28 code points (CARD_ROLE_MAX).';
+  'ADR 0011 type-line role (L10n); <= 28 code points (CARD_ROLE_MAX; see ADR 0011 Consequences / DATA_MODEL length rule).';
 comment on column public.characters.card_quote is
-  'ADR 0011 field note (L10n); <= 50 code points (FIELD_NOTE_MAX).';
+  'ADR 0011 field note (L10n); <= 50 code points (FIELD_NOTE_MAX; see ADR 0011 Consequences / DATA_MODEL length rule).';
 comment on column public.characters.card_quote_fragment_id is
   'Fragment the field note is taken from; must feature this character.';
 
@@ -65,7 +67,7 @@ begin
         select key, value
           from jsonb_each_text(p_char.public_intro)
       loop
-        -- CARD_DESCRIPTION_MAX = 140 (packages/shared chronicles/limits.ts)
+        -- CARD_DESCRIPTION_MAX = 140 (limits.ts; length rule: ADR 0011 / DATA_MODEL)
         if char_length(v_text) > 140 then
           failures := failures || jsonb_build_array(public.fn_check_issue(
             'CARD_DESCRIPTION_LONG', 'error',

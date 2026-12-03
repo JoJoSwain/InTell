@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.119.2";
+import { computeTies } from "./from-shared/ties.ts";
 import { parseSnapshot } from "./from-shared/snapshots.ts";
 import { persistPackIfChanged, type PackPersistResult } from "./packPersist.ts";
 import { copyLandcoverGridToPublic } from "./storage.ts";
@@ -373,37 +374,6 @@ export async function assembleRegionPackObject(
     return typeof en !== "string" || en.trim() === "";
   }
 
-  /** Shared ties helper (mirrors packages/shared computeTies). */
-  function computeTiesLocal(
-    characterId: string,
-    characters: CharMeta[],
-    links: FeatLink[],
-  ): string[] {
-    const published = links.filter((l) => l.fragmentStatus === "published");
-    const myFrags = new Set(
-      published.filter((l) => l.characterId === characterId).map((l) => l.fragmentId),
-    );
-    if (myFrags.size === 0) return [];
-    const scored = characters
-      .filter((c) => c.hasCard && c.id !== characterId)
-      .map((c) => {
-        const theirs = new Set(
-          published.filter((l) => l.characterId === c.id).map((l) => l.fragmentId),
-        );
-        let shared = 0;
-        for (const fid of myFrags) if (theirs.has(fid)) shared += 1;
-        return { id: c.id, englishName: c.englishName, shared };
-      })
-      .filter((s) => s.shared > 0)
-      .sort(
-        (a, b) =>
-          b.shared - a.shared ||
-          a.englishName.localeCompare(b.englishName) ||
-          a.id.localeCompare(b.id),
-      );
-    return scored.slice(0, 3).map((s) => s.id);
-  }
-
   for (const row of charSnapRows ?? []) {
     const c = parseSnapshot("character", row.data);
     if (c.status !== "published") continue;
@@ -497,7 +467,7 @@ export async function assembleRegionPackObject(
     const homeKey = musicKeyByGrove.get(c.homeGroveId);
     if (homeKey) entry.homeGroveKey = homeKey;
 
-    const ties = computeTiesLocal(c.id, allCharMeta, featuringLinks);
+    const ties = computeTies(c.id, allCharMeta, featuringLinks);
     if (ties.length > 0) entry.ties = ties;
 
     chronicleCandidates.push({
