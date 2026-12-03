@@ -14,6 +14,8 @@ export type PlayingOverlayProps = {
   paused: boolean;
   /** Optional focus-denied / busy line under Look up. */
   busyHint?: string;
+  /** Transient leave-early / pause note (ADR 0014). */
+  leavingEarlyHint?: string;
   onTogglePause: () => void;
   onBack10: () => void;
 };
@@ -60,6 +62,15 @@ export function PlayingOverlay(props: PlayingOverlayProps) {
           accessibilityRole="text"
         >
           {props.busyHint}
+        </Text>
+      ) : null}
+      {props.leavingEarlyHint ? (
+        <Text
+          maxFontSizeMultiplier={2}
+          style={[styles.copy, { color: palette.surface, opacity: 0.9 }]}
+          accessibilityRole="text"
+        >
+          {props.leavingEarlyHint}
         </Text>
       ) : null}
       <View style={styles.row}>

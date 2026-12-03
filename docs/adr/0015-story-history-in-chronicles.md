@@ -2,7 +2,7 @@
 
 **Status:** Accepted, 2026-12-02 (Jordan)  
 **Amends:** CHRONICLES_SPEC §7–§8 (moments / replay); DATA_MODEL §4 (`fragment_characters`, revisions in packs) and §14 (device completions / replay); PRODUCT_SPEC FR-5 / FR-12 as they touch Contingency and replay; clarifies ADR 0004 §16 (after a Contingency, the **current** epoch is what plays on site and what highlights track—**earlier** Contingency epochs become history, not discarded silence).  
-**Related:** ADR 0010 (reveal); ADR 0011 (card moments); ADR 0012 (set-wide download, storage budget, fixed fetch order); ADR 0014 (sticky reveal; Day/Night first listen — local / docs PR sibling). Does not change Embark privacy or on-site-first first listens for the **current** revision.
+**Related:** ADR 0010 (reveal); ADR 0011 (card moments); ADR 0012 (set-wide download, storage budget, fixed fetch order); [ADR 0014](./0014-story-logic-decisions.md) (sticky reveal; Day/Night first listen). Does not change Embark privacy or on-site-first first listens for the **current** revision.
 
 ## Context
 

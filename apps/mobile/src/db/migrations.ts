@@ -89,9 +89,18 @@ export const MIGRATION_002 = [
   `ALTER TABLE met_characters ADD COLUMN seen_at TEXT`,
 ];
 
+/** ADR 0014: sticky map reveal (mirror unlocks — once written, never deleted). */
+export const MIGRATION_003 = [
+  `CREATE TABLE reveals (
+    fragment_id TEXT PRIMARY KEY,
+    revealed_at TEXT NOT NULL
+  )`,
+];
+
 export const MIGRATIONS: readonly (readonly string[])[] = [
   MIGRATION_001,
   MIGRATION_002,
+  MIGRATION_003,
 ];
 
 export const DEVICE_TABLES = [
@@ -99,6 +108,7 @@ export const DEVICE_TABLES = [
   "assets",
   "completions",
   "unlocks",
+  "reveals",
   "progress",
   "visits",
   "met_characters",

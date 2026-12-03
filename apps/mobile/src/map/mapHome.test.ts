@@ -105,6 +105,7 @@ describe("story time window", () => {
       ],
       demo.completions,
       [],
+      [],
       storyTimeWindow(noon, sun, "America/Denver"),
     );
     const nightThemeWindow = modelsFromPacks(
@@ -118,6 +119,7 @@ describe("story time window", () => {
         },
       ],
       demo.completions,
+      [],
       [],
       "night",
     );
@@ -395,6 +397,7 @@ describe("demo grove", () => {
       ],
       demo.completions,
       [],
+      [],
       "day",
     );
     const byCard = new Map(model.markers.map((marker) => [marker.card, marker]));
@@ -440,6 +443,7 @@ describe("demo grove", () => {
         },
       ],
       [],
+      [],
       "day",
     );
     const marker = model.markers.find((m) => m.id === r2.id);
@@ -479,6 +483,7 @@ describe("demo grove", () => {
       ],
       [],
       [{ fragment_id: r1Id! }],
+      [],
       "night",
     );
     const marker = night.markers.find((m) => m.id === r1Id);

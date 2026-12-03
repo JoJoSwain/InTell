@@ -33,7 +33,7 @@ import {
   type InstallableGrove,
 } from "../onboarding/emptyState";
 import { requestLocationPermission } from "../onboarding/requestLocationPermission";
-import { listCompletions, listPacks, listUnlocks } from "../db/repos";
+import { listCompletions, listPacks, listReveals, listUnlocks } from "../db/repos";
 import {
   dataLayer,
   fetchPackIndex,
@@ -172,6 +172,7 @@ export function HomeScreen() {
           packs,
           await listCompletions(db),
           await listUnlocks(db),
+          await listReveals(db),
           window,
         );
         if (alive) {
@@ -944,6 +945,7 @@ export function HomeScreen() {
           progress={overlay.progress}
           paused={overlay.paused}
           busyHint={overlay.busyHint}
+          leavingEarlyHint={overlay.leavingEarlyHint}
           onTogglePause={() => void runtime?.togglePause()}
           onBack10={() => runtime?.skipBack()}
         />

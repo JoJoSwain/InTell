@@ -53,15 +53,18 @@ import {
 } from "./trigger";
 import {
   completedEpoch,
+  completedEpochForWindow,
+  effectiveRevealedIds,
   heardOlderEpoch,
   isPlayableNow,
-  isRevealed,
   isUnlocked,
   pickVersion,
+  revealsToWrite,
   unlocksToWrite,
   type CompletionRow,
   type ExternalPrerequisite,
   type FragmentInput,
+  type RevealRow,
   type UnlockRow,
   type VersionRef,
 } from "./unlock";
@@ -278,6 +281,8 @@ export type SessionWorld = {
   markers: Readonly<Record<string, string>>;
   completions: readonly CompletionRow[];
   unlocks: readonly UnlockRow[];
+  /** Sticky reveal rows (ADR 0014); empty until device backfill / writes. */
+  reveals: readonly RevealRow[];
   timeWindow: TimeWindow;
   lang: string;
   settings: {
@@ -375,6 +380,7 @@ export type SessionEffect =
       maxProgressMs: number;
     }
   | { type: "writeUnlocks"; fragmentIds: string[] }
+  | { type: "writeReveals"; fragmentIds: string[] }
   | { type: "metCharacters"; characterIds: string[]; fragmentId: string }
   | {
       type: "writeVisit";
@@ -438,10 +444,13 @@ function unlockedIds(world: SessionWorld): Set<string> {
   return set;
 }
 
+/** Per current Day/Night window (ADR 0014 first listen). */
 function completedEpochIds(world: SessionWorld): Set<string> {
   const set = new Set<string>();
   for (const f of world.fragments) {
-    if (completedEpoch(f, world.completions)) set.add(f.id);
+    if (completedEpochForWindow(f, world.completions, world.timeWindow)) {
+      set.add(f.id);
+    }
   }
   return set;
 }
@@ -998,15 +1007,15 @@ export function sessionStep(
       const hasVersion = version !== undefined;
 
       if (!unlocked) {
-        // ADR 0010: locked cue only for revealed-but-locked; unrevealed silent.
-        if (
-          isRevealed(
-            f,
-            world.fragments,
-            world.externalPrerequisites,
-            world.completions,
-          )
-        ) {
+        // ADR 0010 / 0014: locked cue only for revealed-but-locked; unrevealed silent.
+        const revealed = effectiveRevealedIds({
+          fragments: world.fragments,
+          external: world.externalPrerequisites,
+          completions: world.completions,
+          unlocks: world.unlocks,
+          storedReveals: world.reveals,
+        });
+        if (revealed.has(f.id)) {
           const changeTeaser = metaOf(world, fragmentId).changeTeaser;
           effects.push({
             type: "showTeaser",
@@ -1091,13 +1100,25 @@ export function sessionStep(
           trigger: playing.via,
           sessionId: next.sessionId!,
         });
+        const nextCompletions = [...world.completions, completion];
         const unlockIds = unlocksToWrite(
           world.fragments,
           world.externalPrerequisites,
-          [...world.completions, completion],
+          nextCompletions,
           world.unlocks,
         );
         effects.push({ type: "writeUnlocks", fragmentIds: unlockIds });
+        const revealIds = revealsToWrite(
+          world.fragments,
+          world.externalPrerequisites,
+          nextCompletions,
+          [
+            ...world.unlocks,
+            ...unlockIds.map((fragmentId) => ({ fragmentId })),
+          ],
+          world.reveals,
+        );
+        effects.push({ type: "writeReveals", fragmentIds: revealIds });
         effects.push({
           type: "metCharacters",
           characterIds: metaOf(world, playing.fragmentId).characterIds ?? [],
