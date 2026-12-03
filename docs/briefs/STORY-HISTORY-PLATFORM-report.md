@@ -1,6 +1,7 @@
 # STORY-HISTORY-PLATFORM report (Lane A)
 
-Branch: `a/story-history-platform` from `origin/master` @ `c30de11`.
+Branch: `a/story-history-platform` from `origin/master` @ `c30de11`.  
+PR: [#86](https://github.com/JoJoSwain/InTell/pull/86) · head `750f6dc`.
 
 ## What changed
 
