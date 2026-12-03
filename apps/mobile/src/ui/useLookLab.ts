@@ -4,6 +4,7 @@ import { dataLayer } from "../runtime/dataLayer";
 import {
   DEFAULT_LOOK_LAB,
   LOOK_LAB_KEY,
+  lookLabEnabled,
   parseLookLabKv,
   resolveLookLab,
   serializeLookLab,
@@ -20,18 +21,19 @@ export function subscribeLookLab(listener: () => void): () => void {
 }
 
 export async function saveLookLab(state: LookLabState): Promise<void> {
-  if (!__DEV__) return;
+  if (!lookLabEnabled()) return;
   const { db } = await dataLayer();
   await setKv(db, LOOK_LAB_KEY, serializeLookLab(state));
   for (const listener of listeners) listener();
 }
 
-/** Dev-only map look. Production always returns defaults. */
+/** Map look lab state. Off → today's defaults. */
 export function useLookLab(): LookLabState {
   const [state, setState] = useState<LookLabState>(DEFAULT_LOOK_LAB);
+  const enabled = lookLabEnabled();
 
   useEffect(() => {
-    if (!__DEV__) return;
+    if (!enabled) return;
     let alive = true;
     const load = () => {
       void dataLayer()
@@ -47,7 +49,7 @@ export function useLookLab(): LookLabState {
       alive = false;
       unsubscribe();
     };
-  }, []);
+  }, [enabled]);
 
-  return resolveLookLab(state, __DEV__);
+  return resolveLookLab(state, enabled);
 }

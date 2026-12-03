@@ -91,9 +91,25 @@ export function serializeLookLab(state: LookLabState): string {
   return JSON.stringify(state);
 }
 
-/** Prod / non-dev always forces today's look. */
-export function resolveLookLab(state: LookLabState, isDev: boolean): LookLabState {
-  if (!isDev) return { ...DEFAULT_LOOK_LAB };
+/**
+ * Single gate for MAP-LOOK-LAB.
+ * On for Metro `__DEV__`, or when Lane B bakes `EXPO_PUBLIC_LOOK_LAB=1` into a local walk APK.
+ * Never set that env var in store builds.
+ */
+export function lookLabEnabled(
+  opts: { isDev?: boolean; flag?: string | undefined } = {},
+): boolean {
+  const isDev = opts.isDev ?? (typeof __DEV__ !== "undefined" && __DEV__);
+  const flag = opts.flag ?? process.env.EXPO_PUBLIC_LOOK_LAB;
+  return Boolean(isDev) || flag === "1";
+}
+
+/** When the lab is off, always force today's look. */
+export function resolveLookLab(
+  state: LookLabState,
+  enabled: boolean = lookLabEnabled(),
+): LookLabState {
+  if (!enabled) return { ...DEFAULT_LOOK_LAB };
   return state;
 }
 

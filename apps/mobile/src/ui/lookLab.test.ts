@@ -5,6 +5,7 @@ import { contrastRatio } from "./contrast";
 import {
   DEFAULT_LOOK_LAB,
   LOOK_LAB_DEEP_LINK,
+  lookLabEnabled,
   parseLookLabKv,
   parseLookLabParams,
   resolveLookLab,
@@ -53,7 +54,7 @@ describe("lookLab parse", () => {
     expect(parseLookLabKv("{")).toEqual(DEFAULT_LOOK_LAB);
   });
 
-  it("forces defaults outside __DEV__", () => {
+  it("forces defaults when the lab is off", () => {
     const lab = parseLookLabParams({ base: "beige", spheres: "bold" });
     expect(resolveLookLab(lab, false)).toEqual(DEFAULT_LOOK_LAB);
     expect(resolveLookLab(lab, true).base).toBe("beige");
@@ -63,6 +64,36 @@ describe("lookLab parse", () => {
     expect(LOOK_LAB_DEEP_LINK).toBe(
       "intell://dev/look?base=beige&spheres=bold&nav=icons&chip=off&logo=replaceplace",
     );
+  });
+});
+
+describe("lookLabEnabled", () => {
+  it("is off when neither __DEV__ nor the flag is set", () => {
+    expect(lookLabEnabled({ isDev: false, flag: undefined })).toBe(false);
+    expect(lookLabEnabled({ isDev: false, flag: "" })).toBe(false);
+    expect(lookLabEnabled({ isDev: false, flag: "0" })).toBe(false);
+  });
+
+  it("is on with __DEV__ or EXPO_PUBLIC_LOOK_LAB=1", () => {
+    expect(lookLabEnabled({ isDev: true, flag: undefined })).toBe(true);
+    expect(lookLabEnabled({ isDev: false, flag: "1" })).toBe(true);
+    expect(lookLabEnabled({ isDev: true, flag: "1" })).toBe(true);
+  });
+
+  it("keeps today's defaults when the lab is off even if kv would say otherwise", () => {
+    const lab = parseLookLabParams({
+      base: "beige",
+      spheres: "bold",
+      nav: "icons",
+      chip: "off",
+      logo: "replaceplace",
+    });
+    expect(resolveLookLab(lab, lookLabEnabled({ isDev: false, flag: undefined }))).toEqual(
+      DEFAULT_LOOK_LAB,
+    );
+    expect(
+      resolveLookLab(lab, lookLabEnabled({ isDev: false, flag: "1" })).spheres,
+    ).toBe("bold");
   });
 });
 
@@ -186,7 +217,8 @@ describe("day-beige style", () => {
 describe("dev look gate", () => {
   const src = readFileSync(join(__dirname, "../../app/dev/look.tsx"), "utf8");
 
-  it("gates the screen on __DEV__", () => {
-    expect(src).toMatch(/if \(!__DEV__\) return <Redirect href="\/" \/>/);
+  it("gates the screen on lookLabEnabled()", () => {
+    expect(src).toMatch(/lookLabEnabled\(\)/);
+    expect(src).toMatch(/if \(!lookLabEnabled\(\)\) return <Redirect href="\/" \/>/);
   });
 });

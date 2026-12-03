@@ -4,6 +4,7 @@ import { Redirect, useLocalSearchParams } from "expo-router";
 import {
   DEFAULT_LOOK_LAB,
   LOOK_LAB_DEEP_LINK,
+  lookLabEnabled,
   parseLookLabParams,
   type LookLabBase,
   type LookLabChip,
@@ -17,9 +18,9 @@ import { brandFont } from "../../src/ui/fonts";
 import { strings } from "../../src/ui/strings";
 import { tokens } from "../../src/ui/tokens";
 
-/** MAP-LOOK-LAB — never ships as a user setting. */
+/** MAP-LOOK-LAB — never a user setting; never enabled in store builds. */
 export default function LookLabScreen() {
-  if (!__DEV__) return <Redirect href="/" />;
+  if (!lookLabEnabled()) return <Redirect href="/" />;
   return <LookLabBody />;
 }
 

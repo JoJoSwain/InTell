@@ -2,7 +2,12 @@ import type { ReactNode } from "react";
 import { Image, Pressable, StyleSheet, View } from "react-native";
 import { useRouter } from "expo-router";
 import type { LookLabState } from "../ui/lookLab";
-import { isIconNav, isReplaceplaceLogo, showGroveChip } from "../ui/lookLab";
+import {
+  isIconNav,
+  isReplaceplaceLogo,
+  lookLabEnabled,
+  showGroveChip,
+} from "../ui/lookLab";
 import { strings } from "../ui/strings";
 import { tokens, type MapThemeName } from "../ui/tokens";
 
@@ -30,7 +35,7 @@ export function LookLabLogo({
   theme: MapThemeName;
   top: number;
 }) {
-  if (isReplaceplaceLogo(lab)) {
+  if (lookLabEnabled() && isReplaceplaceLogo(lab)) {
     return (
       <Image
         source={replaceplaceLogo}
@@ -48,7 +53,8 @@ export function LookLabLogo({
 }
 
 export function shouldRenderDevWordmark(lab: LookLabState): boolean {
-  return __DEV__ && !isReplaceplaceLogo(lab);
+  // Typed "dev" mark stays Metro-only; walk APKs never show it.
+  return __DEV__ && lookLabEnabled() && !isReplaceplaceLogo(lab);
 }
 
 export function GroveChipGate({
