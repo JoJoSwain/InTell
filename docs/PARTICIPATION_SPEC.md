@@ -1,6 +1,6 @@
 # InTell — Participation Spec: Growing the Story Together (v2)
 
-> **Superseded by ADR 0004 (2026-11-20).** "Grow" and "seeds" become the **Journal**: listeners write or record thoughts that Replaceplace's writers read and author from (Journal-informed authoring, human only). Removed: Rings, Crossroads (votes and attestation), the Ledger and all public credit names, Echo Leaves, sound seeds, memory seeds becoming storyteller fragments, and Story Circles as a ring stage. Kept: Journal entries (text or voice, private to staff), questions, lineage ("your idea grew") and the optional check-in. This file will be rewritten as the Journal spec before M9. Treat it as background only.
+> **Superseded by ADR 0016 (2026-12-02).** The Journal is **the place listens** (calling points, the place's voice, anonymous answers, care rules; built in M9 after legal review). ADR 0004 had already retired Rings, Crossroads, the Ledger, Echo Leaves and seeds-as-story. Treat this file as background only; do not implement from it.
 
 
 **Goal:** make shaping the story the most exciting part of InTell, so that people who walk a Grove feel the story is *theirs*, collectively, and keep coming back to see what they grew.
