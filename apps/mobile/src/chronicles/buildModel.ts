@@ -25,6 +25,10 @@ import {
   type TiesChipState,
 } from "./state";
 import type { FullCardModel } from "./FullCard";
+import {
+  buildPriorTellings,
+  type HistoryFetchState,
+} from "./priorTellings";
 
 type ParsedGrove = GrovePack;
 type ParsedRegion = RegionPack;
@@ -152,6 +156,8 @@ export function buildChroniclesData(input: {
   unlocks?: readonly { fragment_id: string }[];
   reveals?: readonly { fragment_id: string }[];
   assetUriBySha: ReadonlyMap<string, string>;
+  /** Optional live download states for Prior Tellings rows. */
+  historyFetchStateBySha?: ReadonlyMap<string, HistoryFetchState>;
   lang?: string;
   /** Dev overrides: force met / ending / new for a character. */
   dev?: {
@@ -289,6 +295,16 @@ export function buildChroniclesData(input: {
       });
     });
 
+    const priorTellings = buildPriorTellings({
+      characterId: id,
+      groves,
+      regionHistoryFragmentIds: c.historyFragmentIds,
+      completions: input.completions,
+      assetUriBySha: input.assetUriBySha,
+      fetchStateBySha: input.historyFetchStateBySha,
+      lang,
+    });
+
     byId.set(id, {
       id,
       name,
@@ -302,6 +318,7 @@ export function buildChroniclesData(input: {
       gold,
       leitmotifSha: c.leitmotifSha ?? null,
       moments,
+      priorTellings,
       ties,
     });
   }

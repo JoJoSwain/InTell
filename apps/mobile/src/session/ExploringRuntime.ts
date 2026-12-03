@@ -95,6 +95,16 @@ function newSessionId(): string {
 /** Last 8 chars of a UUID — walk pack ids share a "cccccccc" prefix. */
 const tail8 = (id: string) => id.slice(-8);
 
+/** Stable identity of installed pack rows (scope/id/version) — ignores progress. */
+function packRowsFingerprint(
+  packs: readonly { scope: string; id: string; version: number }[],
+): string {
+  return [...packs]
+    .map((p) => `${p.scope}:${p.id}:${p.version}`)
+    .sort()
+    .join("|");
+}
+
 export type ExploringRuntimeDeps = {
   db: SqlDriver;
   location: LocationService;
@@ -593,6 +603,7 @@ export class ExploringRuntime {
     await deleteProgressForFragments(this.deps.db, fragmentIds);
     await this.resetSessionKeepPacksNow();
     await this.reloadPacks();
+    useSessionStore.getState().bumpProgressVersion("reset");
   }
 
   /** Tests only — production Provider never disposes the process singleton. */
@@ -801,6 +812,7 @@ export class ExploringRuntime {
 
   private async reloadPacksNow(): Promise<void> {
     this.m7World.clear();
+    const beforeFp = await this.installedPacksFingerprint();
     const completions = (await listCompletions(this.deps.db)).map((row) => ({
       fragmentId: row.fragment_id,
       revisionNo: row.revision_no,
@@ -846,6 +858,7 @@ export class ExploringRuntime {
           },
         },
       };
+      // Test packs are fixed fixtures — manifests never change → no pack bump.
       return;
     }
 
@@ -895,6 +908,19 @@ export class ExploringRuntime {
       });
     }
     this.packed = packed;
+    const afterFp = packRowsFingerprint(packs);
+    if (afterFp !== beforeFp) {
+      useSessionStore.getState().bumpProgressVersion("pack");
+    }
+  }
+
+  /** Installed pack identity/version set — unchanged on completion-only reloads. */
+  private async installedPacksFingerprint(): Promise<string> {
+    if (this.deps.packedForTest) {
+      return "packedForTest";
+    }
+    const packs = await listPacks(this.deps.db);
+    return packRowsFingerprint(packs);
   }
 
   async scanCode(code: string): Promise<void> {
@@ -1285,6 +1311,21 @@ export class ExploringRuntime {
       onAnalytics: () => useSessionStore.getState().bumpAnalytics(),
     });
 
+    const progressTouched = result.effects.some(
+      (e) =>
+        e.type === "recordCompletion" ||
+        e.type === "writeUnlocks" ||
+        e.type === "writeReveals",
+    );
+    // Map/Chronicles read SQLite directly — bump before session pack rebuild.
+    if (progressTouched) {
+      useSessionStore.getState().bumpProgressVersion("completion");
+      // ADR 0015: quiet Wi‑Fi prefetch of unlocked Prior Tellings (≤ 5 MB / grove).
+      void import("../chronicles/historyAssets")
+        .then((m) => m.prefetchUnlockedHistoryForGroves())
+        .catch(() => undefined);
+    }
+
     for (const effect of result.effects) {
       if (effect.type === "sessionEnded") {
         await this.onSessionEnded(result.story);
@@ -1325,14 +1366,7 @@ export class ExploringRuntime {
       await setKv(this.deps.db, DIRECTOR_KV_KEY, directorJsonForDisk(this.director));
     }
 
-    if (
-      result.effects.some(
-        (e) =>
-          e.type === "recordCompletion" ||
-          e.type === "writeUnlocks" ||
-          e.type === "writeReveals",
-      )
-    ) {
+    if (progressTouched) {
       await this.reloadPacksNow();
       // Rebuild director world with new unlocks so chords unlock mid-session.
       if (this.session.phase === "exploring" && !this.endingSession) {
@@ -1542,9 +1576,33 @@ export class ExploringRuntime {
     }
   }
 
+  /** AUDIO-ANCHOR-1: one-shot crumbs when the bar clock arms / chord was held. */
+  private emitAnchorArmCrumbs(): void {
+    const armedAt = this.director.lastAnchorArmedAtSec;
+    const stemsReadyMs = this.director.lastAnchorStemsReadyMs;
+    if (armedAt != null && stemsReadyMs != null) {
+      pushAudioBreadcrumb(
+        `anchor armed at=${armedAt.toFixed(3)} stemsReadyMs=${stemsReadyMs}`,
+      );
+    }
+    const held = this.director.lastChordHoldWaitedMs;
+    if (held != null && held > 0) {
+      pushAudioBreadcrumb(`chord held until anchor waitedMs=${held}`);
+    }
+    if (armedAt != null || held != null) {
+      this.director = {
+        ...this.director,
+        lastAnchorArmedAtSec: null,
+        lastAnchorStemsReadyMs: null,
+        lastChordHoldWaitedMs: null,
+      };
+    }
+  }
+
   private async applyCommands(
     commands: Parameters<typeof applyDirectorCommands>[0],
   ): Promise<void> {
+    this.emitAnchorArmCrumbs();
     try {
       this.voices = await applyDirectorCommands(
         commands,

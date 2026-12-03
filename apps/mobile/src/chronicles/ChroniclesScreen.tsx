@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
   Pressable,
@@ -30,6 +30,11 @@ import { strings } from "../ui/strings";
 import { tokens } from "../ui/tokens";
 import { buildChroniclesData } from "./buildModel";
 import { FullCard } from "./FullCard";
+import {
+  ensureHistoryAsset,
+  subscribeHistoryFetch,
+} from "./historyAssets";
+import type { HistoryFetchState, PriorTellingRow } from "./priorTellings";
 import { SimpleCard } from "./SimpleCard";
 import { playChroniclesMoment } from "./playMomentAudio";
 import type { MomentRowState } from "./state";
@@ -52,16 +57,22 @@ export function ChroniclesScreen(props: Props) {
   const reduceMotion = useReduceMotion();
   const runtime = useExploringRuntime();
   const overlay = useSessionStore((s) => s.overlay);
+  const progressVersion = useSessionStore((s) => s.progressVersion);
   const audioBlocked = overlay != null && !overlay.paused;
+  const skipFirstProgressRef = useRef(true);
 
   const cardWidth = (screenW - MARGIN * 2 - GAP * (COLS - 1)) / COLS;
 
+  const [historyFetchBySha, setHistoryFetchBySha] = useState(
+    () => new Map<string, HistoryFetchState>(),
+  );
   const [data, setData] = useState(() =>
     buildChroniclesData({
       packs: [],
       met: [],
       completions: [],
       assetUriBySha: new Map(),
+      historyFetchStateBySha: new Map(),
       dev: props.dev,
     }),
   );
@@ -104,10 +115,11 @@ export function ChroniclesScreen(props: Props) {
         unlocks,
         reveals,
         assetUriBySha,
+        historyFetchStateBySha: historyFetchBySha,
         dev: props.dev,
       }),
     );
-  }, [props.dev]);
+  }, [props.dev, historyFetchBySha]);
 
   useFocusEffect(
     useCallback(() => {
@@ -115,6 +127,25 @@ export function ChroniclesScreen(props: Props) {
       return undefined;
     }, [reload]),
   );
+
+  // Same progressVersion signal as HomeScreen (WALK-HOME-FIXES-3).
+  useEffect(() => {
+    if (skipFirstProgressRef.current) {
+      skipFirstProgressRef.current = false;
+      return;
+    }
+    void reload();
+  }, [progressVersion, reload]);
+
+  useEffect(() => {
+    return subscribeHistoryFetch((sha, state) => {
+      setHistoryFetchBySha((prev) => {
+        const next = new Map(prev);
+        next.set(sha, state);
+        return next;
+      });
+    });
+  }, []);
 
   const resolveUri = useCallback(
     (sha: string) => data.portraitUriBySha.get(sha) ?? null,
@@ -223,6 +254,29 @@ export function ChroniclesScreen(props: Props) {
     [runtime, resolveUri, audioBlocked],
   );
 
+  const playPriorTelling = useCallback(
+    async (row: PriorTellingRow) => {
+      if (audioBlocked) return;
+      const uri = await ensureHistoryAsset({
+        sha: row.assetSha,
+        purpose: "tap",
+        confirmCellular: async () => true,
+      });
+      if (!uri) {
+        await reload();
+        return;
+      }
+      await playChroniclesMoment({
+        runtime,
+        sha: row.assetSha,
+        resolveUri: (sha) => (sha === row.assetSha ? uri : resolveUri(sha)),
+        audioBlocked,
+      });
+      await reload();
+    },
+    [audioBlocked, reload, resolveUri, runtime],
+  );
+
   const empty = data.sections.length === 0;
 
   return (
@@ -297,6 +351,7 @@ export function ChroniclesScreen(props: Props) {
               onClose={onClose}
               onPlayLeitmotif={() => void playLeitmotif()}
               onReplayMoment={(row, window) => void playMoment(row, window)}
+              onPlayPriorTelling={(row) => void playPriorTelling(row)}
             />
           </Animated.View>
         </View>

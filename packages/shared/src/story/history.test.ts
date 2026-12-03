@@ -4,6 +4,7 @@ import {
   droppedHistoryContingencies,
   earlierContingencyNosFromPackFragment,
   historyPinShas,
+  historyUnlockedForFragment,
 } from "./history";
 
 describe("collapseEarlierContingencyEpochs", () => {
@@ -63,5 +64,42 @@ describe("historyPinShas", () => {
         { versions: [{ assetSha: "a" }] },
       ]),
     ).toEqual(["a", "b"]);
+  });
+});
+
+describe("historyUnlockedForFragment", () => {
+  it("unlocks when an on-site completion satisfies the current contingency", () => {
+    expect(
+      historyUnlockedForFragment({
+        fragmentId: "f1",
+        currentContingencyRevisionNo: 3,
+        completions: [
+          { fragmentId: "f1", revisionNo: 3, onSite: true },
+        ],
+      }),
+    ).toBe(true);
+    expect(
+      historyUnlockedForFragment({
+        fragmentId: "f1",
+        currentContingencyRevisionNo: 3,
+        completions: [
+          { fragmentId: "f1", revisionNo: 4, onSite: true },
+        ],
+      }),
+    ).toBe(true);
+  });
+
+  it("stays locked for off-site, other fragments, or pre-epoch revisions", () => {
+    expect(
+      historyUnlockedForFragment({
+        fragmentId: "f1",
+        currentContingencyRevisionNo: 3,
+        completions: [
+          { fragmentId: "f1", revisionNo: 3, onSite: false },
+          { fragmentId: "f2", revisionNo: 3, onSite: true },
+          { fragmentId: "f1", revisionNo: 2, onSite: true },
+        ],
+      }),
+    ).toBe(false);
   });
 });

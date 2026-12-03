@@ -6,6 +6,7 @@ import {
   type DirectorWorld,
 } from "./director";
 import {
+  CHORD_HOLD_TIMEOUT_S,
   MUSIC_EDGE_GRACE_S,
   MUSIC_LOOP_START_LOOKAHEAD_S,
 } from "./soundFeatures";
@@ -100,6 +101,18 @@ function baseWorld(overrides: Partial<DirectorWorld> = {}): DirectorWorld {
 }
 
 describe("WALK-HOME-FIXES-2 clock + grace + dwell", () => {
+  it("stemClockOffset tautology: offset is 0 when anchor === startedAt", () => {
+    // Documents B: after onMusicLoopStarted rebinds the anchor to the stem
+    // startedAtContextTime, playhead − clockPhase is identically ~0.
+    const now = 100;
+    const startedAt = 10;
+    const anchor = 10;
+    const loopLen = 8;
+    const playhead = ((now - startedAt) % loopLen + loopLen) % loopLen;
+    const clockPhase = ((now - anchor) % loopLen + loopLen) % loopLen;
+    expect(playhead - clockPhase).toBe(0);
+  });
+
   it("barPhase is 0 on the bar line and fractional between", () => {
     expect(
       barPhase({
@@ -159,6 +172,9 @@ describe("WALK-HOME-FIXES-2 clock + grace + dwell", () => {
     expect(r.commands.some((c) => c.type === "load" && c.sha === "stem-f")).toBe(
       true,
     );
+    // No startChord until the bar clock is armed (AUDIO-ANCHOR-1 / HG4).
+    expect(r.commands.some((c) => c.type === "startChord")).toBe(false);
+    expect(r.state.lastEmitted.chord).toBeNull();
 
     const ready = directorStep(
       r.state,
@@ -178,6 +194,81 @@ describe("WALK-HOME-FIXES-2 clock + grace + dwell", () => {
     expect(start?.type).toBe("startLoopGroup");
     if (start?.type === "startLoopGroup") {
       expect(start.whenSec).toBe(12.5 + MUSIC_LOOP_START_LOOKAHEAD_S);
+    }
+    const chord = ready.commands.find((c) => c.type === "startChord");
+    expect(chord?.type).toBe("startChord");
+    if (chord?.type === "startChord") {
+      expect(chord.whenSec).toBeGreaterThanOrEqual(
+        12.5 + MUSIC_LOOP_START_LOOKAHEAD_S,
+      );
+      const phase = barPhase({
+        anchorSec: ready.state.musicLoopAnchorSec!,
+        whenSec: chord.whenSec!,
+        tempoBpm: w.tempoBpm!,
+        meterBeats: w.meterBeats ?? 4,
+      });
+      expect(phase).not.toBeNull();
+      expect(Math.abs(phase! - Math.round(phase!))).toBeLessThanOrEqual(0.01);
+    }
+  });
+
+  it("timeout-arms musicLoopAnchorSec after CHORD_HOLD_TIMEOUT_S without buffersReady", () => {
+    const w = baseWorld();
+    const point = { lat: 40.961, lng: -111.929 };
+    let state = initialDirectorState({
+      seed: 1,
+      wallAtMs: T0,
+      dayKey: "2026-06-15",
+      point,
+    });
+    state = directorStep(
+      state,
+      {
+        type: "location",
+        point,
+        courseDeg: null,
+        depthM: 20,
+        month: 6,
+        timeWindow: "day",
+        insideGrove: true,
+        audioSec: 10,
+        wallAtMs: T0,
+      },
+      w,
+    ).state;
+    expect(state.currentCueId).toBe("cue-day");
+    expect(state.currentChordId).toBe("frag-a");
+    expect(state.musicLoopAnchorSec).toBeNull();
+    expect(state.chordHoldSinceSec).toBe(10);
+
+    const armed = directorStep(
+      state,
+      {
+        type: "heartbeat",
+        audioSec: 10 + CHORD_HOLD_TIMEOUT_S,
+        wallAtMs: T0 + CHORD_HOLD_TIMEOUT_S * 1000,
+      },
+      w,
+    );
+    expect(armed.state.musicLoopAnchorSec).toBe(
+      10 + CHORD_HOLD_TIMEOUT_S + MUSIC_LOOP_START_LOOKAHEAD_S,
+    );
+    expect(armed.state.lastChordHoldWaitedMs).toBeGreaterThanOrEqual(2000);
+    expect(armed.state.chordHoldSinceSec).toBeNull();
+    const chord = armed.commands.find((c) => c.type === "startChord");
+    expect(chord?.type).toBe("startChord");
+    if (chord?.type === "startChord") {
+      expect(chord.whenSec).toBeGreaterThanOrEqual(
+        armed.state.musicLoopAnchorSec!,
+      );
+      const phase = barPhase({
+        anchorSec: armed.state.musicLoopAnchorSec!,
+        whenSec: chord.whenSec!,
+        tempoBpm: w.tempoBpm!,
+        meterBeats: w.meterBeats ?? 4,
+      });
+      expect(phase).not.toBeNull();
+      expect(Math.abs(phase! - Math.round(phase!))).toBeLessThanOrEqual(0.01);
     }
   });
 

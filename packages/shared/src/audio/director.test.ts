@@ -249,6 +249,21 @@ function boot(opts?: {
     },
     w,
   ).state;
+  // Arm musicLoopAnchorSec the way production does (stems decoded) so chords
+  // can schedule on the real bar clock (AUDIO-ANCHOR-1).
+  const stemShas = (w.musicCues[0]?.stems ?? []).map((s) => s.assetSha);
+  if (stemShas.length > 0) {
+    state = directorStep(
+      state,
+      {
+        type: "buffersReady",
+        shas: stemShas,
+        audioSec: 0,
+        wallAtMs: T0,
+      },
+      w,
+    ).state;
+  }
   const hb = directorStep(
     state,
     { type: "heartbeat", audioSec: 0, wallAtMs: T0 },

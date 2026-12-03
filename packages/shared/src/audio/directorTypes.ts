@@ -144,6 +144,17 @@ export type DirectorState = {
   musicWindow: TimeWindow;
   /** Audio-clock sec when the active loop group started (bar grid anchor). */
   musicLoopAnchorSec: number | null;
+  /**
+   * audioClockSec when currentChordId was first held with no musicLoopAnchorSec
+   * (AUDIO-ANCHOR-1). Null when not waiting.
+   */
+  chordHoldSinceSec: number | null;
+  /** Last hold wait before timeout arm (ms); hosts crumb then clear. */
+  lastChordHoldWaitedMs: number | null;
+  /** Last arm audio-clock sec (stems-ready or timeout); hosts crumb then clear. */
+  lastAnchorArmedAtSec: number | null;
+  /** Ms from hold/cue to arm for lastAnchorArmedAtSec crumb. */
+  lastAnchorStemsReadyMs: number | null;
   breath: BreathState;
   /** Active `music:*` loop group id for group-gain commands. */
   musicGroupId: string | null;
@@ -406,6 +417,10 @@ export function initialDirectorState(opts: {
     timeWindow: "day",
     musicWindow: "day",
     musicLoopAnchorSec: null,
+    chordHoldSinceSec: null,
+    lastChordHoldWaitedMs: null,
+    lastAnchorArmedAtSec: null,
+    lastAnchorStemsReadyMs: null,
     breath: initialBreathState(),
     musicGroupId: null,
     pendingBreathStartId: null,
@@ -594,6 +609,10 @@ const DirectorStateSchema = z.object({
   timeWindow: z.enum(["day", "night"]),
   musicWindow: z.enum(["day", "night"]).optional(),
   musicLoopAnchorSec: z.number().nullable().optional(),
+  chordHoldSinceSec: z.number().nullable().optional(),
+  lastChordHoldWaitedMs: z.number().nullable().optional(),
+  lastAnchorArmedAtSec: z.number().nullable().optional(),
+  lastAnchorStemsReadyMs: z.number().nullable().optional(),
   breath: z
     .object({
       phase: z.enum([
@@ -679,6 +698,10 @@ export function parseDirectorState(raw: unknown): DirectorState {
     depthM: parsed.depthM,
     musicWindow: parsed.musicWindow ?? parsed.timeWindow,
     musicLoopAnchorSec: parsed.musicLoopAnchorSec ?? null,
+    chordHoldSinceSec: parsed.chordHoldSinceSec ?? null,
+    lastChordHoldWaitedMs: parsed.lastChordHoldWaitedMs ?? null,
+    lastAnchorArmedAtSec: parsed.lastAnchorArmedAtSec ?? null,
+    lastAnchorStemsReadyMs: parsed.lastAnchorStemsReadyMs ?? null,
     breath: parsed.breath ?? initialBreathState(),
     musicGroupId: parsed.musicGroupId ?? null,
     pendingBreathStartId: parsed.pendingBreathStartId ?? null,

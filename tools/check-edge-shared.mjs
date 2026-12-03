@@ -24,6 +24,7 @@ const files = [
   ["src/schemas/packs.ts", "packs.ts"],
   ["src/schemas/snapshots.ts", "snapshots.ts"],
   ["src/story/web.ts", "web.ts"],
+  ["src/story/contingency.ts", "contingency.ts"],
   ["src/story/history.ts", "history.ts"],
 ];
 
@@ -37,6 +38,7 @@ function rewrite(text) {
     .replace(/from "\.\/schemas\/snapshots"/g, 'from "./snapshots.ts"')
     .replace(/from "\.\/polygon"/g, 'from "./polygon.ts"')
     .replace(/from "\.\.\/geo\/polygon"/g, 'from "./polygon.ts"')
+    .replace(/from "\.\/contingency"/g, 'from "./contingency.ts"')
     .replace(/\r\n/g, "\n");
 }
 
