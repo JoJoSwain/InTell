@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest";
+import {
+  collapseEarlierContingencyEpochs,
+  droppedHistoryContingencies,
+  earlierContingencyNosFromPackFragment,
+  historyPinShas,
+} from "./history";
+
+describe("collapseEarlierContingencyEpochs", () => {
+  it("collapses Corrections into their Contingency epoch, newest earlier first", () => {
+    const revs = [
+      { revisionNo: 1, contingencyRevisionNo: 1, changeKind: "contingency" as const },
+      { revisionNo: 2, contingencyRevisionNo: 1, changeKind: "correction" as const },
+      { revisionNo: 3, contingencyRevisionNo: 3, changeKind: "contingency" as const },
+      { revisionNo: 4, contingencyRevisionNo: 3, changeKind: "correction" as const },
+      { revisionNo: 5, contingencyRevisionNo: 5, changeKind: "contingency" as const },
+    ];
+    // Current contingency is 5 → earlier epochs 3 and 1, newest first; pack correction 4 and 2.
+    expect(collapseEarlierContingencyEpochs(revs, 5)).toEqual([
+      { revisionNo: 4, contingencyRevisionNo: 3, changeKind: "correction" },
+      { revisionNo: 2, contingencyRevisionNo: 1, changeKind: "correction" },
+    ]);
+  });
+
+  it("keeps Contingency alone when no Corrections", () => {
+    const revs = [
+      { revisionNo: 1, contingencyRevisionNo: 1, changeKind: "contingency" as const },
+      { revisionNo: 2, contingencyRevisionNo: 2, changeKind: "contingency" as const },
+    ];
+    expect(collapseEarlierContingencyEpochs(revs, 2)).toEqual([
+      { revisionNo: 1, contingencyRevisionNo: 1, changeKind: "contingency" },
+    ]);
+  });
+});
+
+describe("droppedHistoryContingencies", () => {
+  it("lists previous epochs missing from proposed", () => {
+    expect(droppedHistoryContingencies([1, 3, 5], [1, 5])).toEqual([3]);
+    expect(droppedHistoryContingencies([1], [1, 2])).toEqual([]);
+  });
+});
+
+describe("earlierContingencyNosFromPackFragment", () => {
+  it("unions contingency nos from earlierRevisions", () => {
+    expect(
+      earlierContingencyNosFromPackFragment({
+        earlierRevisions: [
+          { contingencyRevisionNo: 3 },
+          { contingencyRevisionNo: 1 },
+          { contingencyRevisionNo: 3 },
+        ],
+      }),
+    ).toEqual([1, 3]);
+    expect(earlierContingencyNosFromPackFragment({})).toEqual([]);
+  });
+});
+
+describe("historyPinShas", () => {
+  it("unions version asset shas", () => {
+    expect(
+      historyPinShas([
+        { versions: [{ assetSha: "b" }, { assetSha: "a" }] },
+        { versions: [{ assetSha: "a" }] },
+      ]),
+    ).toEqual(["a", "b"]);
+  });
+});

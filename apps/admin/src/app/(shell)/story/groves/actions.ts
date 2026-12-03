@@ -42,6 +42,7 @@ const fragmentCharacterLinksSchema = z.array(
     character_id: z.string().uuid(),
     prominence: z.enum(characterProminenceValues),
     introduces: z.boolean(),
+    is_primary: z.boolean().optional(),
   }),
 );
 
@@ -432,6 +433,7 @@ export async function saveFragmentCharacters(formData: FormData) {
       character_id: l.character_id,
       prominence: l.prominence,
       introduces: l.introduces,
+      is_primary: l.is_primary === true,
     })),
   });
   if (error) return serverActionError(error.message);

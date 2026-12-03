@@ -312,8 +312,16 @@ function valuesAt(root: unknown, path: string): string[] {
   return found;
 }
 
+/** ADR 0015: history narration is not in the installer set (Lane B / ADR 0012). */
+function isInstallerShaPath(path: string): boolean {
+  return (
+    !path.includes("earlierRevisions") &&
+    !path.includes("historyAssets")
+  );
+}
+
 function expectCollectsEveryShaField(pack: PackManifest, schema: z.ZodTypeAny) {
-  const paths = assetShaPaths(schema);
+  const paths = assetShaPaths(schema).filter(isInstallerShaPath);
   expect(paths.length).toBeGreaterThan(0);
   const collected = new Set(manifestShas(pack));
   const fromFixture = new Set<string>();
@@ -333,6 +341,38 @@ describe("manifestShas", () => {
     const pack = groveFixture();
     expectCollectsEveryShaField(pack, GrovePack);
     expect(manifestShas(pack)).not.toContain(markerHash);
+  });
+
+  it("does not collect earlierRevisions or historyAssets shas", () => {
+    const historySha = sha(77);
+    const pack = GrovePack.parse({
+      ...groveFixture(),
+      fragments: groveFixture().fragments.map((f) => ({
+        ...f,
+        earlierRevisions: [
+          {
+            revisionNo: 1,
+            contingencyRevisionNo: 1,
+            retired: false,
+            versions: [
+              {
+                lang: "en",
+                timeWindow: "day",
+                title: { en: "Earlier" },
+                assetSha: historySha,
+                durationMs: 1000,
+                bytes: 100,
+                transcript: "earlier",
+              },
+            ],
+          },
+        ],
+      })),
+      historyAssets: [
+        { sha: historySha, ext: "m4a", bytes: 100, kind: "narration" },
+      ],
+    });
+    expect(manifestShas(pack)).not.toContain(historySha);
   });
 
   it("collects every sha-bearing field on a region pack", () => {

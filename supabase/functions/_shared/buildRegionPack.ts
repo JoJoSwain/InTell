@@ -470,6 +470,34 @@ export async function assembleRegionPackObject(
     const ties = computeTies(c.id, allCharMeta, featuringLinks);
     if (ties.length > 0) entry.ties = ties;
 
+    // ADR 0015 — primary + earlier Contingency history (card home for Earlier rows).
+    const primaryFragIds = [...fragById.values()]
+      .filter(
+        (f) =>
+          (f.status === "published" || f.status === "retired") &&
+          f.characters.some(
+            (link) => link.characterId === c.id && link.isPrimary === true,
+          ),
+      )
+      .map((f) => f.id);
+    const historyFragmentIds: string[] = [];
+    for (const fid of primaryFragIds) {
+      const { data: revs } = await client
+        .from("fragment_revisions")
+        .select("revision_no, change_kind")
+        .eq("fragment_id", fid);
+      const contingents = (revs ?? [])
+        .filter((r) => r.change_kind === "contingency")
+        .map((r) => Number(r.revision_no));
+      if (contingents.length < 2) continue;
+      const current = Math.max(...contingents);
+      if (contingents.some((n) => n < current)) historyFragmentIds.push(fid);
+    }
+    historyFragmentIds.sort();
+    if (historyFragmentIds.length > 0) {
+      entry.historyFragmentIds = historyFragmentIds;
+    }
+
     chronicleCandidates.push({
       sortStoryOrder: firstIntro.storyOrder,
       sortFragId: firstIntro.id,

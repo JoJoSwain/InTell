@@ -98,6 +98,8 @@ function makePackSchemas(mode: PackObjMode) {
             // Optional: M8 drops card_line from DB/projection; builders stop emitting it.
             // Kept optional (not forbidden) so legacy packs with cardLine still parse.
             cardLine: L10n.optional(),
+            /** ADR 0015 — optional on schema 4; device strip keeps old APKs working. */
+            isPrimary: z.boolean().optional(),
           },
           mode,
         ),
@@ -105,6 +107,38 @@ function makePackSchemas(mode: PackObjMode) {
       beaconAssetSha: Sha256.optional(),
       resolveAssetSha: Sha256.optional(),
       teaserLockedAssetSha: Sha256.optional(),
+      /**
+       * ADR 0015 story history — earlier Contingency epochs (newest earlier first).
+       * Not in revisions[]; old phones strip; story playback never reads this.
+       */
+      earlierRevisions: z
+        .array(
+          packObj(
+            {
+              revisionNo: z.number().int().positive(),
+              contingencyRevisionNo: z.number().int().positive(),
+              retired: z.boolean(),
+              versions: z.array(
+                packObj(
+                  {
+                    lang: z.string().min(1),
+                    timeWindow: TimeWindow,
+                    /** Fragment title at pack time (not changeTeaser). */
+                    title: L10n,
+                    assetSha: Sha256,
+                    durationMs: z.number().int().positive(),
+                    bytes: z.number().int().positive(),
+                    transcript: z.string().min(1),
+                    vtt: z.string().optional(),
+                  },
+                  mode,
+                ),
+              ),
+            },
+            mode,
+          ),
+        )
+        .optional(),
     },
     mode,
   ).superRefine((frag, ctx) => {
@@ -309,6 +343,11 @@ function makePackSchemas(mode: PackObjMode) {
         ),
       ),
       assets: z.array(PackAsset),
+      /**
+       * ADR 0015 / 0012 — history narration digests (not in assets[]; set planner
+       * fetches later; never proximity- or completion-triggered).
+       */
+      historyAssets: z.array(PackAsset).optional(),
     },
     mode,
   );
@@ -364,6 +403,8 @@ function makePackSchemas(mode: PackObjMode) {
       fieldNoteFragmentId: Uuid.optional(),
       homeGroveKey: z.string().min(1).optional(),
       ties: z.array(Uuid).max(3).optional(),
+      /** ADR 0015 — fragments where this character is primary (history home). */
+      historyFragmentIds: z.array(Uuid).optional(),
     },
     mode,
   );
