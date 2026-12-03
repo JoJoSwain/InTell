@@ -28,6 +28,7 @@ const files = [
   ["src/schemas/packs.ts", "packs.ts"],
   ["src/schemas/snapshots.ts", "snapshots.ts"],
   ["src/story/web.ts", "web.ts"],
+  ["src/story/contingency.ts", "contingency.ts"],
   ["src/story/history.ts", "history.ts"],
 ];
 
@@ -44,7 +45,8 @@ for (const [srcRel, destName] of files) {
     .replace(/from "\.\/schemas\/music"/g, 'from "./music.ts"')
     .replace(/from "\.\/schemas\/snapshots"/g, 'from "./snapshots.ts"')
     .replace(/from "\.\/polygon"/g, 'from "./polygon.ts"')
-    .replace(/from "\.\.\/geo\/polygon"/g, 'from "./polygon.ts"');
+    .replace(/from "\.\.\/geo\/polygon"/g, 'from "./polygon.ts"')
+    .replace(/from "\.\/contingency"/g, 'from "./contingency.ts"');
   const dest = path.join(destRoot, destName);
   fs.writeFileSync(dest, text);
   console.log(`copied ${srcRel} → ${path.relative(root, dest)}`);

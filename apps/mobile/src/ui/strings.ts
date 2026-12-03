@@ -4,6 +4,14 @@
  */
 export const strings = {
   chronicle: "Chronicle",
+  /** ADR 0015 section heading — exact capitalisation. */
+  priorTellings: "Prior Tellings",
+  priorTellingsDay: "Day telling",
+  priorTellingsNight: "Night telling",
+  priorTellingsDownloading: "Downloading",
+  priorTellingsOffline: "Offline",
+  priorTellingsOfflineHint: "Offline. Double-tap to retry when connected",
+  priorTellingsAvailableAfter: "Available after the story",
   embark: "Embark",
   journal: "Journal",
   settings: "Settings",

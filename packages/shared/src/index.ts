@@ -155,10 +155,13 @@ export {
 } from "./story/contingency";
 
 export {
+  HISTORY_PREFETCH_SOFT_CAP_BYTES,
   collapseEarlierContingencyEpochs,
   droppedHistoryContingencies,
   earlierContingencyNosFromPackFragment,
   historyPinShas,
+  historyUnlockedForFragment,
+  type HistoryCompletionLike,
   type HistoryRevisionRef,
 } from "./story/history";
 

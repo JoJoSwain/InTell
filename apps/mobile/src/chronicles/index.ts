@@ -30,3 +30,8 @@ export { TypeLine, type TypeLineVariant } from "./TypeLine";
 export { playChroniclesMoment } from "./playMomentAudio";
 export { resolveKeyColor } from "./keyColorResolve";
 export { MUTED } from "./geometry";
+export {
+  buildPriorTellings,
+  type PriorTellingRow,
+  type HistoryFetchState,
+} from "./priorTellings";
