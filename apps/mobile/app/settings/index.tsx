@@ -192,9 +192,14 @@ export default function SettingsHome() {
             {strings.devData}
           </Link>
           {__DEV__ ? (
-            <Link href="/dev/audio-spike" accessibilityLabel={strings.devAudio}>
-              {strings.devAudio}
-            </Link>
+            <>
+              <Link href="/dev/audio-spike" accessibilityLabel={strings.devAudio}>
+                {strings.devAudio}
+              </Link>
+              <Link href="/dev/chronicles" accessibilityLabel={strings.devChronicles}>
+                {strings.devChronicles}
+              </Link>
+            </>
           ) : null}
         </View>
       ) : null}
