@@ -629,6 +629,12 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     return cached?.sampleRate;
   }
 
+  /** Exact PCM frame count for a cached sha (`AudioBuffer.length`). */
+  getBufferLengthSamples(sha: string): number | undefined {
+    const cached = this.cache?.get(sha) ?? this.buffers.get(sha)?.buffer;
+    return cached?.length;
+  }
+
   /**
    * Decode and cache a buffer. Pass `context.sampleRate` so AAC at 44.1 kHz is
    * resampled to the context (otherwise it plays ~9% fast). Reuse cache when
