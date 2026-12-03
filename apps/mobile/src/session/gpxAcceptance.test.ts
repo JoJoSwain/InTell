@@ -17,6 +17,7 @@ import {
   type SessionWorld,
   type CompletionRow,
   type FragmentInput,
+  type RevealRow,
   type UnlockRow,
 } from "@intell/shared";
 import { migrate } from "../db/migrate";
@@ -115,6 +116,7 @@ function buildWorld(): {
       markers,
       completions: [],
       unlocks: [],
+      reveals: [],
       timeWindow: "day",
       lang: "en",
       settings: {
@@ -130,6 +132,7 @@ function buildWorld(): {
 function applyWorldEffects(world: SessionWorld, effects: SessionEffect[]): SessionWorld {
   let completions: CompletionRow[] = [...world.completions];
   let unlocks: UnlockRow[] = [...world.unlocks];
+  let reveals: RevealRow[] = [...world.reveals];
   for (const e of effects) {
     if (e.type === "recordCompletion") {
       completions = [
@@ -147,8 +150,15 @@ function applyWorldEffects(world: SessionWorld, effects: SessionEffect[]): Sessi
         if (!unlocks.some((u) => u.fragmentId === id)) unlocks = [...unlocks, { fragmentId: id }];
       }
     }
+    if (e.type === "writeReveals") {
+      for (const id of e.fragmentIds) {
+        if (!reveals.some((r) => r.fragmentId === id)) {
+          reveals = [...reveals, { fragmentId: id }];
+        }
+      }
+    }
   }
-  return { ...world, completions, unlocks };
+  return { ...world, completions, unlocks, reveals };
 }
 
 type Pending = { kind: "end"; at: number; playedMs: number } | { kind: "afterglow"; at: number };

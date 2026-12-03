@@ -16,6 +16,6 @@
 | [0011](./0011-chronicles-card-design.md) | The Chronicles card design (Accepted) |
 | [0012](./0012-auto-download-groves.md) | Auto-download groves as the listener approaches (Accepted) |
 | [0013](./0013-map-compass.md) | Map compass — the map turns with the phone (Accepted) |
-| 0014 | Story logic (sticky reveal, Day/Night first listen) — in PR, Lane B |
+| [0014](./0014-story-logic-decisions.md) | Story logic: sticky reveal, Day/Night first listen (Accepted) |
 | [0015](./0015-story-history-in-chronicles.md) | Story history in Chronicles (Accepted) |
 | [0016](./0016-journal-the-place-listens.md) | The Journal: the place listens (Accepted; parked for M9 / legal review) |

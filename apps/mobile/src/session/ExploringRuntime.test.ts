@@ -30,7 +30,10 @@ import {
   LOCATION_AVAILABLE_KEY,
 } from "./settingsKeys";
 import type { PackedSession } from "./sessionWorld";
-import { useSessionStore } from "./SessionStore";
+import {
+  resetProgressBumpForTests,
+  useSessionStore,
+} from "./SessionStore";
 import { strings } from "../ui/strings";
 import {
   clearAudioBreadcrumbs,
@@ -219,6 +222,7 @@ function buildPacked(overrides?: {
     markers: { "marker-hash-phys": "phys" },
     completions: [],
     unlocks: [],
+    reveals: [],
     timeWindow: "day",
     lang: "en",
     settings: {
@@ -346,6 +350,7 @@ async function setup(opts?: {
     packedForTest: packed,
   });
   useSessionStore.getState().resetUi();
+  resetProgressBumpForTests();
   await runtime.start();
   return { db, engine, location, runtime, packed };
 }
@@ -1053,6 +1058,28 @@ describe("ExploringRuntime replaced narration voice (RC6)", () => {
     await idle(runtime);
     const after = await listCompletions(db);
     expect(after.length).toBe(before);
+    runtime.dispose();
+  });
+
+  it("WALK-HOME-FIXES-3: one progressVersion bump per completion batch (no pack bump)", async () => {
+    const { engine, runtime } = await setup();
+    await twoFixes(runtime, nowBase());
+    await idle(runtime);
+    const before = useSessionStore.getState().progressVersion;
+    const currentId = engine.getNarrationDiag()?.id;
+    expect(currentId).toBeTruthy();
+
+    await engine.emitVoiceEnded({
+      voiceId: currentId!,
+      kind: "narration",
+      reason: "ended",
+    });
+    await idle(runtime);
+    await flush();
+
+    // packedForTest path never changes pack fingerprints → completion only.
+    expect(useSessionStore.getState().progressVersion).toBe(before + 1);
+    expect(useSessionStore.getState().progressReason).toBe("completion");
     runtime.dispose();
   });
 

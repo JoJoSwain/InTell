@@ -33,15 +33,19 @@ import {
   type InstallableGrove,
 } from "../onboarding/emptyState";
 import { requestLocationPermission } from "../onboarding/requestLocationPermission";
-import { listCompletions, listPacks, listUnlocks } from "../db/repos";
+import { listCompletions, listPacks, listReveals, listUnlocks } from "../db/repos";
 import {
   dataLayer,
   fetchPackIndex,
   installGrove,
   supabaseConfig,
 } from "../runtime/dataLayer";
+import { pushAudioBreadcrumb } from "../audio/session/audioBreadcrumbs";
 import { useExploringRuntime } from "../session/ExploringProvider";
-import { useSessionStore } from "../session/SessionStore";
+import {
+  useSessionStore,
+  type ProgressReason,
+} from "../session/SessionStore";
 import { pointInGrove } from "./groves";
 import { cameraPitchOnly } from "./beaconArt";
 import {
@@ -75,6 +79,7 @@ const EMPTY: HomeModel = {
   markers: [],
   sunReference: null,
   timeZone: null,
+  revealedCount: 0,
 };
 
 /** §2.2 top row sits ~56–58 pt below the status bar. */
@@ -92,6 +97,8 @@ export function HomeScreen() {
   const suppressStartInGroveIds = useSessionStore(
     (s) => s.session.suppressStartInGroveIds,
   );
+  const progressVersion = useSessionStore((s) => s.progressVersion);
+  const progressReason = useSessionStore((s) => s.progressReason);
   const [model, setModel] = useState<HomeModel>(EMPTY);
   const theme = useMapTheme({
     hasRegion: model.timeZone !== null && model.sunReference !== null,
@@ -125,6 +132,9 @@ export function HomeScreen() {
   const accuracyHoldRef = useRef(initialAccuracyHold());
   const reduceMotionRef = useRef(reduceMotion);
   const placed = useRef(false);
+  const loadGenRef = useRef(0);
+  const skipFirstProgressRef = useRef(true);
+  const lastStoryWindowRef = useRef<"day" | "night" | null>(null);
 
   const setDisplayedHeading = useCallback((heading: number) => {
     mapHeadingRef.current = heading;
@@ -147,7 +157,9 @@ export function HomeScreen() {
   const embarkError = useEmbarkStore((s) => s.error);
   const embarkBar = useEmbarkStore((s) => s.bar);
 
-  const load = useCallback(() => {
+  const load = useCallback((reason: ProgressReason = "resume") => {
+    const gen = ++loadGenRef.current;
+    const t0 = Date.now();
     let alive = true;
     void dataLayer()
       .then(async ({ db }) => {
@@ -172,12 +184,16 @@ export function HomeScreen() {
           packs,
           await listCompletions(db),
           await listUnlocks(db),
+          await listReveals(db),
           window,
         );
-        if (alive) {
-          setPacks(packs);
-          setModel(next);
-        }
+        if (!alive || gen !== loadGenRef.current) return;
+        setPacks(packs);
+        setModel(next);
+        lastStoryWindowRef.current = window;
+        pushAudioBreadcrumb(
+          `map reload reason=${reason} revealed=${next.revealedCount} markers=${next.markers.length} ms=${Date.now() - t0}`,
+        );
       })
       .catch(() => undefined);
     return () => {
@@ -185,17 +201,44 @@ export function HomeScreen() {
     };
   }, []);
 
-  useEffect(() => load(), [load]);
+  useEffect(() => load("resume"), [load]);
   useFocusEffect(
     useCallback(() => {
       setFocused(true);
-      const cancel = load();
+      const cancel = load("resume");
       return () => {
         setFocused(false);
         cancel();
       };
     }, [load]),
   );
+
+  // progressVersion: skip first run so mount/focus remain the cold path.
+  useEffect(() => {
+    if (skipFirstProgressRef.current) {
+      skipFirstProgressRef.current = false;
+      return;
+    }
+    const cancel = load(progressReason ?? "completion");
+    return cancel;
+  }, [progressVersion, progressReason, load]);
+
+  // Day/Night via existing useMapTheme 15s tick — no second timer.
+  useEffect(() => {
+    const next = storyTimeWindow(
+      new Date(),
+      model.sunReference,
+      model.timeZone,
+    );
+    if (lastStoryWindowRef.current == null) {
+      lastStoryWindowRef.current = next;
+      return;
+    }
+    if (lastStoryWindowRef.current !== next) {
+      lastStoryWindowRef.current = next;
+      useSessionStore.getState().bumpProgressVersion("window");
+    }
+  }, [theme, model.sunReference, model.timeZone]);
 
   useEffect(() => {
     void Location.getForegroundPermissionsAsync().then((result) => {
@@ -263,6 +306,16 @@ export function HomeScreen() {
       appSub.remove();
     };
   }, [focused, permission]);
+
+  // Resume refresh lives in HomeScreen (Jordan may not be exploring).
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        useSessionStore.getState().bumpProgressVersion("resume");
+      }
+    });
+    return () => sub.remove();
+  }, []);
 
   /** One camera call: follow center + heading + pitch 45 + current zoom. */
   const applyFollowCamera = useCallback(
@@ -481,8 +534,12 @@ export function HomeScreen() {
       setInstallError(null);
       try {
         await installGrove(groveId);
-        await runtime?.reloadPacks();
-        load();
+        // reloadPacks bumps reason=pack when manifests change → progress subscriber loads.
+        if (runtime) {
+          await runtime.reloadPacks();
+        } else {
+          useSessionStore.getState().bumpProgressVersion("pack");
+        }
         loadIndexGroves();
       } catch {
         setInstallError(strings.emptyStateInstallFailed);
@@ -490,7 +547,7 @@ export function HomeScreen() {
         setInstallingId(null);
       }
     },
-    [load, loadIndexGroves, runtime],
+    [loadIndexGroves, runtime],
   );
 
   const fitEmbarkCamera = useCallback(
@@ -944,6 +1001,7 @@ export function HomeScreen() {
           progress={overlay.progress}
           paused={overlay.paused}
           busyHint={overlay.busyHint}
+          leavingEarlyHint={overlay.leavingEarlyHint}
           onTogglePause={() => void runtime?.togglePause()}
           onBack10={() => runtime?.skipBack()}
         />

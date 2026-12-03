@@ -165,6 +165,8 @@ export {
 export {
   chronicleReplay,
   completedEpoch,
+  completedEpochForWindow,
+  effectiveRevealedIds,
   heardOlderEpoch,
   isPlayableNow,
   isRevealed,
@@ -173,6 +175,7 @@ export {
   memberSatisfied,
   pickVersion,
   revealedFragmentIds,
+  revealsToWrite,
   unlockedFragmentIds,
   unlocksToWrite,
   type CompletionRow,
@@ -180,6 +183,7 @@ export {
   type FragmentInput,
   type MarkerState,
   type PulseKind,
+  type RevealRow,
   type UnlockRow,
   type VersionRef,
 } from "./story/unlock";

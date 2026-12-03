@@ -89,8 +89,9 @@ export async function deleteAsset(db: SqlDriver, sha: string): Promise<void> {
   await db.run("DELETE FROM assets WHERE sha = ?", [sha]);
 }
 
-/** Keeps the first on-site completion. Replays do not write a new row. */
+/** Keeps the first on-site completion. Replays do not write a new row. Off-site: no-op. */
 export async function insertCompletionIgnore(db: SqlDriver, row: CompletionRow): Promise<void> {
+  if (row.on_site !== 1) return;
   await db.run(
     `INSERT OR IGNORE INTO completions (
       fragment_id, revision_no, time_window, completed_at, on_site, trigger, session_id
@@ -184,7 +185,27 @@ export async function upsertUnlock(
   );
 }
 
-/** Dev resetGrove: clear completions / unlocks / progress for these fragments. */
+export async function listReveals(
+  db: SqlDriver,
+): Promise<{ fragment_id: string; revealed_at: string }[]> {
+  return db.getAll<{ fragment_id: string; revealed_at: string }>(
+    "SELECT fragment_id, revealed_at FROM reveals",
+  );
+}
+
+export async function upsertReveal(
+  db: SqlDriver,
+  fragmentId: string,
+  revealedAt: string,
+): Promise<void> {
+  await db.run(
+    `INSERT INTO reveals (fragment_id, revealed_at) VALUES (?, ?)
+     ON CONFLICT (fragment_id) DO NOTHING`,
+    [fragmentId, revealedAt],
+  );
+}
+
+/** Dev resetGrove: clear completions / unlocks / reveals / progress for these fragments. */
 export async function deleteProgressForFragments(
   db: SqlDriver,
   fragmentIds: readonly string[],
@@ -198,6 +219,10 @@ export async function deleteProgressForFragments(
   );
   await db.run(
     `DELETE FROM unlocks WHERE fragment_id IN (${placeholders})`,
+    args,
+  );
+  await db.run(
+    `DELETE FROM reveals WHERE fragment_id IN (${placeholders})`,
     args,
   );
   await db.run(

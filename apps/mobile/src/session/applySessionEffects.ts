@@ -7,6 +7,7 @@ import {
   insertCompletionIgnore,
   upsertMetCharacter,
   upsertProgress,
+  upsertReveal,
   upsertUnlock,
   upsertVisit,
 } from "../db/repos";
@@ -133,6 +134,11 @@ export async function applySessionEffects(
           await upsertUnlock(sinks.db, fragmentId, sinks.nowIso());
         }
         if (effect.fragmentIds.length > 0) sinks.onUnlockBanner();
+        break;
+      case "writeReveals":
+        for (const fragmentId of effect.fragmentIds) {
+          await upsertReveal(sinks.db, fragmentId, sinks.nowIso());
+        }
         break;
       case "metCharacters":
         for (const characterId of effect.characterIds) {
