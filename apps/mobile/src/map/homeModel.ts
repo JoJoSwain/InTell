@@ -51,6 +51,8 @@ export type HomeModel = {
   markers: HomeMarker[];
   sunReference: { lat: number; lng: number } | null;
   timeZone: string | null;
+  /** Sticky-effective revealed set size (WALK-HOME-FIXES-3 crumb). */
+  revealedCount: number;
 };
 
 export function storyTimeWindow(
@@ -194,7 +196,13 @@ export function modelsFromPacks(
     // ADR 0007 / §6: story-web lines and crossGroveLinks are not drawn; unlocks still use requires.
   }
 
-  return { groves, markers, sunReference, timeZone };
+  return {
+    groves,
+    markers,
+    sunReference,
+    timeZone,
+    revealedCount: revealed.size,
+  };
 }
 
 function toInput(
