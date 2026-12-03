@@ -1,6 +1,12 @@
 /**
  * Option C: copy Deno-safe shared modules into supabase/functions/_shared/from-shared
  * (flat layout with .ts import suffixes for Deno).
+ *
+ * When the edge needs shared code, add it to this list (and to
+ * tools/check-edge-shared.mjs), then run `pnpm db:sync-edge-shared`.
+ * Do not reimplement synced helpers inside supabase/functions — CI
+ * (`db:check-edge-no-shared-dupes`) fails if a function file defines a
+ * name that a synced module already exports.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -11,6 +17,7 @@ const destRoot = path.join(root, "supabase/functions/_shared/from-shared");
 
 const files = [
   ["src/canonicalJson.ts", "canonicalJson.ts"],
+  ["src/chronicles/ties.ts", "ties.ts"],
   ["src/geo/groveShape.ts", "groveShape.ts"],
   ["src/geo/polygon.ts", "polygon.ts"],
   ["src/schemas/device.ts", "device.ts"],

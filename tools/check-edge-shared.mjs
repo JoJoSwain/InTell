@@ -1,6 +1,8 @@
 /**
  * CI: fail if supabase/functions/_shared/from-shared drifts from packages/shared
  * (after the same Deno import rewrite as sync-edge-shared).
+ *
+ * Keep this file list in sync with tools/sync-edge-shared.mjs.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -11,9 +13,12 @@ const destRoot = path.join(root, "supabase/functions/_shared/from-shared");
 
 const files = [
   ["src/canonicalJson.ts", "canonicalJson.ts"],
+  ["src/chronicles/ties.ts", "ties.ts"],
   ["src/geo/groveShape.ts", "groveShape.ts"],
   ["src/geo/polygon.ts", "polygon.ts"],
   ["src/schemas/device.ts", "device.ts"],
+  ["src/schemas/embark.ts", "embark.ts"],
+  ["src/schemas/events.ts", "events.ts"],
   ["src/schemas/l10n.ts", "l10n.ts"],
   ["src/schemas/music.ts", "music.ts"],
   ["src/schemas/packs.ts", "packs.ts"],

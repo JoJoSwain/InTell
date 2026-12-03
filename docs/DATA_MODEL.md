@@ -152,14 +152,14 @@ create table characters (                          -- story-wide; can appear in 
   id uuid pk,
   name text not null, notes text,                  -- internal (Story Notes)
   public_name jsonb not null default '{}',         -- L10n; the card's title; shown in Chronicles only once met
-  public_intro jsonb not null default '{}',        -- L10n; the card description (admin label "Card description"): <= 140 code points (ADR 0011; was 240)
+  public_intro jsonb not null default '{}',        -- L10n; the card description (admin label "Card description"): <= 140 code points (ADR 0011 length rule; was 240)
   portrait_image_id uuid references image_assets(id),   -- required to publish (ADR 0005 §2)
   home_grove_id uuid references groves(id),        -- writer-set home grove; required to publish; pack homeGroveId + homeGroveKey + grid grouping (ADR 0011)
   has_card boolean not null default false,         -- primary character: gets a Chronicles card (CHRONICLES_SPEC §2)
   leitmotif_asset_id uuid references audio_assets(id),  -- card version of the home grove melody, kind music_moment (CHRONICLES_SPEC §6)
   leitmotif_description jsonb not null default '{}',    -- L10n; one line describing the melody for people who can't hear it
-  card_role jsonb not null default '{}',           -- L10n; type-line role; <= 28 code points (ADR 0011)
-  card_quote jsonb not null default '{}',          -- L10n; field note in the character's words; <= 50 code points (ADR 0011)
+  card_role jsonb not null default '{}',           -- L10n; type-line role; <= 28 code points (ADR 0011 length rule)
+  card_quote jsonb not null default '{}',          -- L10n; field note in the character's words; <= 50 code points (ADR 0011 length rule)
   card_quote_fragment_id uuid references fragments(id) on delete set null,  -- fragment the field note comes from; must feature this character
   status publish_status not null default 'draft',
   …ts
@@ -571,6 +571,8 @@ Removed in v3: `fn_asset_is_playable` (rights), `fn_site_ok`, `fn_date_unexpired
 
 **Blank L10n (G2).** `fn_l10n_blank(jsonb)` (and the matching TypeScript `isL10nBlank`) is true for `{}`, a missing `en`, or an `en` that's blank after trimming. Checklist codes that require authored text (`NO_TEASER`, `NO_CHANGE_TEASER`, `NO_TIME_HINT`, `NO_ALT_TEXT`) use this predicate. Snapshot and pack assembly omit blank journey passages and other-time hints the same way.
 
+**Card text lengths (ADR 0011).** Limits count Unicode code points; Postgres `char_length` and JS `[...s].length` agree. Shared constants live in `packages/shared` (`CARD_*_MAX`); SQL keeps matching literals with a comment pointing here and at ADR 0011 Consequences.
+
 **Deep-link context (G3).** Issue objects may carry optional `grove_id` / `fragment_id` (fragment-, revision- and version-scoped codes) and `character_id` (character codes) so the admin can deep-link to the field that fixes the failure. Older callers that only set `entity` + `entity_id` remain valid.
 
 | Code | Severity | Rule |
@@ -586,10 +588,10 @@ Removed in v3: `fn_asset_is_playable` (rights), `fn_site_ok`, `fn_date_unexpired
 | `NO_PORTRAIT` | error | Every character in the release has a portrait image (ADR 0005 §2) |
 | `NO_HOME_GROVE` | error | Every character in the release has a home grove |
 | `NO_CARD_DESCRIPTION` | error | Every carded character (`has_card`) has a card description (`public_intro`) (CHRONICLES_SPEC) |
-| `CARD_DESCRIPTION_LONG` | error | A carded character's card description is at most 140 characters (Unicode code points) in every language (ADR 0011; shared constant `CARD_DESCRIPTION_MAX`) |
-| `NO_CARD_ROLE` | warning | A carded character has a non-blank `card_role` (ADR 0011) |
-| `CARD_ROLE_LONG` | error | A carded character's role is at most 28 code points in every language (ADR 0011; `CARD_ROLE_MAX`) |
-| `FIELD_NOTE_LONG` | error | A carded character's field note (`card_quote`) is at most 50 code points in every language (ADR 0011; `FIELD_NOTE_MAX`) |
+| `CARD_DESCRIPTION_LONG` | error | A carded character's card description is at most 140 characters (Unicode code points) in every language (ADR 0011 length rule; shared constant `CARD_DESCRIPTION_MAX`) |
+| `NO_CARD_ROLE` | warning | A carded character has a non-blank `card_role` (ADR 0011). Stays a **warning** until Chronicles cards ship on a phone build, then becomes an **error** (audit S1, 2 Dec 2026) |
+| `CARD_ROLE_LONG` | error | A carded character's role is at most 28 code points in every language (ADR 0011 length rule; `CARD_ROLE_MAX`) |
+| `FIELD_NOTE_LONG` | error | A carded character's field note (`card_quote`) is at most 50 code points in every language (ADR 0011 length rule; `FIELD_NOTE_MAX`) |
 | `FIELD_NOTE_NOT_FEATURED` | error | `card_quote_fragment_id` is a published, non-retired fragment that features this character (ADR 0011) |
 | `FIELD_NOTE_INCOMPLETE` | error | Field note quote and fragment id are both set or both empty (ADR 0011) |
 | `HIGHLIGHT_NOT_FEATURED` | error | Every highlight fragment has a `fragment_characters` row for its character |
@@ -747,6 +749,7 @@ Removed in v3: `private-docs` (no approval or consent documents) and the PII col
 
 ## 15. Seed data (`supabase/seed.sql`)
 - Region `wasatch-front` (America/Denver, sun reference near Farmington Bay).
+- **Demo geography (audit S3, 2 Dec 2026):** the Farmington / Wasatch-front seed and test fixtures stay as they are — intentional product demo locations, not replaced with synthetic offsets.
 - **Test grove at the Farmington Bird Refuge (test content only):** geometry, fragments and prerequisites from `supabase/fixtures/farmington-bird-refuge.json` (JoJo's test chain, Frags 1–7, plus Frags 8–10). Frag 9 is **physical** (`DEMO-001`). Frag 10 has a revision 2 that is a **Story Contingency**, and Frag 4 has a revision 2 that is a **Story Correction**. At least one fragment is **Day-only** and one has both **Day and Night** versions.
 - **A second small test grove** nearby with two fragments, one requiring a Farmington fragment (a cross-grove prerequisite), so cross-grove unlock and release atomicity are testable.
 - Ogden Nature Center and the Nature Center at Pia Okwai as **draft** groves with clearly marked placeholder geometry.

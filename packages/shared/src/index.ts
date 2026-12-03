@@ -55,7 +55,11 @@ export {
   RegionPackDevice,
   PackIndexEntry,
 } from "./schemas/packs";
-export { codePointLength } from "./text/codePointLength";
+export {
+  codePointLength,
+  CODE_POINT_LENGTH_FIXTURE,
+  CODE_POINT_LENGTH_FIXTURE_COUNT,
+} from "./text/codePointLength";
 export {
   CARD_DESCRIPTION_MAX,
   CARD_ROLE_MAX,

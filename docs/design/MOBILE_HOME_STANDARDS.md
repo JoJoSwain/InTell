@@ -195,7 +195,7 @@ The plan-drawing and blueprint styles (and the aerial option) are retired. The m
 | **Unexplored** (unlocked, in window, not completed for the current contingency) | Full | **White** |
 | **Changed** (unheard Story Contingency, playable now) | Full | **Forest green** (`accent`) |
 | **Completed** | Full, with the sphere turned **beige `#F7F0E5`** *(default; confirm on the phone)* | None |
-| **Locked** (and out of window, for now) | **Half-length stem, the whole beacon at 45%** *(default; confirm)* | None |
+| **Locked** (and out of window, for now) | **Dedicated locked artwork** (`beacon-{tier}-{day\|night}-locked` PNGs) — opaque locked images, not a faded full beacon. *(Confirm on the phone.)* | None |
 
 ### 5.3 The ground ripple
 - **It starts at the fragment's point and spreads across the ground to its grove circle:** Root **250 ft**, Branch **150 ft**, Leaf **100 ft**. It's measured on the ground, so it scales with zoom, and overlapping ripples trace the grove's shape.
@@ -266,7 +266,7 @@ Tapping any beacon makes the story "speak" in a comic-style bubble. It replaces 
 ---
 
 ## 8. Open items
-1. **Completed and locked beacons:** the looks in §5.2 are defaults. Confirm on the phone.
+1. **Completed and locked beacons:** confirm the §5.2 looks on the phone (locked already uses dedicated locked artwork in code).
 2. **Locked vs out-of-window:** both look the same today (worksheet 3.3; for example, a small sun or moon badge).
 3. **Water and park colors** (§3.2): tuned after the M5f spike; Jordan may still adjust on the phone.
 4. **Labels on a tilted map:** whether Google keeps them flat on the ground or facing the camera.

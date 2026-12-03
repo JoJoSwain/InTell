@@ -41,6 +41,7 @@ jobs:
             -e .
       - run: pnpm lint
       - run: pnpm typecheck
+      - run: pnpm db:check-edge-no-shared-dupes
       - run: pnpm test
       - name: Landcover Python tests
         run: pnpm --filter @intell/landcover-tool test
