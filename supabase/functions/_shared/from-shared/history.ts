@@ -2,7 +2,7 @@
  * ADR 0015 — pure helpers for earlier Contingency history in packs / pins.
  */
 
-import { completionSatisfiesContingency } from "./contingency";
+import { completionSatisfiesContingency } from "./contingency.ts";
 
 export type HistoryRevisionRef = {
   revisionNo: number;
