@@ -45,14 +45,23 @@ describe("brand intro timeline constants", () => {
     expect(DOT_DIAMETER).toBe(10);
   });
 
-  it("scales the logo box to the screen", () => {
-    expect(logoWidthForScreen(390)).toBe(360);
-    expect(logoWidthForScreen(500)).toBe(420);
+  it("scales the logo box to about two-thirds of the screen", () => {
+    expect(logoWidthForScreen(390)).toBeCloseTo(260, 5);
+    expect(logoWidthForScreen(500)).toBeCloseTo((500 * 2) / 3, 5);
+    expect(logoWidthForScreen(700)).toBe(420);
     const box = logoBoxLayout(390, 844);
-    expect(box.width).toBe(360);
-    expect(box.height).toBe(90);
-    expect(box.left).toBe(15);
-    expect(box.dot1.x).toBeCloseTo(15 + 11.52, 5);
-    expect(box.dot2.x).toBeCloseTo(15 + 340.87, 5);
+    expect(box.width).toBeCloseTo(260, 5);
+    const k = 260 / LOGO_REF_W;
+    expect(box.height).toBeCloseTo(LOGO_REF_H * k, 5);
+    expect(box.left).toBeCloseTo((390 - 260) / 2, 5);
+    expect(box.dot1.x).toBeCloseTo(box.left + DOT1.x * k, 5);
+    expect(box.dot2.x).toBeCloseTo(box.left + DOT2.x * k, 5);
+  });
+
+  it("keeps burst finals large enough to cover a phone screen", () => {
+    // Pixel-class ~412×915; corner from center ≈ half-diagonal.
+    const halfDiag = Math.hypot(412 / 2, 915 / 2);
+    expect(REVEAL_FINAL_RADIUS).toBeGreaterThanOrEqual(halfDiag);
+    expect(RING_FINAL_DIAMETER / 2).toBeGreaterThanOrEqual(halfDiag);
   });
 });

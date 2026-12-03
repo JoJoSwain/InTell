@@ -46,8 +46,9 @@ export const SKIP_FADE_S = 0.2;
 export const BRAND_INTRO_MS = 4_500;
 export const BRAND_INTRO_REDUCED_MS = 2_600;
 
+/** Logo width ≈ ⅔ of the screen; capped for large tablets. */
 export function logoWidthForScreen(screenWidth: number): number {
-  return Math.min(screenWidth - 30, 420);
+  return Math.min(screenWidth * (2 / 3), 420);
 }
 
 export function logoScale(logoWidth: number): number {

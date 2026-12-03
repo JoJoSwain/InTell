@@ -70,6 +70,7 @@ function CircleReveal({
   progress: SharedValue<number>;
   children: ReactNode;
 }) {
+  // Grow via width/height + matching corner radii — never transform:scale.
   const windowStyle = useAnimatedStyle(() => {
     const diameter = Math.max(0.01, progress.value * REVEAL_FINAL_RADIUS * 2);
     const r = diameter / 2;
@@ -80,6 +81,10 @@ function CircleReveal({
       width: diameter,
       height: diameter,
       borderRadius: r,
+      borderTopLeftRadius: r,
+      borderTopRightRadius: r,
+      borderBottomLeftRadius: r,
+      borderBottomRightRadius: r,
       overflow: "hidden" as const,
     };
   });
@@ -114,15 +119,21 @@ function EchoRing({
   color: string;
   progress: SharedValue<number>;
 }) {
+  // Size via width/height (same as CircleReveal) — no transform:scale.
   const style = useAnimatedStyle(() => {
-    const d = progress.value * RING_FINAL_DIAMETER;
+    const d = Math.max(0.01, progress.value * RING_FINAL_DIAMETER);
+    const r = d / 2;
     return {
       position: "absolute" as const,
-      left: originX - d / 2,
-      top: originY - d / 2,
+      left: originX - r,
+      top: originY - r,
       width: d,
       height: d,
-      borderRadius: d / 2,
+      borderRadius: r,
+      borderTopLeftRadius: r,
+      borderTopRightRadius: r,
+      borderBottomLeftRadius: r,
+      borderBottomRightRadius: r,
       borderWidth: 3,
       borderColor: color,
       opacity: 0.9 * (1 - progress.value),
@@ -379,9 +390,25 @@ export function BrandIntro({ reduceMotion, onDone }: BrandIntroProps) {
   const stageStyle = useAnimatedStyle(() => ({
     opacity: stageOpacity.value,
   }));
-  const startDotStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: startDot.value }],
-  }));
+  // Animate width/height — never transform:scale on a borderRadius View
+  // (Android turns that into a raindrop / sharp corner).
+  const startDotStyle = useAnimatedStyle(() => {
+    const d = Math.max(0.01, startDot.value * box.dotDiameter);
+    const r = d / 2;
+    return {
+      position: "absolute" as const,
+      left: box.dot1.x - r,
+      top: box.dot1.y - r,
+      width: d,
+      height: d,
+      borderRadius: r,
+      borderTopLeftRadius: r,
+      borderTopRightRadius: r,
+      borderBottomLeftRadius: r,
+      borderBottomRightRadius: r,
+      backgroundColor: DEEP_BLUE,
+    };
+  });
   const reducedStyle = useAnimatedStyle(() => ({
     opacity: reducedOpacity.value,
   }));
@@ -404,21 +431,7 @@ export function BrandIntro({ reduceMotion, onDone }: BrandIntroProps) {
         </Animated.View>
       ) : (
         <>
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              {
-                position: "absolute",
-                left: box.dot1.x - box.dotDiameter / 2,
-                top: box.dot1.y - box.dotDiameter / 2,
-                width: box.dotDiameter,
-                height: box.dotDiameter,
-                borderRadius: box.dotDiameter / 2,
-                backgroundColor: DEEP_BLUE,
-              },
-              startDotStyle,
-            ]}
-          />
+          <Animated.View pointerEvents="none" style={startDotStyle} />
 
           <CircleReveal
             originX={box.dot1.x}
