@@ -41,6 +41,7 @@ export const strings = {
   embarkNoOpening: "No grove opening is available yet.",
   devData: "Data layer",
   devAudio: "Audio spike",
+  devChronicles: "Chronicles cards",
   devWordmark: "dev",
   /** Interim welcome (M5d); Ashley replaces art in worksheet 6.3. */
   welcomeBrand: "InTell",

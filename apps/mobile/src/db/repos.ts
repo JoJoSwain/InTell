@@ -265,15 +265,42 @@ export async function upsertVisit(
   );
 }
 
+export type MetCharacterRow = {
+  character_id: string;
+  met_at: string;
+  fragment_id: string;
+  seen_at: string | null;
+};
+
 export async function upsertMetCharacter(
   db: SqlDriver,
   row: { character_id: string; met_at: string; fragment_id: string },
 ): Promise<void> {
   await db.run(
-    `INSERT INTO met_characters (character_id, met_at, fragment_id)
-     VALUES (?, ?, ?)
+    `INSERT INTO met_characters (character_id, met_at, fragment_id, seen_at)
+     VALUES (?, ?, ?, NULL)
      ON CONFLICT (character_id) DO NOTHING`,
     [row.character_id, row.met_at, row.fragment_id],
+  );
+}
+
+export async function listMetCharacters(db: SqlDriver): Promise<MetCharacterRow[]> {
+  return db.getAll<MetCharacterRow>(
+    `SELECT character_id, met_at, fragment_id, seen_at FROM met_characters`,
+  );
+}
+
+/** Marks a new card as turned over (seen). No-op if already set. */
+export async function markCharacterSeen(
+  db: SqlDriver,
+  characterId: string,
+  seenAt: string,
+): Promise<void> {
+  await db.run(
+    `UPDATE met_characters
+     SET seen_at = ?
+     WHERE character_id = ? AND seen_at IS NULL`,
+    [seenAt, characterId],
   );
 }
 

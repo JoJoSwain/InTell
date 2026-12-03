@@ -84,7 +84,15 @@ export const MIGRATION_001 = [
   )`,
 ];
 
-export const MIGRATIONS: readonly (readonly string[])[] = [MIGRATION_001];
+/** ADR 0011 / M8-B: seen_at marks a new card turned over (NULL = still new). */
+export const MIGRATION_002 = [
+  `ALTER TABLE met_characters ADD COLUMN seen_at TEXT`,
+];
+
+export const MIGRATIONS: readonly (readonly string[])[] = [
+  MIGRATION_001,
+  MIGRATION_002,
+];
 
 export const DEVICE_TABLES = [
   "packs",

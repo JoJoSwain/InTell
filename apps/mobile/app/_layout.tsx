@@ -33,6 +33,10 @@ export default function RootLayout() {
           options={{ title: strings.devAudio, headerShown: true }}
         />
         <Stack.Screen name="dev/data" options={{ title: strings.devData, headerShown: true }} />
+        <Stack.Screen
+          name="dev/chronicles"
+          options={{ title: strings.devChronicles, headerShown: true }}
+        />
         <Stack.Screen name="+not-found" />
       </Stack>
     </ExploringProvider>
