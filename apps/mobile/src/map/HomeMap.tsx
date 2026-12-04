@@ -18,7 +18,7 @@ import { usePulseFrame } from "./usePulseFrame";
 import { zoomFromLatitudeDelta } from "./web";
 import dayStyle from "./styles/day.json";
 import nightStyle from "./styles/night.json";
-import { tokens, type MapThemeName } from "../ui/tokens";
+import { cream, tokens, type MapThemeName } from "../ui/tokens";
 
 type CameraTarget = { latitude: number; longitude: number; latitudeDelta: number; longitudeDelta: number };
 
@@ -112,7 +112,7 @@ export function HomeMap(props: Props) {
     return () => clearInterval(id);
   }, [pulsingOnScreen, pulsesCapped, reduceMotion]);
 
-  const poolBase = themeName === "night" ? "#5C97B8" : "#F7F0E5";
+  const poolBase = themeName === "night" ? "#5C97B8" : cream;
 
   return (
     <MapView
