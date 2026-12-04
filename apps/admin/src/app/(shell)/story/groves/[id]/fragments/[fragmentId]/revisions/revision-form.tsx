@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import {
   ServerActionForm,
   ServerActionSubmit,
@@ -10,7 +11,7 @@ import {
   updateRevision,
   updateTellingTitle,
 } from "./actions";
-import { TELLING_TITLE_MAX } from "./telling-title";
+import { offersTellingTitleField, TELLING_TITLE_MAX } from "./telling-title";
 
 export type AudioOption = {
   id: string;
@@ -201,9 +202,19 @@ export function RevisionForm({
   const readOnly =
     !canWrite || (initial?.status != null && initial.status !== "draft");
   const action = initial?.id ? updateRevision : createRevision;
-  const changeKind = isFirst
-    ? "contingency"
-    : (initial?.change_kind ?? "");
+  const [changeKind, setChangeKind] = useState<
+    "contingency" | "correction"
+  >(
+    isFirst
+      ? "contingency"
+      : initial?.change_kind === "correction"
+        ? "correction"
+        : "contingency",
+  );
+  const showTellingTitle = offersTellingTitleField({
+    isFirst,
+    changeKind,
+  });
   // Remount when server-provided field values change after save (R1 / save-twice).
   const remountKey = initial?.id
     ? `rev:${initial.id}:${initial.change_teaser ?? ""}:${initial.telling_title ?? ""}:${initial.day?.other_time_hint ?? ""}:${initial.night?.other_time_hint ?? ""}:${(initial.day?.breath_points_ms ?? []).join(",")}`
@@ -250,7 +261,8 @@ export function RevisionForm({
                 name="change_kind"
                 value="contingency"
                 required
-                defaultChecked={changeKind === "contingency" || changeKind === ""}
+                defaultChecked={changeKind === "contingency"}
+                onChange={() => setChangeKind("contingency")}
                 disabled={readOnly}
                 aria-label="Story Contingency"
               />
@@ -263,6 +275,7 @@ export function RevisionForm({
                 value="correction"
                 required
                 defaultChecked={changeKind === "correction"}
+                onChange={() => setChangeKind("correction")}
                 disabled={readOnly}
                 aria-label="Story Correction"
               />
@@ -284,8 +297,7 @@ export function RevisionForm({
         />
       </label>
 
-      {/* Telling title: original optional; Contingency required (server); Correction ignored. */}
-      {isFirst || initial?.change_kind !== "correction" ? (
+      {showTellingTitle ? (
         <label className="block text-sm">
           <span className="text-textMuted">
             Telling title{isFirst ? " (optional)" : ""}
@@ -294,21 +306,21 @@ export function RevisionForm({
             type="text"
             name="telling_title"
             maxLength={TELLING_TITLE_MAX}
-            defaultValue={initial?.telling_title ?? ""}
+            defaultValue={
+              changeKind === "correction" ? "" : (initial?.telling_title ?? "")
+            }
             disabled={readOnly}
             aria-label="Telling title"
             className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2"
           />
           <span className="mt-1 block text-xs text-textMuted">
             Listeners see this in Prior Tellings.
-            {!isFirst
-              ? " Required for Story Contingency; leave blank for Story Correction."
-              : null}
+            {!isFirst ? " Required for Story Contingency." : null}
           </span>
         </label>
       ) : null}
 
-      {!isFirst && needsEarlierTitle ? (
+      {!isFirst && needsEarlierTitle && showTellingTitle ? (
         <label className="block text-sm">
           <span className="text-textMuted">Earlier telling title</span>
           <input

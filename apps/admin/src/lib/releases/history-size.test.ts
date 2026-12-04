@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { historyBytesTotal } from "@intell/shared";
 import {
   HISTORY_LARGE_BYTES,
+  HISTORY_QUERY_PAGE,
   estimateHistoryBytes,
   formatHistoryMb,
+  historyBytesByGrove,
   historyLargeMessage,
   historyLargeWarning,
 } from "./history-size";
@@ -46,6 +48,84 @@ describe("estimateHistoryBytes", () => {
     const packHistoryBytesTotal = historyBytesTotal(grove);
     expect(estimateHistoryBytes(grove)).toBe(packHistoryBytesTotal);
     expect(packHistoryBytesTotal).toBe(12_000_000);
+  });
+});
+
+describe("historyBytesByGrove", () => {
+  it("counts each revision_versions row past 1,000 exactly once", async () => {
+    const historyCount = HISTORY_QUERY_PAGE + 1;
+    const versions = Array.from({ length: historyCount }, (_, i) => ({
+      id: `ver-${String(i).padStart(5, "0")}`,
+      revision_id: "rev-old",
+      narration_asset_id: `asset-${String(i).padStart(5, "0")}`,
+    }));
+    versions.push({
+      id: "ver-current",
+      revision_id: "rev-current",
+      narration_asset_id: "asset-current",
+    });
+    const assets = Array.from({ length: historyCount }, (_, i) => ({
+      id: `asset-${String(i).padStart(5, "0")}`,
+      sha256: `sha-${String(i).padStart(5, "0")}`,
+      bytes: i + 1,
+    }));
+    assets.push({ id: "asset-current", sha256: "sha-current", bytes: 9_999_999 });
+    const tables: Record<string, Record<string, unknown>[]> = {
+      fragments: [{ id: "frag-1", grove_id: "grove-1" }],
+      fragment_revisions: [
+        {
+          id: "rev-old",
+          fragment_id: "frag-1",
+          revision_no: 1,
+          change_kind: "contingency",
+        },
+        {
+          id: "rev-current",
+          fragment_id: "frag-1",
+          revision_no: 2,
+          change_kind: "contingency",
+        },
+      ],
+      revision_versions: versions,
+      audio_assets: assets,
+    };
+    const supabase = {
+      from(name: string) {
+        const rows = tables[name] ?? [];
+        let filtered = rows;
+        let ordered = false;
+        return {
+          select() {
+            return this;
+          },
+          in(column: string, values: unknown[]) {
+            const allowed = new Set(values);
+            filtered = rows.filter((row) => allowed.has(row[column]));
+            return this;
+          },
+          order(column: string) {
+            ordered = true;
+            filtered = [...filtered].sort((a, b) =>
+              String(a[column]).localeCompare(String(b[column])),
+            );
+            return this;
+          },
+          range(from: number, to: number) {
+            const page = filtered.slice(from, to + 1);
+            if (!ordered && from > 0 && page.length > 0) {
+              page[0] = filtered[from - 1]!;
+            }
+            return Promise.resolve({ data: page });
+          },
+        };
+      },
+    };
+    const bytes = await historyBytesByGrove(
+      supabase as never,
+      ["grove-1"],
+    );
+    const eachHistoryByteOnce = (historyCount * (historyCount + 1)) / 2;
+    expect(bytes.get("grove-1")).toBe(eachHistoryByteOnce);
   });
 });
 

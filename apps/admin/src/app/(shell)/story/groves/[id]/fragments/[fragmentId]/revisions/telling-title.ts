@@ -5,6 +5,14 @@
 
 export const TELLING_TITLE_MAX = 60;
 
+/** The title input is for the Contingency (or original) only. */
+export function offersTellingTitleField(input: {
+  isFirst: boolean;
+  changeKind: "contingency" | "correction" | "";
+}): boolean {
+  return input.isFirst || input.changeKind !== "correction";
+}
+
 export type TellingTitleParse =
   | { ok: true; value: string | null }
   | { ok: false; error: string };
