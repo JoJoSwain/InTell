@@ -1,6 +1,7 @@
 import { memo } from "react";
 import { Animated, Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { strings } from "../ui/strings";
+import { ink } from "../ui/tokens";
 
 type Props = {
   top: number;
@@ -57,7 +58,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   arrow: {
-    color: "#1B2A33",
+    color: ink,
     fontSize: 18,
   },
 });

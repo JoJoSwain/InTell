@@ -16,6 +16,7 @@ import {
   type BeaconTheme,
   type BeaconTier,
 } from "../src/map/beaconArt.ts";
+import { cream } from "../src/ui/tokens.ts";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const outDir = join(root, "../assets/beacons");
@@ -40,7 +41,7 @@ const SPHERE_STOPS_NIGHT = [
   { t: 0.68, hex: "#A87A33" },
   { t: 1, hex: "#5E4419" },
 ];
-const COMPLETED = "#F7F0E5";
+const COMPLETED = cream;
 const STEM_DAY = "#763329";
 const STEM_NIGHT = "#DBAA5A";
 

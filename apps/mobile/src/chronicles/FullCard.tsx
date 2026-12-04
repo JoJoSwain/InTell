@@ -277,7 +277,7 @@ const styles = StyleSheet.create({
   noteBtn: {
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#1B2A33",
+    shadowColor: INK,
     shadowOpacity: 0.28,
     shadowRadius: 5,
     shadowOffset: { width: 0, height: 3 },
