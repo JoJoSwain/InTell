@@ -60,4 +60,19 @@ export const tokens = {
   },
 } as const;
 
+/** Shared names for values that were copied as literals. Same hexes as today. */
+export const ink = tokens.day.text;
+export const deepBlue = tokens.day.primary;
+export const cream = tokens.day.bg;
+export const surface = tokens.day.surface;
+
+/** Home chrome lift (§2.2). Not `day.shadow`, which stays `#1B2A33`. */
+export const chromeShadow = {
+  shadowColor: "#163447",
+  shadowOffset: { width: 0, height: 2 },
+  shadowOpacity: 0.18,
+  shadowRadius: 6,
+  elevation: 3,
+} as const;
+
 export type MapThemeName = "day" | "night";

@@ -5,6 +5,7 @@
  * Never logs coordinates. Never requests permission (HomeScreen explainer only).
  */
 import { AppState, Platform } from "react-native";
+import { deepBlue } from "../ui/tokens";
 import * as Location from "expo-location";
 import { pushAudioBreadcrumb } from "../audio/session/audioBreadcrumbs";
 import {
@@ -23,7 +24,7 @@ const STALE_BREADCRUMB_MS = 10_000;
 const LOCATION_NOTIFICATION = {
   notificationTitle: "InTell is playing your Grove",
   notificationBody: "Open the app to stop exploring.",
-  notificationColor: "#295E7C",
+  notificationColor: deepBlue,
 } as const;
 
 /**
