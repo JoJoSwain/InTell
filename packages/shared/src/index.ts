@@ -159,8 +159,12 @@ export {
   collapseEarlierContingencyEpochs,
   droppedHistoryContingencies,
   earlierContingencyNosFromPackFragment,
+  historyAssetsForGrove,
+  historyBytesTotal,
   historyPinShas,
   historyUnlockedForFragment,
+  type GroveHistorySelection,
+  type HistoryAssetCandidate,
   type HistoryCompletionLike,
   type HistoryRevisionRef,
 } from "./story/history";

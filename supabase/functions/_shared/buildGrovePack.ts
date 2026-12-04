@@ -9,6 +9,7 @@ import {
   collapseEarlierContingencyEpochs,
   droppedHistoryContingencies,
   earlierContingencyNosFromPackFragment,
+  historyAssetsForGrove,
 } from "./from-shared/history.ts";
 import { pagePublishedSnapshots } from "./pageSnapshots.ts";
 import { bboxFromMultiPolygon } from "./packBbox.ts";
@@ -143,6 +144,21 @@ export async function buildGrovePackObject(
     string,
     { sha: string; ext: string; bytes: number; kind: string }
   >();
+  const historyFragments: {
+    revisions: {
+      revisionNo: number;
+      contingencyRevisionNo: number;
+      changeKind: "contingency" | "correction";
+    }[];
+    currentContingencyNo: number;
+    assets: {
+      revisionNo: number;
+      sha: string;
+      bytes: number;
+      ext: string;
+      kind: string;
+    }[];
+  }[] = [];
 
   async function packRevisionVersions(
     revisionId: string,
@@ -329,6 +345,8 @@ export async function buildGrovePackObject(
       }
     }
     const earlierEntries: Record<string, unknown>[] = [];
+    const historyAssetsForFragment: (typeof historyFragments)[number]["assets"] =
+      [];
     for (const epoch of collapsed) {
       const tip = refs.find((r) => r.revisionNo === epoch.revisionNo);
       if (!tip) continue;
@@ -345,6 +363,18 @@ export async function buildGrovePackObject(
         title: versionTitle,
       });
       if (versions.length === 0) continue;
+      for (const version of versions) {
+        const sha = String(version.assetSha ?? "");
+        const meta = historyAssetMap.get(sha);
+        if (!meta) continue;
+        historyAssetsForFragment.push({
+          revisionNo: epoch.revisionNo,
+          sha: meta.sha,
+          bytes: meta.bytes,
+          ext: meta.ext,
+          kind: meta.kind,
+        });
+      }
       const publishedAt =
         start?.releaseId
           ? publishedAtByRelease.get(start.releaseId)
@@ -361,6 +391,15 @@ export async function buildGrovePackObject(
     if (earlierEntries.length > 0) {
       earlierByFragment.set(fid, earlierEntries);
     }
+    historyFragments.push({
+      revisions: refs.map((r) => ({
+        revisionNo: r.revisionNo,
+        contingencyRevisionNo: r.revisionNo,
+        changeKind: r.changeKind,
+      })),
+      currentContingencyNo: contingencyNo,
+      assets: historyAssetsForFragment,
+    });
   }
 
   // Characters linked to included fragments with published snapshots
@@ -963,15 +1002,15 @@ export async function buildGrovePackObject(
     })),
   };
 
-  const historyAssets = [...historyAssetMap.values()]
-    .filter((a) => !assetMap.has(a.sha))
-    .sort((a, b) => a.sha.localeCompare(b.sha))
-    .map((a) => ({
-      sha: a.sha,
-      ext: a.ext,
-      bytes: a.bytes,
-      kind: a.kind,
-    }));
+  const historyAssets = historyAssetsForGrove({
+    fragments: historyFragments,
+    installerShas: new Set(assetMap.keys()),
+  }).map((a) => ({
+    sha: a.sha,
+    ext: a.ext,
+    bytes: a.bytes,
+    kind: a.kind,
+  }));
   if (historyAssets.length > 0) {
     pack.historyAssets = historyAssets;
   }
