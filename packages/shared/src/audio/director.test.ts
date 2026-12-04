@@ -14,7 +14,9 @@ import {
 } from "./director";
 import type { AmbienceProfileInput, AmbienceZoneInput } from "./ambience";
 import {
+  HUSH_CUE_DELAY_MS,
   HUSH_CUE_GAIN_DB,
+  HUSH_DUCK_DB,
   HUSH_FADE_OUT_MS,
   HUSH_TRIGGER_FADE_MS,
 } from "./hush";
@@ -480,6 +482,71 @@ describe("3. Hush", () => {
     });
     expect(cancelled.state.hush.phase).toBe("fadingIn");
     expect(cancelled.state.hush.fadeInMs).toBe(HUSH_TRIGGER_FADE_MS);
+  });
+
+  it("keeps the music group and beds at HUSH_DUCK_DB under their normal bus level", () => {
+    const { state: s0, world: w } = boot();
+    let { state, commands } = step(s0, w, {
+      type: "heartbeat",
+      audioSec: 1,
+      wallAtMs: T0 + 1000,
+    });
+    const normalMusic = state.lastEmitted.busDb.music;
+    const normalSurroundings = state.lastEmitted.busDb.surroundings;
+    const groupId = state.lastEmitted.music?.groupId;
+    const bedGain = state.lastEmitted.beds[0]?.gainDb;
+    expect(groupId).toBeTruthy();
+    expect(state.lastEmitted.beds.length).toBeGreaterThan(0);
+
+    const due = state.hush.nextHushAt!;
+    ({ state, commands } = step(state, w, {
+      type: "heartbeat",
+      audioSec: (due - T0) / 1000,
+      wallAtMs: due,
+    }));
+    expect(state.hush.phase).toBe("fadingOut");
+    expect(state.lastEmitted.music?.groupId).toBe(groupId);
+    expect(state.lastEmitted.beds.length).toBeGreaterThan(0);
+    expect(state.lastEmitted.beds[0]?.gainDb).toBe(bedGain);
+    expect(state.lastEmitted.busDb.music).toBeCloseTo(normalMusic + HUSH_DUCK_DB);
+    expect(state.lastEmitted.busDb.surroundings).toBeCloseTo(
+      normalSurroundings + HUSH_DUCK_DB,
+    );
+    expect(commands).toContainEqual({
+      type: "setBusGain",
+      bus: "music",
+      gainDb: normalMusic + HUSH_DUCK_DB,
+      rampMs: HUSH_FADE_OUT_MS,
+    });
+    expect(commands).toContainEqual({
+      type: "setBusGain",
+      bus: "surroundings",
+      gainDb: normalSurroundings + HUSH_DUCK_DB,
+      rampMs: HUSH_FADE_OUT_MS,
+    });
+    expect(commands.some((c) => c.type === "stop" && c.id === groupId)).toBe(
+      false,
+    );
+
+    ({ state } = step(state, w, {
+      type: "heartbeat",
+      audioSec: (due - T0) / 1000 + HUSH_FADE_OUT_MS / 1000,
+      wallAtMs: due + HUSH_FADE_OUT_MS,
+    }));
+    expect(state.hush.phase).toBe("cue");
+    ({ state } = step(state, w, {
+      type: "heartbeat",
+      audioSec:
+        (due - T0) / 1000 + (HUSH_FADE_OUT_MS + HUSH_CUE_DELAY_MS) / 1000,
+      wallAtMs: due + HUSH_FADE_OUT_MS + HUSH_CUE_DELAY_MS,
+    }));
+    expect(state.hush.phase).toBe("holding");
+    expect(state.lastEmitted.music?.groupId).toBe(groupId);
+    expect(state.lastEmitted.beds.length).toBeGreaterThan(0);
+    expect(state.lastEmitted.busDb.music).toBeCloseTo(normalMusic + HUSH_DUCK_DB);
+    expect(state.lastEmitted.busDb.surroundings).toBeCloseTo(
+      normalSurroundings + HUSH_DUCK_DB,
+    );
   });
 });
 
