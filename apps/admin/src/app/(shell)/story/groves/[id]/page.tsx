@@ -18,6 +18,11 @@ import {
   farPieceFailures,
 } from "@/lib/grove-shape-preview";
 import {
+  formatHistoryMb,
+  historyBytesByGrove,
+  historyLargeWarning,
+} from "@/lib/releases/history-size";
+import {
   releaseBadgeKind,
   UnreleasedBadge,
 } from "@/components/unreleased-badge";
@@ -164,7 +169,14 @@ export default async function GroveDetailPage({ params, searchParams }: Props) {
       ?.failures;
     if (Array.isArray(failures)) checklist = failures;
   }
-  checklist = [...checklist, ...farWarnings];
+  const historyBytes =
+    (await historyBytesByGrove(supabase, [id])).get(id) ?? 0;
+  const historyWarning = historyLargeWarning(id, historyBytes);
+  checklist = [
+    ...checklist,
+    ...farWarnings,
+    ...(historyWarning ? [historyWarning] : []),
+  ];
 
   const canEdit = canEditStory(staff.role);
   const canNotes = canWriteStoryNotes(staff.role);
@@ -232,6 +244,9 @@ export default async function GroveDetailPage({ params, searchParams }: Props) {
             {l10nEn(grove.name) || grove.slug}
           </h1>
           <p className="mt-2 text-textMuted">{grove.slug}</p>
+          <p className="mt-1 text-sm text-textMuted">
+            Story history · {formatHistoryMb(historyBytes)} MB
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link
