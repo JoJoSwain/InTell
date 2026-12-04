@@ -85,6 +85,7 @@ export async function historyBytesByGrove(
       .from("fragments")
       .select("id, grove_id")
       .in("grove_id", ids)
+      .order("id")
       .range(from, to),
   );
   if (frags.length === 0) return out;
@@ -97,6 +98,7 @@ export async function historyBytesByGrove(
         "fragment_id",
         frags.map((f) => f.id),
       )
+      .order("id")
       .range(from, to),
   );
   if (revs.length === 0) return out;
@@ -109,6 +111,7 @@ export async function historyBytesByGrove(
         "revision_id",
         revs.map((r) => r.id),
       )
+      .order("id")
       .range(from, to),
   );
   const assetIds = [
@@ -125,6 +128,7 @@ export async function historyBytesByGrove(
         .from("audio_assets")
         .select("id, sha256, bytes")
         .in("id", assetIds)
+        .order("id")
         .range(from, to),
     );
     for (const asset of assetRows) {
