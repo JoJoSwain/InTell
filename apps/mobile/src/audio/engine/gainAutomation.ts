@@ -3,8 +3,19 @@ import type { GainNode } from "react-native-audio-api";
 type GainParam = GainNode["gain"];
 
 /**
- * Click-free gain change. Prefer cancelAndHoldAtTime (library 1.0.1 has it)
- * so we never restart a ramp from a stale param.value.
+ * Click-free gain change.
+ *
+ * react-native-audio-api 1.0.1: cancelAndHoldAtTime does not truncate an
+ * in-progress setValueCurve. The host object forwards it to
+ * cancelScheduledValues, and that only drops events whose automation time
+ * is >= the cancel time. A curve is keyed by its start, so one that has
+ * already begun stays on the control queue and the next linearRamp throws
+ * ("conflicts with an existing curve event"). Cancel from time 0 so the
+ * curve event itself is removed.
+ *
+ * param.value is the last rendered intrinsic sample (AudioParam::getValue).
+ * While a curve is playing, the render queue writes that sample from the
+ * curve, so it is the in-progress level.
  */
 export function rampGainHeld(
   param: GainParam,
@@ -14,16 +25,13 @@ export function rampGainHeld(
 ): void {
   const now = currentTime;
   const safe = Math.max(target, 0.0001);
-  if (typeof param.cancelAndHoldAtTime === "function") {
-    param.cancelAndHoldAtTime(now);
-  } else {
-    param.cancelScheduledValues(now);
-    param.setValueAtTime(Math.max(param.value, 0.0001), now);
-  }
+  param.cancelScheduledValues(0);
   if (rampMs <= 0) {
     param.setValueAtTime(safe, now);
     return;
   }
+  const held = Math.max(param.value, 0.0001);
+  param.setValueAtTime(held, now);
   param.linearRampToValueAtTime(safe, now + rampMs / 1000);
 }
 

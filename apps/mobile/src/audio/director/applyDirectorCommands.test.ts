@@ -310,9 +310,11 @@ describe("applyDirectorCommands (M7 layers)", () => {
     ]);
     expect(engine.loadCalls.every((c) => c.sampleRate === 48_000)).toBe(true);
     const crumbs = getAudioBreadcrumbs().map((c) => c.message);
-    expect(crumbs.some((m) => m.startsWith("chord start chord-fr tier=branch"))).toBe(
-      true,
-    );
+    expect(
+      crumbs.some((m) =>
+        m.startsWith("chord start chord-fr sha=11111111 tier=branch"),
+      ),
+    ).toBe(true);
   });
 
   it("out-and-back within 4s chord fade: two incarnations, no cmd-fail", async () => {
@@ -745,5 +747,64 @@ describe("applyDirectorCommands (WALK-HOME-FIXES-2 review)", () => {
         c.message.includes("samples=100000,100100"),
       ),
     ).toBe(true);
+  });
+
+  it("chord crumbs carry sha8 so a shared id prefix does not hide the switch", async () => {
+    const engine = new FakeExploringEngine();
+    engine.contextSampleRate = 48_000;
+    const shaA = `${"a".repeat(8)}${"1".repeat(56)}`;
+    const shaB = `${"b".repeat(8)}${"2".repeat(56)}`;
+    const idA = `chord:cccccccc-dddd-4eee-8fff-000000000803:${shaA.slice(0, 8)}`;
+    const idB = `chord:cccccccc-dddd-4eee-8fff-000000000804:${shaB.slice(0, 8)}`;
+    const deps = {
+      engine: engine as never,
+      resolveUri: () => "file:///tmp/chord.m4a",
+      tempoBpm: 66,
+      meterBeats: 4,
+      musicLoopAnchorSec: 5.39,
+    };
+
+    await applyDirectorCommands(
+      [
+        {
+          type: "startChord",
+          id: idA,
+          sha: shaA,
+          gainDb: -6,
+          p: 1,
+          tier: "branch",
+          distanceM: 8,
+          fadeMs: 3636,
+          whenSec: 10,
+        },
+      ],
+      deps,
+    );
+    await applyDirectorCommands(
+      [
+        {
+          type: "startChord",
+          id: idB,
+          sha: shaB,
+          gainDb: -6,
+          p: 1,
+          tier: "leaf",
+          distanceM: 8,
+          fadeMs: 3636,
+          whenSec: 20,
+        },
+        { type: "stopChord", id: idA, fadeMs: 3636, whenSec: 20 },
+      ],
+      deps,
+    );
+
+    expect(engine.liveInstances.has(`${idB}#1`)).toBe(true);
+    expect(engine.fadingInstances.has(`${idA}#1`)).toBe(true);
+    const crumbs = getAudioBreadcrumbs().map((c) => c.message);
+    expect(crumbs.some((m) => m.includes("sha=aaaaaaaa"))).toBe(true);
+    expect(crumbs.some((m) => m.includes("sha=bbbbbbbb"))).toBe(true);
+    expect(crumbs.some((m) => m.startsWith("chord stop") && m.includes("sha=aaaaaaaa"))).toBe(
+      true,
+    );
   });
 });
