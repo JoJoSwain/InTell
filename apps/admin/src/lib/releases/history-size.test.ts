@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { historyBytesTotal } from "@intell/shared";
 import {
   HISTORY_LARGE_BYTES,
+  HISTORY_QUERY_PAGE,
   estimateHistoryBytes,
   formatHistoryMb,
+  historyBytesByGrove,
   historyLargeMessage,
   historyLargeWarning,
 } from "./history-size";
@@ -46,6 +48,69 @@ describe("estimateHistoryBytes", () => {
     const packHistoryBytesTotal = historyBytesTotal(grove);
     expect(estimateHistoryBytes(grove)).toBe(packHistoryBytesTotal);
     expect(packHistoryBytesTotal).toBe(12_000_000);
+  });
+});
+
+describe("historyBytesByGrove", () => {
+  it("counts a revision_versions row past the 1,000-row page", async () => {
+    const historyCount = HISTORY_QUERY_PAGE + 1;
+    const versions = Array.from({ length: historyCount }, (_, i) => ({
+      revision_id: "rev-old",
+      narration_asset_id: `asset-${i}`,
+    }));
+    versions.push({
+      revision_id: "rev-current",
+      narration_asset_id: "asset-current",
+    });
+    const assets = Array.from({ length: historyCount }, (_, i) => ({
+      id: `asset-${i}`,
+      sha256: `sha-${i}`,
+      bytes: 10,
+    }));
+    assets.push({ id: "asset-current", sha256: "sha-current", bytes: 1 });
+    const tables: Record<string, Record<string, unknown>[]> = {
+      fragments: [{ id: "frag-1", grove_id: "grove-1" }],
+      fragment_revisions: [
+        {
+          id: "rev-old",
+          fragment_id: "frag-1",
+          revision_no: 1,
+          change_kind: "contingency",
+        },
+        {
+          id: "rev-current",
+          fragment_id: "frag-1",
+          revision_no: 2,
+          change_kind: "contingency",
+        },
+      ],
+      revision_versions: versions,
+      audio_assets: assets,
+    };
+    const supabase = {
+      from(name: string) {
+        const rows = tables[name] ?? [];
+        let filtered = rows;
+        return {
+          select() {
+            return this;
+          },
+          in(column: string, values: unknown[]) {
+            const allowed = new Set(values);
+            filtered = rows.filter((row) => allowed.has(row[column]));
+            return this;
+          },
+          range(from: number, to: number) {
+            return Promise.resolve({ data: filtered.slice(from, to + 1) });
+          },
+        };
+      },
+    };
+    const bytes = await historyBytesByGrove(
+      supabase as never,
+      ["grove-1"],
+    );
+    expect(bytes.get("grove-1")).toBe(historyCount * 10);
   });
 });
 

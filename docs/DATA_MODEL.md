@@ -239,7 +239,8 @@ create table fragment_revisions (
   change_teaser jsonb not null default '{}',       -- L10n, public: shown when a listener taps a fragment pulsing after this
                                                    -- contingency (ADR 0005 §3); required for contingencies after revision 1
   telling_title text,                              -- Prior Tellings label for the Contingency/original that starts an epoch
-                                                   -- (1–60 trimmed when set; null on Corrections; no backfill)
+                                                   -- (1–60 trimmed when set; null on Corrections, enforced by
+                                                   -- fragment_revisions_correction_title_null; no backfill)
   created_by uuid references auth.users(id),
   …ts, unique (fragment_id, revision_no),
   check (revision_no > 1 or change_kind = 'contingency')
@@ -619,6 +620,7 @@ Removed in v3: `fn_asset_is_playable` (rights), `fn_site_ok`, `fn_date_unexpired
 | `NO_PRIMARY_CHARACTER` | warning | Fragment has character links but none marked `is_primary` (ADR 0015 — history has no card home) |
 | `NO_FRAGMENT_CHARACTERS` | warning | Fragment has no character links (ADR 0015 — history has nowhere to live) |
 | `HISTORY_REVISION_DROPPED` | warning | A previously published earlier Contingency epoch would leave the grove pack's `earlierRevisions` (ADR 0015 §6 — phones drop that history row on sync) |
+| `HISTORY_LARGE` | warning | Grove story history from `historyAssetsForGrove` is over 20 MiB. Computed live in the admin (drafts count); never stored and never blocks go-live |
 | `PREREQ_ONE_WINDOW` | warning | A prerequisite exists only by day or only by night, so it blocks listeners at the other time |
 | `RADIUS_OVERLAP` | warning | Two standard fragments' circles overlap, unless one must precede the other (ADR 0003 §4) |
 | `GROVE_FAR_PIECE` | warning | A piece of a grove's derived outline is more than 1 km from the rest of the grove, which usually means a misplaced fragment (computed in the admin, not SQL; ADR 0006) |

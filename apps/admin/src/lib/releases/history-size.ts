@@ -43,6 +43,24 @@ export function historyLargeWarning(
   };
 }
 
+/** Matches hosted/local PostgREST `max_rows`. A shorter page undercounts. */
+export const HISTORY_QUERY_PAGE = 1000;
+
+async function fetchAllPages<T>(
+  load: (
+    from: number,
+    to: number,
+  ) => PromiseLike<{ data: T[] | null }>,
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (let from = 0; ; from += HISTORY_QUERY_PAGE) {
+    const { data } = await load(from, from + HISTORY_QUERY_PAGE - 1);
+    const page = data ?? [];
+    rows.push(...page);
+    if (page.length < HISTORY_QUERY_PAGE) return rows;
+  }
+}
+
 type FragRow = { id: string; grove_id: string };
 type RevRow = {
   id: string;
@@ -62,31 +80,37 @@ export async function historyBytesByGrove(
   for (const id of ids) out.set(id, 0);
   if (ids.length === 0) return out;
 
-  const { data: fragRows } = await supabase
-    .from("fragments")
-    .select("id, grove_id")
-    .in("grove_id", ids);
-  const frags = (fragRows ?? []) as FragRow[];
+  const frags = await fetchAllPages<FragRow>((from, to) =>
+    supabase
+      .from("fragments")
+      .select("id, grove_id")
+      .in("grove_id", ids)
+      .range(from, to),
+  );
   if (frags.length === 0) return out;
 
-  const { data: revRows } = await supabase
-    .from("fragment_revisions")
-    .select("id, fragment_id, revision_no, change_kind")
-    .in(
-      "fragment_id",
-      frags.map((f) => f.id),
-    );
-  const revs = (revRows ?? []) as RevRow[];
+  const revs = await fetchAllPages<RevRow>((from, to) =>
+    supabase
+      .from("fragment_revisions")
+      .select("id, fragment_id, revision_no, change_kind")
+      .in(
+        "fragment_id",
+        frags.map((f) => f.id),
+      )
+      .range(from, to),
+  );
   if (revs.length === 0) return out;
 
-  const { data: verRows } = await supabase
-    .from("revision_versions")
-    .select("revision_id, narration_asset_id")
-    .in(
-      "revision_id",
-      revs.map((r) => r.id),
-    );
-  const versions = (verRows ?? []) as VerRow[];
+  const versions = await fetchAllPages<VerRow>((from, to) =>
+    supabase
+      .from("revision_versions")
+      .select("revision_id, narration_asset_id")
+      .in(
+        "revision_id",
+        revs.map((r) => r.id),
+      )
+      .range(from, to),
+  );
   const assetIds = [
     ...new Set(
       versions
@@ -96,11 +120,14 @@ export async function historyBytesByGrove(
   ];
   const assetsById = new Map<string, AssetRow>();
   if (assetIds.length > 0) {
-    const { data: assetRows } = await supabase
-      .from("audio_assets")
-      .select("id, sha256, bytes")
-      .in("id", assetIds);
-    for (const asset of (assetRows ?? []) as AssetRow[]) {
+    const assetRows = await fetchAllPages<AssetRow>((from, to) =>
+      supabase
+        .from("audio_assets")
+        .select("id, sha256, bytes")
+        .in("id", assetIds)
+        .range(from, to),
+    );
+    for (const asset of assetRows) {
       assetsById.set(asset.id, asset);
     }
   }
