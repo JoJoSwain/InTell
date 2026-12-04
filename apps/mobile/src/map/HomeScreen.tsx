@@ -72,7 +72,7 @@ import { useMapTheme } from "../theme/useMapTheme";
 import { brandFont } from "../ui/fonts";
 import { useReduceMotion } from "../ui/reduceMotion";
 import { strings } from "../ui/strings";
-import { tokens, type MapThemeName } from "../ui/tokens";
+import { chromeShadow, cream, deepBlue, ink, tokens, type MapThemeName } from "../ui/tokens";
 
 const EMPTY: HomeModel = {
   groves: [],
@@ -790,7 +790,7 @@ export function HomeScreen() {
             styles.devMark,
             {
               top: insets.top + TOP_CHROME_OFFSET + 4,
-              color: theme === "night" ? "#FFFFFF" : "#295E7C",
+              color: theme === "night" ? "#FFFFFF" : deepBlue,
             },
           ]}
           accessibilityElementsHidden
@@ -806,9 +806,9 @@ export function HomeScreen() {
         onPress={() => router.push("/settings")}
         style={[styles.settings, { top: insets.top + TOP_CHROME_OFFSET }, chrome(theme)]}
       >
-        <View style={[styles.settingsLine, { backgroundColor: "#1B2A33" }]} />
-        <View style={[styles.settingsLine, { backgroundColor: "#1B2A33" }]} />
-        <View style={[styles.settingsLine, { backgroundColor: "#1B2A33" }]} />
+        <View style={[styles.settingsLine, { backgroundColor: ink }]} />
+        <View style={[styles.settingsLine, { backgroundColor: ink }]} />
+        <View style={[styles.settingsLine, { backgroundColor: ink }]} />
       </Pressable>
       {compassUi.compassMode ? (
         <CompassNeedle
@@ -829,10 +829,10 @@ export function HomeScreen() {
           style={[styles.chipWrap, { top: insets.top + TOP_CHROME_OFFSET + 58 }]}
         >
           <View style={[styles.chip, chrome(theme)]}>
-            <Text maxFontSizeMultiplier={2} numberOfLines={1} style={[styles.chipText, { color: "#1B2A33" }]}>
+            <Text maxFontSizeMultiplier={2} numberOfLines={1} style={[styles.chipText, { color: ink }]}>
               {inside.name}
             </Text>
-            <Text style={{ color: "#1B2A33" }}>⌄</Text>
+            <Text style={{ color: ink }}>⌄</Text>
           </View>
         </Pressable>
       ) : null}
@@ -1027,7 +1027,7 @@ export function HomeScreen() {
           onPress={handleRecenterPress}
           style={[styles.recenter, chrome(theme), { bottom: insets.bottom + 112 }]}
         >
-          <Text style={{ color: "#1B2A33" }}>
+          <Text style={{ color: ink }}>
             {compassUi.compassMode ? "✦" : "◎"}
           </Text>
         </Pressable>
@@ -1044,7 +1044,7 @@ export function HomeScreen() {
           }}
           style={[styles.flyGrove, chrome(theme), { top: insets.top + TOP_CHROME_OFFSET + 58 }]}
         >
-          <Text maxFontSizeMultiplier={2} style={[styles.pillText, { color: "#1B2A33", fontSize: 14 }]}>
+          <Text maxFontSizeMultiplier={2} style={[styles.pillText, { color: ink, fontSize: 14 }]}>
             Grove
           </Text>
         </Pressable>
@@ -1078,8 +1078,8 @@ function Pill({
 }) {
   const router = useRouter();
   const palette = tokens[theme];
-  const embarkBg = theme === "night" ? "#F7F0E5" : palette.primary;
-  const embarkFg = theme === "night" ? "#295E7C" : palette.onPrimary;
+  const embarkBg = theme === "night" ? cream : palette.primary;
+  const embarkFg = theme === "night" ? deepBlue : palette.onPrimary;
   return (
     <Pressable
       accessibilityRole="button"
@@ -1101,7 +1101,7 @@ function Pill({
         numberOfLines={1}
         style={[
           embark ? styles.embarkText : styles.pillText,
-          { color: embark ? embarkFg : "#1B2A33" },
+          { color: embark ? embarkFg : ink },
         ]}
       >
         {label}
@@ -1115,11 +1115,7 @@ function chrome(theme: MapThemeName) {
   return {
     backgroundColor: "#FFFFFF",
     borderWidth: 0,
-    shadowColor: "#163447",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.18,
-    shadowRadius: 6,
-    elevation: 3,
+    ...chromeShadow,
   };
 }
 
