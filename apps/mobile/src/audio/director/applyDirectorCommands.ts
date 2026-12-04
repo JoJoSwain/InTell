@@ -155,6 +155,18 @@ function id8(id: string): string {
   return id.slice(0, 8);
 }
 
+/** sha8 already stored at the end of `chord:{fragmentId}:{sha8}`. */
+function chordSha8(id: string, sha?: string): string {
+  if (sha && sha.length > 0) return sha.slice(0, 8);
+  const logical = id.replace(/#\d+$/, "");
+  const tail = logical.slice(logical.lastIndexOf(":") + 1);
+  return tail.slice(0, 8);
+}
+
+function chordCrumb(id: string, sha?: string): string {
+  return `${id8(id)} sha=${chordSha8(id, sha)}`;
+}
+
 /** Test helper — clear bed-sha tracking between suites. */
 export function resetBedShaTrackingForTests(): void {
   bedShaByVoiceId.clear();
@@ -178,10 +190,12 @@ function breadcrumbApplied(command: DirectorCommand): void {
       pushAudioBreadcrumb(`cmd startLoopGroup ${command.id.slice(0, 8)}`);
       break;
     case "startChord":
-      pushAudioBreadcrumb(`chord start ${id8(command.id)} tier=${command.tier}`);
+      pushAudioBreadcrumb(
+        `chord start ${chordCrumb(command.id, command.sha)} tier=${command.tier}`,
+      );
       break;
     case "stopChord":
-      pushAudioBreadcrumb(`chord stop ${id8(command.id)}`);
+      pushAudioBreadcrumb(`chord stop ${chordCrumb(command.id)}`);
       break;
     case "stop":
       pushAudioBreadcrumb(`cmd stop ${command.id.slice(0, 8)}`);
@@ -758,7 +772,7 @@ export async function applyDirectorCommands(
             const phaseStr =
               phase == null ? "n/a" : phase.toFixed(2);
             pushAudioBreadcrumb(
-              `chord start ${id8(command.id)} phase=${phaseStr} anchor=${anchor != null ? anchor.toFixed(2) : "none"}`,
+              `chord start ${chordCrumb(command.id, command.sha)} phase=${phaseStr} anchor=${anchor != null ? anchor.toFixed(2) : "none"}`,
             );
             layerStartBreadcrumb("chord", command.id, command.whenSec, deps);
           }
