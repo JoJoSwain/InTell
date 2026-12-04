@@ -3,6 +3,7 @@ import { createSeededRng } from "./seededRng";
 import {
   HUSH_CUE_DELAY_MS,
   HUSH_CUE_GAIN_DB,
+  HUSH_DUCK_DB,
   HUSH_FADE_IN_MS,
   HUSH_FADE_OUT_MS,
   HUSH_HOLD_MAX_S,
@@ -48,6 +49,7 @@ describe("hushStep", () => {
     expect(step(initialHushState(), due, { narrationPlaying: true }).phase).toBe("idle");
     expect(step(initialHushState(), due, { queuedFragment: true }).phase).toBe("idle");
     expect(HUSH_CUE_GAIN_DB).toBe(-12);
+    expect(HUSH_DUCK_DB).toBe(-12);
   });
 
   it("draws the interval once and starts when that time arrives", () => {

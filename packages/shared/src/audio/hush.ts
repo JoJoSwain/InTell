@@ -1,7 +1,9 @@
 import type { SeededRng } from "./seededRng";
 
-/** Fade music and surroundings out at the start of a Hush (AUDIO_SPEC §5). */
+/** Fade music and surroundings down at the start of a Hush (AUDIO_SPEC §5). */
 export const HUSH_FADE_OUT_MS = 4_000;
+/** How far Hush ducks music, surroundings, and beds below their normal level. */
+export const HUSH_DUCK_DB = -12;
 /** Silence before the "Listen." cue. */
 export const HUSH_CUE_DELAY_MS = 1_000;
 export const HUSH_HOLD_MIN_S = 60;
