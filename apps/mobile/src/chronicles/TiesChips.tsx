@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
 import { brandFont } from "../ui/fonts";
+import { surface } from "../ui/tokens";
 import { DEEP_BLUE, MUTED } from "./geometry";
 import type { TiesChipState } from "./state";
 
@@ -45,7 +46,7 @@ export function TiesChips(props: Props) {
                 style={[
                   styles.initial,
                   {
-                    color: chip.met ? "#FFFDF9" : MUTED,
+                    color: chip.met ? surface : MUTED,
                     fontSize: props.dotSize * 0.45,
                   },
                 ]}

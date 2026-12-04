@@ -1,6 +1,7 @@
 /**
  * ADR 0011 card geometry — every size from the 360×504 design, scaled by width.
  */
+import { cream, deepBlue, ink, surface } from "../ui/tokens";
 
 export const DESIGN_WIDTH = 360;
 export const DESIGN_HEIGHT = 504;
@@ -105,9 +106,9 @@ export function fullCardMetrics(width: number): FullCardMetrics {
 }
 
 export const GOLD = "#B98A2E";
-export const DEEP_BLUE = "#295E7C";
-export const BEIGE = "#F7F0E5";
-export const PANEL = "#FFFDF9";
+export const DEEP_BLUE = deepBlue;
+export const BEIGE = cream;
+export const PANEL = surface;
 export const MUTED = "#8FA4B0";
 export const BRICK = "#763329";
-export const INK = "#1B2A33";
+export const INK = ink;

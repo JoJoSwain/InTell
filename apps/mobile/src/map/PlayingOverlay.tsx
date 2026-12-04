@@ -5,7 +5,7 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { brandFont } from "../ui/fonts";
 import { strings } from "../ui/strings";
-import { tokens } from "../ui/tokens";
+import { surface, tokens } from "../ui/tokens";
 
 export type PlayingOverlayProps = {
   title: string;
@@ -122,5 +122,5 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.7)",
   },
-  btnText: { color: "#FFFDF9", fontSize: 16 },
+  btnText: { color: surface, fontSize: 16 },
 });

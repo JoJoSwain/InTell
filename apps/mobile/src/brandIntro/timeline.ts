@@ -2,8 +2,9 @@
  * Brand intro timing + geometry (M5e).
  * Matches docs/briefs/M5e-brand-intro.md and docs/design/brand-intro-reference.html.
  */
+import { deepBlue } from "../ui/tokens";
 
-export const DEEP_BLUE = "#295E7C";
+export const DEEP_BLUE = deepBlue;
 
 /** Reference logo box (pt). */
 export const LOGO_REF_W = 360;
