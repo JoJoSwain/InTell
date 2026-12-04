@@ -42,7 +42,11 @@ import {
   type SessionBusyState,
 } from "../session";
 import { ENGINE_BUS_IDS } from "./engineBuses";
-import { equalPowerCurve, rampGainHeld } from "./gainAutomation";
+import {
+  equalPowerCurve,
+  rampGainHeld,
+  scheduleValueCurve,
+} from "./gainAutomation";
 import { BufferLruCache } from "./lruCache";
 import { RollingOutputLevelMeter } from "./outputLevelMeter";
 import { shouldRunTourLoop } from "./spikeGate";
@@ -1120,7 +1124,8 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
       } else {
         gainParam.cancelScheduledValues(when);
       }
-      gainParam.setValueCurveAtTime(
+      scheduleValueCurve(
+        gainParam,
         equalPowerCurve(0.0001, toLinear),
         when,
         fadeSec,
@@ -1146,7 +1151,8 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
           } else {
             fromParam.cancelScheduledValues(when);
           }
-          fromParam.setValueCurveAtTime(
+          scheduleValueCurve(
+            fromParam,
             equalPowerCurve(fromLinear, 0.0001),
             when,
             fadeSec,
@@ -1245,7 +1251,8 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     const fadeSec = enforceMinFade(fadeMs) / 1000;
     if (fadeSec > 0 && typeof gain.gain.setValueCurveAtTime === "function") {
       gain.gain.setValueAtTime(0.0001, when);
-      gain.gain.setValueCurveAtTime(
+      scheduleValueCurve(
+        gain.gain,
         equalPowerCurve(0.0001, target),
         when,
         fadeSec,
@@ -1338,7 +1345,12 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
       g.setValueAtTime(from, when);
     }
     if (fadeSec > 0 && typeof g.setValueCurveAtTime === "function") {
-      g.setValueCurveAtTime(equalPowerCurve(from, 0.0001), when, fadeSec);
+      scheduleValueCurve(
+        g,
+        equalPowerCurve(from, 0.0001),
+        when,
+        fadeSec,
+      );
     } else {
       g.linearRampToValueAtTime(0.0001, when + fadeSec);
     }
@@ -1414,7 +1426,7 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
       sampleCount: 64,
     });
     panner.pan.cancelScheduledValues(when);
-    panner.pan.setValueCurveAtTime(curve, when, settle);
+    scheduleValueCurve(panner.pan, curve, when, settle);
   }
 
   cancelScheduledLoopGroup(id: string): void {
