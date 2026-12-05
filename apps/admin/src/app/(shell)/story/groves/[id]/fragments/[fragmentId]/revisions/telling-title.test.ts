@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  offersTellingTitleField,
   parseEarlierOriginalTitle,
   parseTellingTitle,
   tellingTitleForInsert,
@@ -62,6 +63,20 @@ describe("tellingTitleForInsert", () => {
         tellingTitleRaw: "Should ignore",
       }),
     ).toEqual({ ok: true, value: null });
+  });
+});
+
+describe("offersTellingTitleField", () => {
+  it("hides the title field on a Correction", () => {
+    expect(
+      offersTellingTitleField({ isFirst: false, changeKind: "correction" }),
+    ).toBe(false);
+    expect(
+      offersTellingTitleField({ isFirst: false, changeKind: "contingency" }),
+    ).toBe(true);
+    expect(
+      offersTellingTitleField({ isFirst: true, changeKind: "contingency" }),
+    ).toBe(true);
   });
 });
 

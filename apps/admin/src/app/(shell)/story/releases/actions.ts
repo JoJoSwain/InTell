@@ -26,6 +26,7 @@ import {
 } from "@/lib/server-action-result";
 import { farPieceFailures } from "@/lib/grove-shape-preview";
 import { historyRevisionDroppedWarnings } from "@/lib/releases/history-drop-warnings";
+import { historyLargeWarnings } from "@/lib/releases/history-size";
 
 async function requireStaff() {
   const supabase = await createClient();
@@ -317,12 +318,18 @@ export async function runPublishCheck(
   const groveIds = await groveIdsForRelease(supabase, releaseId);
   const farWarnings = await farPieceWarningsForRelease(supabase, groveIds);
   const historyWarnings = await historyRevisionDroppedWarnings(supabase, groveIds);
+  const historySizeWarnings = await historyLargeWarnings(supabase, groveIds);
   revalidateRelease(releaseId);
   return {
     ok: true,
-    // Go-live still blocks only on SQL errors; far pieces / history drops are warnings.
+    // Go-live still blocks only on SQL errors; far pieces / history drops / size are warnings.
     checkOk: Boolean(payload?.ok),
-    failures: [...sqlFailures, ...farWarnings, ...historyWarnings],
+    failures: [
+      ...sqlFailures,
+      ...farWarnings,
+      ...historyWarnings,
+      ...historySizeWarnings,
+    ],
   };
 }
 

@@ -95,6 +95,62 @@ export function earlierContingencyNosFromPackFragment(fragment: {
   return [...new Set(nos)].sort((a, b) => a - b);
 }
 
+export type HistoryAssetCandidate = {
+  revisionNo: number;
+  sha: string;
+  bytes: number;
+};
+
+export type GroveHistorySelection = {
+  fragments: readonly {
+    revisions: readonly HistoryRevisionRef[];
+    currentContingencyNo: number;
+    assets: readonly HistoryAssetCandidate[];
+  }[];
+  installerShas: ReadonlySet<string>;
+};
+
+/**
+ * Narration assets that belong in story history: the tip of each earlier
+ * Contingency epoch, one copy per sha, excluding anything the installer
+ * already carries. Admin estimates and buildGrovePack both use this.
+ */
+export function historyAssetsForGrove<T extends HistoryAssetCandidate>(
+  input: {
+    fragments: readonly {
+      revisions: readonly HistoryRevisionRef[];
+      currentContingencyNo: number;
+      assets: readonly T[];
+    }[];
+    installerShas: ReadonlySet<string>;
+  },
+): T[] {
+  const installer = new Set(
+    [...input.installerShas].map((sha) => sha.toLowerCase()),
+  );
+  const chosen = new Map<string, T>();
+  for (const fragment of input.fragments) {
+    const tips = new Set(
+      collapseEarlierContingencyEpochs(
+        fragment.revisions,
+        fragment.currentContingencyNo,
+      ).map((epoch) => epoch.revisionNo),
+    );
+    for (const asset of fragment.assets) {
+      if (!tips.has(asset.revisionNo)) continue;
+      const sha = asset.sha.toLowerCase();
+      if (installer.has(sha) || chosen.has(sha)) continue;
+      chosen.set(sha, asset);
+    }
+  }
+  return [...chosen.values()].sort((a, b) => a.sha.localeCompare(b.sha));
+}
+
+/** Byte sum of {@link historyAssetsForGrove}. This is pack `historyBytesTotal`. */
+export function historyBytesTotal(input: GroveHistorySelection): number {
+  return historyAssetsForGrove(input).reduce((sum, asset) => sum + asset.bytes, 0);
+}
+
 /** Asset shas pinned by unlocked history (met card references). */
 export function historyPinShas(
   earlier: readonly { versions: readonly { assetSha: string }[] }[],
