@@ -37,7 +37,12 @@ import type {
   DirectorWorld,
   PendingAccent,
 } from "./directorTypes";
-import { hushStepMs, HUSH_CUE_GAIN_DB } from "./hush";
+import {
+  hushStepMs,
+  HUSH_CUE_GAIN_DB,
+  HUSH_DUCK_DB,
+  HUSH_FADE_OUT_MS,
+} from "./hush";
 import { localDayKey, lockedTeaserStep } from "./lockedTeaser";
 import { mixLevelFor, shedLayers } from "./mixHealth";
 import {
@@ -331,14 +336,21 @@ function buildTargetMix(state: DirectorState, world: DirectorWorld): TargetMix {
     state.hush.phase === "cue" ||
     state.hush.phase === "holding";
   if (hushActive) {
-    busDb.music = Number.NEGATIVE_INFINITY;
-    busDb.surroundings = Number.NEGATIVE_INFINITY;
+    busDb.music += HUSH_DUCK_DB;
+    busDb.surroundings += HUSH_DUCK_DB;
   }
+  const placeRamp = state.narration.playing ? DUCK_ATTACK_MS : DUCK_RELEASE_MS;
+  const hushRamp =
+    state.hush.phase === "fadingOut"
+      ? HUSH_FADE_OUT_MS
+      : state.hush.phase === "fadingIn"
+        ? state.hush.fadeInMs
+        : placeRamp;
 
   const busRampMs = {
     story: 0,
-    music: state.narration.playing ? DUCK_ATTACK_MS : DUCK_RELEASE_MS,
-    surroundings: state.narration.playing ? DUCK_ATTACK_MS : DUCK_RELEASE_MS,
+    music: hushRamp,
+    surroundings: hushRamp,
     ui: 0,
     moment: state.narration.playing ? DUCK_ATTACK_MS : DUCK_RELEASE_MS,
   };
@@ -991,7 +1003,8 @@ function evaluateContinuous(
       month: next.month,
       route: routeForLayers,
       muteAllSurroundingsOnSpeaker: !world.allowsSpeakerWildlife,
-      hushActive,
+      // Hush ducks beds; it does not make them ineligible.
+      hushActive: false,
     });
     for (const layer of layers) {
       if (layer.kind === "bed") {
@@ -1014,7 +1027,7 @@ function evaluateContinuous(
             ].slice(-4);
           }
         }
-      } else {
+      } else if (!hushActive) {
         oneshotLayers.push({
           layer,
           weight: w.weight,
@@ -1034,7 +1047,7 @@ function evaluateContinuous(
         month: next.month,
         route: routeForLayers,
         muteAllSurroundingsOnSpeaker: !world.allowsSpeakerWildlife,
-        hushActive,
+        hushActive: false,
       })
         .filter((l) => l.kind === "bed")
         .map((l) => l.id);
@@ -1317,7 +1330,8 @@ function emit(
     state.hush.phase === "cue" ||
     state.hush.phase === "holding";
   const prevHushActive =
-    prevEmitted.busDb.music <= -60 && prevEmitted.busDb.surroundings <= -60;
+    prevEmitted.busDb.music <= mix.busDb.music + 6 &&
+    prevEmitted.busDb.surroundings <= mix.busDb.surroundings + 6;
 
   if (
     prevEmitted.narration &&
