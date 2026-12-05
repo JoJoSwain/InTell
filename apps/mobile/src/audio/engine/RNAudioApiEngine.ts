@@ -44,6 +44,7 @@ import {
 import { ENGINE_BUS_IDS } from "./engineBuses";
 import {
   equalPowerCurve,
+  cancelActiveCurveAndHold,
   rampGainHeld,
   scheduleValueCurve,
 } from "./gainAutomation";
@@ -1419,13 +1420,14 @@ export class RNAudioApiEngine implements Omit<AudioEngine, "onRemoteCommand"> {
     if (!panner) return;
     const when = ctx.currentTime;
     const settle = Math.max(0.05, p.settleMs / 1000);
+    const fromPan = panner.pan.value;
+    cancelActiveCurveAndHold(panner.pan, when);
     const curve = foundationWobblePanCurve({
-      fromPan: panner.pan.value,
+      fromPan,
       peakPan: p.peakPan,
       settleMs: p.settleMs,
       sampleCount: 64,
     });
-    panner.pan.cancelScheduledValues(when);
     scheduleValueCurve(panner.pan, curve, when, settle);
   }
 

@@ -1,4 +1,10 @@
-import { equalPowerCurve, rampGainHeld, scheduleValueCurve } from "./gainAutomation";
+import { foundationWobblePanCurve } from "@intell/shared";
+import {
+  cancelActiveCurveAndHold,
+  equalPowerCurve,
+  rampGainHeld,
+  scheduleValueCurve,
+} from "./gainAutomation";
 
 /**
  * Models react-native-audio-api 1.0.1's control queue:
@@ -93,5 +99,64 @@ describe("rampGainHeld", () => {
     expect(() => rampGainHeld(param as never, now, 0.3, 1000)).not.toThrow();
     expect(calls).toContain("cancel 9.5");
     expect(calls.some((c) => c === "cancel 0")).toBe(false);
+  });
+});
+
+describe("foundation wobble kicks", () => {
+  it("rapid successive heading kicks never throw, and pan ends at the last settle", () => {
+    let active: { start: number; end: number; values: Float32Array } | null =
+      null;
+    let value = 0.35;
+    const calls: string[] = [];
+    const param = {
+      get value() {
+        return value;
+      },
+      set value(next: number) {
+        value = next;
+      },
+      setValueCurveAtTime(values: Float32Array, t: number, duration: number) {
+        if (active && t < active.end) {
+          throw new Error(
+            `SetValueCurveAtTime at ${t} conflicts with a curve from ${active.start} to ${active.end}`,
+          );
+        }
+        active = { start: t, end: t + duration, values };
+        calls.push(`curve ${t}`);
+      },
+      cancelScheduledValues(t: number) {
+        calls.push(`cancel ${t}`);
+        if (active && t <= active.start) active = null;
+      },
+      setValueAtTime(v: number, t: number) {
+        calls.push(`set ${v}@${t}`);
+        if (active && t >= active.start && t < active.end) {
+          throw new Error(`SetValueAtTime at ${t} conflicts with a curve`);
+        }
+        value = v;
+      },
+    };
+
+    const kick = (now: number, peakPan: number) => {
+      const fromPan = param.value;
+      cancelActiveCurveAndHold(param, now);
+      const curve = foundationWobblePanCurve({
+        fromPan,
+        peakPan,
+        settleMs: 3000,
+        sampleCount: 64,
+      });
+      scheduleValueCurve(param, curve, now, 3);
+    };
+
+    expect(() => {
+      kick(10, 0.4);
+      kick(10.25, -0.6);
+    }).not.toThrow();
+    expect(calls).toContain("cancel 10");
+    expect(calls.some((c) => c === "cancel 0")).toBe(false);
+    const settled = active as { values: Float32Array; end: number } | null;
+    expect(settled?.end).toBeCloseTo(13.25);
+    expect(settled?.values[settled.values.length - 1]).toBe(0);
   });
 });
