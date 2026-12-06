@@ -16,6 +16,45 @@ type GainCurveSpan = { startSec: number; endSec: number };
 const gainCurves = new WeakMap<object, GainCurveSpan>();
 
 /**
+ * A gain or a pan. Pan is signed and settles at 0, so a hold must not
+ * clamp the way a gain ramp does.
+ */
+type AutomatableParam = {
+  value: number;
+  cancelScheduledValues(startTime: number): void;
+  cancelAndHoldAtTime?(startTime: number): void;
+  setValueAtTime(value: number, startTime: number): void;
+};
+
+/**
+ * Drop a curve this process still has running, and hold the rendered value.
+ *
+ * react-native-audio-api 1.0.1 keys a curve by its start. cancel at `now`
+ * leaves that curve, and the next setValueCurve or linearRamp throws.
+ * Cancel from the curve's startSec, then setValueAtTime(param.value, now).
+ * param.value is the last rendered sample, including a negative pan.
+ * With no running curve, cancelAndHoldAtTime(now) keeps events before `now`.
+ */
+export function cancelActiveCurveAndHold(
+  param: AutomatableParam,
+  now: number,
+): void {
+  const curve = gainCurves.get(param);
+  if (curve && curve.endSec > now) {
+    const held = param.value;
+    param.cancelScheduledValues(curve.startSec);
+    gainCurves.delete(param);
+    param.setValueAtTime(held, now);
+    return;
+  }
+  if (typeof param.cancelAndHoldAtTime === "function") {
+    param.cancelAndHoldAtTime(now);
+    return;
+  }
+  param.cancelScheduledValues(now);
+}
+
+/**
  * Record a setValueCurveAtTime so a later ramp can cancel that curve
  * without wiping earlier automation.
  */
@@ -30,17 +69,8 @@ export function scheduleValueCurve(
 }
 
 /**
- * Click-free gain change.
- *
- * react-native-audio-api 1.0.1: cancelAndHoldAtTime does not truncate an
- * in-progress setValueCurve. The control queue keys a curve by its start,
- * so cancel at `now` leaves it and the next linearRamp throws. When a curve
- * we scheduled is still running, cancel from that curve's startSec.
- * Otherwise keep cancelAndHoldAtTime(now), which leaves events before `now`.
- *
- * param.value is the last rendered intrinsic sample (AudioParam::getValue).
- * While a curve is playing, the render queue writes that sample from the
- * curve, so it is the in-progress level.
+ * Click-free gain change. The running-curve cancel and hold live in
+ * cancelActiveCurveAndHold, shared with foundation wobble.
  */
 export function rampGainHeld(
   param: GainParam,
@@ -50,15 +80,7 @@ export function rampGainHeld(
 ): void {
   const now = currentTime;
   const safe = Math.max(target, 0.0001);
-  const curve = gainCurves.get(param);
-  if (curve && curve.endSec > now) {
-    param.cancelScheduledValues(curve.startSec);
-    gainCurves.delete(param);
-  } else if (typeof param.cancelAndHoldAtTime === "function") {
-    param.cancelAndHoldAtTime(now);
-  } else {
-    param.cancelScheduledValues(now);
-  }
+  cancelActiveCurveAndHold(param, now);
   if (rampMs <= 0) {
     param.setValueAtTime(safe, now);
     return;
